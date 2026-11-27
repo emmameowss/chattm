@@ -1271,15 +1271,37 @@ if (session) {
     chip.addEventListener("click", () => {
       pendingChip = value;
       colorInput.value = "";
+      const fromPanel = !colorMorePanel.hidden && colorMorePanel.contains(chip);
+      setColorMoreOpen(false);
       renderColorPreview();
+      if (fromPanel) colorMoreButton.focus();
     });
     return chip;
+  }
+
+  function renderColorMoreButton() {
+    const selected = nameColors.find((color) => color.value === pendingChip && color.group !== "main");
+    const chevron = document.createElement("i");
+    chevron.className = `ti ti-chevron-${colorMorePanel.hidden ? "down" : "up"}`;
+    chevron.setAttribute("aria-hidden", "true");
+    const parts = [];
+    if (selected) {
+      const swatch = document.createElement("span");
+      swatch.className = "settings-chip-swatch";
+      swatch.style.background = selected.gradient;
+      parts.push(swatch, document.createTextNode(selected.label));
+    } else {
+      parts.push(document.createTextNode("more"));
+    }
+    colorMoreButton.replaceChildren(...parts, chevron);
+    colorMoreButton.classList.toggle("has-selection", !!selected);
+    colorMoreButton.setAttribute("aria-label", selected ? `${selected.label}, more colors` : "more colors");
   }
 
   function setColorMoreOpen(open) {
     colorMorePanel.hidden = !open;
     colorMoreButton.setAttribute("aria-expanded", String(open));
-    colorMoreButton.querySelector("i").className = `ti ti-chevron-${open ? "up" : "down"}`;
+    renderColorMoreButton();
   }
 
   colorMoreButton.addEventListener("click", () => setColorMoreOpen(colorMorePanel.hidden));
@@ -1306,7 +1328,7 @@ if (session) {
       preview.appendChild(note);
     }
     const typed = !pendingChip && colorInput.value.trim();
-    colorMoreButton.classList.toggle("has-selection", isExtraColor(pendingChip));
+    renderColorMoreButton();
     for (const chip of document.querySelectorAll("#settings-color-options .settings-chip[role='radio'], #settings-color-more .settings-chip")) {
       const value = chip.dataset.value || null;
       const selected = !typed && (pendingChip || null) === value;

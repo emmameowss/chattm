@@ -1855,6 +1855,7 @@ button:active {
 .settings-chip-more.has-selection {
     border-color: var(--pink);
     color: var(--pink);
+    background: var(--pink-dim);
 }
 
 .settings-color-more {
