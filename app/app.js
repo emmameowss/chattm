@@ -1058,64 +1058,73 @@ if (session) {
     setTimeout(updateAccountDirty, 1500);
   });
 
-  const statusChoices = document.querySelector("#settings-status-options");
-  function renderStatusChoices() {
-    statusChoices.replaceChildren(...STATUS_OPTIONS.map((option) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.setAttribute("role", "radio");
-      const selected = option.value === (myStatus || "online");
-      button.setAttribute("aria-checked", String(selected));
-      button.className = "settings-choice" + (selected ? " active" : "");
-      button.append(statusDot(option.value), document.createTextNode(option.label));
-      button.addEventListener("click", () => {
-        socket.emit("setStatus", option.value);
-        myStatus = option.value;
-        updateQuickStatus();
-        renderStatusChoices();
-      });
-      return button;
-    }));
-  }
-
   const colorPresets = [
     [null, "default"], ["flag:pride", "pride"], ["flag:trans", "trans"], ["flag:bi", "bi"],
     ["flag:nb", "nonbinary"], ["flag:lesbian", "lesbian"], ["flag:gay", "gay"],
   ];
-  function renderColorSettings() {
+  const colorInput = document.querySelector("#settings-color-input");
+  const colorApply = document.querySelector("#settings-color-apply");
+  let pendingChip = null;
+
+  function pendingColor() {
+    if (pendingChip) return pendingChip;
+    const typed = colorInput.value.trim().toLowerCase();
+    return typed || null;
+  }
+
+  function renderColorPreview() {
     const preview = document.querySelector("#settings-color-preview");
     const name = document.createElement("span");
     name.textContent = username;
     if (myRedVerified) applyRedVerifiedColor(name);
-    else applyFlagColor(name, myColor || getNameColor(username));
+    else applyFlagColor(name, pendingColor() || getNameColor(username));
     preview.replaceChildren(name);
     if (myRedVerified) {
       const note = document.createElement("small");
       note.textContent = "your red verification sets your name color";
       preview.appendChild(note);
     }
+    const typed = !pendingChip && colorInput.value.trim();
+    for (const chip of document.querySelectorAll("#settings-color-options .settings-chip")) {
+      const value = chip.dataset.value || null;
+      const selected = !typed && (pendingChip || null) === value;
+      chip.classList.toggle("active", selected);
+      chip.setAttribute("aria-checked", String(selected));
+    }
+    colorInput.hidden = !!pendingChip;
+    colorApply.disabled = pendingColor() === (myColor || null);
+  }
+
+  function renderColorSettings() {
+    pendingChip = myColor?.startsWith("flag:") ? myColor : null;
+    colorInput.value = myColor && !myColor.startsWith("flag:") ? myColor : "";
     const options = document.querySelector("#settings-color-options");
     options.replaceChildren(...colorPresets.map(([value, label]) => {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.setAttribute("role", "radio");
-      const selected = (myColor || null) === value;
-      chip.setAttribute("aria-checked", String(selected));
-      chip.className = "settings-chip" + (selected ? " active" : "");
+      chip.className = "settings-chip";
+      if (value) chip.dataset.value = value;
       const swatch = document.createElement("span");
       swatch.className = "settings-chip-swatch";
       swatch.style.background = value ? flags[value] : getNameColor(username);
       chip.append(swatch, document.createTextNode(label));
-      chip.addEventListener("click", () => socket.emit("setColor", value));
+      chip.addEventListener("click", () => {
+        pendingChip = value;
+        colorInput.value = "";
+        renderColorPreview();
+      });
       return chip;
     }));
-    const input = document.querySelector("#settings-color-input");
-    if (document.activeElement !== input) input.value = myColor && !myColor.startsWith("flag:") ? myColor : "";
+    renderColorPreview();
   }
+
+  colorInput.addEventListener("input", renderColorPreview);
   document.querySelector("#settings-color-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const value = document.querySelector("#settings-color-input").value.trim();
-    if (value) socket.emit("setColor", value);
+    const color = pendingColor();
+    if (color === (myColor || null)) return;
+    socket.emit("setColor", color);
   });
   socket.on("colorChanged", (color) => {
     myColor = color || null;
@@ -1129,7 +1138,7 @@ if (session) {
   });
   document.querySelector("#settings-manage-account").addEventListener("click", () => {
     closeSettings();
-    window.Clerk?.openUserProfile();
+    window.Clerk?.openUserProfile({ appearance: window.clerkAppearance });
   });
 
   function renderBlockedUsers() {
@@ -1180,7 +1189,6 @@ if (session) {
   settingsPanel.addEventListener("settingssection", (e) => {
     if (e.detail === "account") {
       if (!accountDirty()) resetAccountForm();
-      renderStatusChoices();
       renderColorSettings();
     }
     if (e.detail === "blocked") renderBlockedUsers();
@@ -1290,8 +1298,7 @@ if (session) {
   function refreshAccountSettings() {
     if (settingsPanel.style.display === "none" || settingsSection !== "account") return;
     if (!accountDirty()) resetAccountForm();
-    renderStatusChoices();
-    renderColorSettings();
+    renderColorPreview();
   }
 
   // saved profile

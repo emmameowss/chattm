@@ -1726,21 +1726,6 @@ button:active {
     border-color: transparent;
 }
 
-.settings-choice-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-}
-
-.settings-choice {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    height: 34px;
-    text-align: left;
-}
-
-.settings-choice.active,
 .settings-chip.active,
 .settings-segmented button.active {
     border-color: var(--pink);
@@ -1754,6 +1739,10 @@ button:active {
     gap: 2px;
     font-size: 15px;
     font-weight: 500;
+}
+
+.settings-color-preview span {
+    width: fit-content;
 }
 
 .settings-color-preview small {
@@ -1791,6 +1780,10 @@ button:active {
 .settings-inline-form input {
     flex: 1;
     min-width: 0;
+}
+
+.settings-inline-form input[hidden] {
+    display: none;
 }
 
 .settings-segmented {
@@ -2029,10 +2022,6 @@ button:active {
 
     #settings-sections {
         padding: 16px;
-    }
-
-    .settings-choice-list {
-        grid-template-columns: minmax(0, 1fr);
     }
 }
 

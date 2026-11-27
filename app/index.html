@@ -70,9 +70,6 @@
                     id="owner-divider"
                     style="display: none"
                 ></div>
-                <button type="button" id="account-btn">
-                    <i class="ti ti-user-cog"></i> account
-                </button>
                 <button type="button" id="signout">
                     <i class="ti ti-logout"></i> sign out
                 </button>
@@ -135,14 +132,12 @@
                                 <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>
                                 <button type="button" id="settings-profile-save" class="settings-primary" disabled>save changes</button>
                             </div>
-                            <h4 class="settings-subheading">status</h4>
-                            <div id="settings-status-options" class="settings-choice-list" role="radiogroup" aria-label="status"></div>
                             <h4 class="settings-subheading">name color</h4>
                             <div id="settings-color-preview" class="settings-color-preview"></div>
                             <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color"></div>
                             <form id="settings-color-form" class="settings-inline-form">
-                                <input type="text" id="settings-color-input" placeholder="#ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
-                                <button type="submit">apply</button>
+                                <input type="text" id="settings-color-input" placeholder="custom: #ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
+                                <button type="submit" id="settings-color-apply" class="settings-primary">apply</button>
                             </form>
                             <h4 class="settings-subheading">account</h4>
                             <div class="settings-button-row">
@@ -374,53 +369,24 @@
         </nav>
         <ul></ul>
         <script>
-            // Embed the Clerk Account Portal (manage account) inside the app.
-            // The Clerk session set up on login.html persists same-origin, so
-            // clerk-js picks it up here. Guests have no Clerk user, so the
-            // "manage account" button stays hidden for them.
-            (function () {
-                const accountBtn = document.getElementById("account-btn");
-                if (!accountBtn) return;
-                // hidden until we confirm a signed-in Clerk user (not a guest)
-                accountBtn.style.display = "none";
-
-                const appearance = {
-                    variables: {
-                        colorBackground: "#141414",
-                        colorInputBackground: "#0e0e0e",
-                        colorInputText: "#e8e8e8",
-                        colorText: "#e8e8e8",
-                        colorTextSecondary: "#8a8a8a",
-                        colorPrimary: "#f5a9b8",
-                        colorNeutral: "#ffffff",
-                        borderRadius: "10px",
-                    },
-                };
-
-                window.addEventListener("load", async function () {
-                    if (!window.Clerk) return;
-                    try {
-                        await window.Clerk.load({ appearance });
-                    } catch (e) {
-                        return;
-                    }
-                    // only signed-in Clerk users (not guests) get an account
-                    if (!window.Clerk.user) return;
-                    accountBtn.style.display = "";
-                    accountBtn.addEventListener("click", function () {
-                        // close the more-menu (account-btn lives inside it, so
-                        // app.js's outside-click handler won't close it) before
-                        // opening the Clerk portal
-                        const moreMenu =
-                            document.getElementById("more-menu");
-                        if (moreMenu) moreMenu.classList.remove("open");
-                        const userlist =
-                            document.getElementById("userlist");
-                        if (userlist) userlist.style.top = "";
-                        window.Clerk.openUserProfile({ appearance });
-                    });
-                });
-            })();
+            window.clerkAppearance = {
+                variables: {
+                    colorBackground: "#141414",
+                    colorInputBackground: "#0e0e0e",
+                    colorInputText: "#e8e8e8",
+                    colorText: "#e8e8e8",
+                    colorTextSecondary: "#8a8a8a",
+                    colorPrimary: "#f5a9b8",
+                    colorNeutral: "#ffffff",
+                    borderRadius: "10px",
+                },
+            };
+            window.addEventListener("load", async function () {
+                if (!window.Clerk) return;
+                try {
+                    await window.Clerk.load({ appearance: window.clerkAppearance });
+                } catch (e) {}
+            });
         </script>
         <div id="toast-container"></div>
     </body>
