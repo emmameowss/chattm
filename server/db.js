@@ -86,6 +86,12 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS message_reactions_message ON message_reactions (message_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS user_settings (
+    email TEXT PRIMARY KEY,
+    dm_privacy TEXT NOT NULL DEFAULT 'everyone' CHECK (dm_privacy IN ('everyone', 'verified', 'nobody')),
+    show_last_seen INTEGER NOT NULL DEFAULT 1
+  );
+
   CREATE TABLE IF NOT EXISTS verified_users (
     email TEXT PRIMARY KEY
   );
@@ -1478,4 +1484,84 @@ export function getVerificationNotifications(email) {
 }
 export function dismissVerificationNotification(email, id) {
   db.prepare('DELETE FROM verification_notifications WHERE email = ? AND id = ?').run(email, id);
+}
+
+export function getUserSettings(email) {
+  const row = db.prepare("SELECT dm_privacy, show_last_seen FROM user_settings WHERE email = ?").get(email);
+  return { dmPrivacy: row?.dm_privacy ?? "everyone", showLastSeen: row ? !!row.show_last_seen : true };
+}
+
+export function setUserSettings(email, { dmPrivacy, showLastSeen }) {
+  db.prepare(`INSERT INTO user_settings (email, dm_privacy, show_last_seen) VALUES (?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET dm_privacy = excluded.dm_privacy, show_last_seen = excluded.show_last_seen`)
+    .run(email, dmPrivacy, showLastSeen ? 1 : 0);
+}
+
+export function exportUserData(email) {
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const nameOf = other => one("SELECT username FROM usernames WHERE email = ?", other)?.username ?? "deleted user";
+  const profile = one("SELECT bio, status, pronouns, last_seen FROM profiles WHERE email = ?", email) ?? {};
+  const conversations = all("SELECT * FROM dm_conversations WHERE participant_a = ? OR participant_b = ? ORDER BY created_at", email, email);
+  return {
+    exportedAt: new Date().toISOString(),
+    account: {
+      email,
+      username: one("SELECT username FROM usernames WHERE email = ?", email)?.username ?? null,
+      role: one("SELECT role FROM roles WHERE email = ?", email)?.role ?? "user",
+      verified: !!one("SELECT 1 FROM verified_users WHERE email = ?", email),
+      redVerified: !!one("SELECT 1 FROM red_verified_users WHERE email = ?", email),
+      avatar: one("SELECT url FROM avatars WHERE email = ?", email)?.url ?? null,
+      nameColor: one("SELECT color FROM colors WHERE email = ?", email)?.color ?? null,
+      bio: profile.bio ?? "",
+      pronouns: profile.pronouns ?? "",
+      status: profile.status ?? "",
+      lastSeen: profile.last_seen ? new Date(profile.last_seen).toISOString() : null,
+    },
+    privacy: getUserSettings(email),
+    channelMessages: all(`SELECT id, channel, time, text, image, reply_to FROM messages
+      WHERE owner_email = ? AND COALESCE(system, 0) = 0 ORDER BY time`, email).map(m => ({
+      id: m.id, channel: m.channel, sentAt: new Date(m.time).toISOString(),
+      text: m.text, image: m.image, replyTo: m.reply_to,
+    })),
+    reactions: all(`SELECT message_id, emoji, created_at FROM message_reactions WHERE email = ? ORDER BY created_at`, email)
+      .map(r => ({ messageId: r.message_id, emoji: r.emoji, reactedAt: new Date(r.created_at).toISOString() })),
+    directMessages: conversations.map(c => {
+      const other = c.participant_a === email ? c.participant_b : c.participant_a;
+      return {
+        with: nameOf(other),
+        startedAt: new Date(c.created_at).toISOString(),
+        messages: all(`SELECT owner_email, time, payload_json FROM dm_messages
+          WHERE conversation_id = ? AND deleted = 0 ORDER BY seq`, c.id).map(m => {
+          const payload = JSON.parse(m.payload_json);
+          return {
+            from: m.owner_email === email ? "you" : nameOf(other),
+            sentAt: new Date(m.time).toISOString(),
+            text: payload.text ?? "",
+            image: payload.image ?? null,
+          };
+        }),
+      };
+    }),
+    blockedUsers: all("SELECT blocked FROM dm_blocks WHERE blocker = ?", email).map(r => nameOf(r.blocked)),
+  };
+}
+
+export function deleteUserData(email) {
+  db.transaction(() => {
+    db.prepare(`UPDATE messages SET username = 'deleted user', owner_email = NULL, avatar_url = NULL,
+      color = NULL, is_verified = 0, is_token = 0 WHERE owner_email = ?`).run(email);
+    for (const row of db.prepare("SELECT id, payload_json FROM dm_messages WHERE owner_email = ? AND deleted = 0").all(email)) {
+      const payload = JSON.parse(row.payload_json);
+      Object.assign(payload, { username: "deleted user", avatar: null, color: null,
+        isToken: false, verified: false, redVerified: false });
+      db.prepare("UPDATE dm_messages SET payload_json = ? WHERE id = ?").run(JSON.stringify(payload), row.id);
+    }
+    for (const table of ["message_reactions", "profiles", "usernames", "avatars", "colors", "verified_users",
+      "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
+      "verification_notifications", "dm_reads"]) {
+      db.prepare(`DELETE FROM ${table} WHERE email = ?`).run(email);
+    }
+    db.prepare("DELETE FROM dm_blocks WHERE blocker = ? OR blocked = ?").run(email, email);
+  })();
 }

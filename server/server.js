@@ -42,6 +42,10 @@ import {
   getMessageById,
   getMessageReactions,
   toggleReaction,
+  getUserSettings,
+  setUserSettings,
+  exportUserData,
+  deleteUserData,
   listChannels,
   channelExists,
   createChannel,
@@ -1418,7 +1422,13 @@ const directMessages = createDmService({
     ? process.env.AWS_S3_PRIVATE_BUCKET : null,
   sessionAllowed: user => !isIpBanned(user.ip) && (!user.clerkSessionId || clerkSessionCache.get(user.clerkSessionId)?.active !== false),
   ensureSessionActive: user => !user.clerkSessionId || isClerkSessionActive(user.clerkSessionId),
-  identity: email => ({ username: getStoredUsername(email) || "unknown", avatar: getAvatar(email) || null,
+  canMessage: (from, to) => {
+    const { dmPrivacy } = getUserSettings(to);
+    if (dmPrivacy === "everyone" || ["mod", "admin", "owner"].includes(getRole(from))) return true;
+    if (dmPrivacy === "verified") return isVerified(from) || isRedVerified(from);
+    return false;
+  },
+  identity: email => ({ username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
     color: getColor(email) || null, verified: isVerified(email), redVerified: isRedVerified(email),
     isToken: getRole(email) === "owner" }),
   blockChanged(email) {
@@ -1583,6 +1593,79 @@ io.on("connection", (socket) => {
     emitAllUserLists();
   });
 
+  const ackHandler = (event, handler) => socket.on(event, async (payload, ack) => {
+    if (typeof ack !== "function") return;
+    try {
+      if (socket.userEmail.endsWith("@guest")) throw Object.assign(new Error("sign in with an account to use this"), { expose: true });
+      if (!checkRateLimit(socket.userEmail, `account-${event}`, 30, 60_000)) throw Object.assign(new Error("slow down"), { expose: true });
+      ack({ success: true, ...(await handler(payload && typeof payload === "object" ? payload : {})) });
+    } catch (error) {
+      if (!error.expose) console.error(`${event} failed:`, error);
+      ack({ success: false, error: error.expose ? error.message : "something went wrong; try again" });
+    }
+  });
+  const accountError = message => Object.assign(new Error(message), { expose: true });
+
+  ackHandler("getPrivacySettings", () => ({ settings: getUserSettings(socket.userEmail) }));
+  ackHandler("setPrivacySettings", ({ dmPrivacy, showLastSeen }) => {
+    const current = getUserSettings(socket.userEmail);
+    const next = {
+      dmPrivacy: dmPrivacy === undefined ? current.dmPrivacy : dmPrivacy,
+      showLastSeen: showLastSeen === undefined ? current.showLastSeen : showLastSeen,
+    };
+    if (!["everyone", "verified", "nobody"].includes(next.dmPrivacy) || typeof next.showLastSeen !== "boolean") {
+      throw accountError("invalid privacy setting");
+    }
+    setUserSettings(socket.userEmail, next);
+    return { settings: next };
+  });
+
+  ackHandler("listMySessions", async () => {
+    if (!socket.clerkId) return { sessions: [] };
+    const sessions = await getActiveClerkSessions(socket.clerkId);
+    return {
+      sessions: sessions.map(s => ({
+        id: s.id,
+        current: s.id === socket.clerkSessionId,
+        lastActiveAt: s.lastActiveAt,
+        createdAt: s.createdAt,
+        browser: [s.latestActivity?.browserName, s.latestActivity?.browserVersion].filter(Boolean).join(" ") || null,
+        device: s.latestActivity?.deviceType || null,
+        mobile: !!s.latestActivity?.isMobile,
+        location: [s.latestActivity?.city, s.latestActivity?.country].filter(Boolean).join(", ") || null,
+      })).sort((a, b) => Number(b.current) - Number(a.current) || (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0)),
+    };
+  });
+
+  async function revokeOwnSession(sessionId) {
+    await clerk.sessions.revokeSession(sessionId);
+    clerkSessionCache.set(sessionId, { active: false, checkedAt: Date.now() });
+    db.prepare("DELETE FROM sessions WHERE clerk_session_id = ?").run(sessionId);
+    for (const [, s] of io.sockets.sockets) {
+      if (s.clerkSessionId === sessionId) {
+        s.emit("kicked", "you signed out of this device from another session");
+        s.skipLeaveMessage = true;
+        s.disconnect();
+      }
+    }
+  }
+
+  ackHandler("revokeMySession", async ({ sessionId }) => {
+    if (typeof sessionId !== "string" || !socket.clerkId) throw accountError("session not found");
+    if (sessionId === socket.clerkSessionId) throw accountError("use sign out to end this session");
+    const session = await clerk.sessions.getSession(sessionId).catch(() => null);
+    if (!session || session.userId !== socket.clerkId) throw accountError("session not found");
+    await revokeOwnSession(sessionId);
+    return {};
+  });
+
+  ackHandler("revokeOtherSessions", async () => {
+    if (!socket.clerkId) return { revoked: 0 };
+    const others = (await getActiveClerkSessions(socket.clerkId)).filter(s => s.id !== socket.clerkSessionId);
+    for (const session of others) await revokeOwnSession(session.id);
+    return { revoked: others.length };
+  });
+
   socket.on("setPronouns", (pronouns) => {
     if (socket.userEmail.endsWith("@guest")) return;
     const p = String(pronouns ?? "").slice(0, 40);
@@ -1663,7 +1746,7 @@ io.on("connection", (socket) => {
         isOwner: role === "owner",
         isGuest: email.endsWith("@guest"),
         online: isOnline,
-        lastSeen: isOnline || invisible ? null : (profile.lastSeen ?? null),
+        lastSeen: isOnline || invisible || (!isOwnProfile && !getUserSettings(email).showLastSeen) ? null : (profile.lastSeen ?? null),
       });
     } catch (e) {
       console.error("getProfile error:", e);
@@ -2357,6 +2440,98 @@ httpServer.on("request", async (req, res) => {
         guest: !!s.guest,
       }),
     );
+    return;
+  }
+
+  if (url.pathname === "/me/export" && req.method === "GET") {
+    const user = getRequestUser(req);
+    if (!user || user.guest || user.email.endsWith("@guest")) {
+      sendJson(res, 401, { error: "sign in with an account to download your data" });
+      return;
+    }
+    if (!checkRateLimit(user.email, "data-export", 5, 60 * 60 * 1000)) {
+      sendJson(res, 429, { error: "you can download your data 5 times an hour" });
+      return;
+    }
+    const data = exportUserData(user.email);
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "content-disposition": `attachment; filename="chattm-data-${new Date().toISOString().slice(0, 10)}.json"`,
+    });
+    res.end(JSON.stringify(data, null, 2));
+    return;
+  }
+
+  if (url.pathname === "/me/delete" && req.method === "POST") {
+    const user = getRequestUser(req);
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 4 * 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "invalid request" });
+      return;
+    }
+    const bodySession = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    if (!user || !bodySession || bodySession.email !== user.email) {
+      sendJson(res, 401, { error: "sign in again to delete your account" });
+      return;
+    }
+    const email = user.email;
+    if (user.guest || email.endsWith("@guest")) {
+      sendJson(res, 400, { error: "guest accounts are removed when you sign out" });
+      return;
+    }
+    if (getRole(email) === "owner") {
+      sendJson(res, 403, { error: "the owner account can't be deleted from settings" });
+      return;
+    }
+    if (!checkRateLimit(email, "account-delete", 5, 60 * 60 * 1000)) {
+      sendJson(res, 429, { error: "too many attempts; try again later" });
+      return;
+    }
+    const currentName = getStoredUsername(email) || "";
+    if (typeof payload.confirm !== "string" || payload.confirm.trim().toLowerCase() !== currentName.toLowerCase()) {
+      sendJson(res, 400, { error: "type your username exactly to confirm" });
+      return;
+    }
+    try {
+      let clerkId = user.clerkId || db.prepare("SELECT clerk_id FROM sessions WHERE email = ? AND clerk_id IS NOT NULL LIMIT 1").get(email)?.clerk_id;
+      if (!clerkId) clerkId = (await clerk.users.getUserList({ emailAddress: [email], limit: 1 })).data?.[0]?.id;
+      if (clerkId) await clerk.users.deleteUser(clerkId);
+    } catch (error) {
+      console.error("account deletion: clerk delete failed:", error);
+      sendJson(res, 502, { error: "couldn't delete your sign-in account; nothing was changed. try again." });
+      return;
+    }
+    try {
+      addActionLog({
+        actorEmail: email,
+        actorUsername: currentName,
+        actorRole: getRole(email),
+        action: "user.self_delete",
+        category: "accounts",
+        target: email,
+        outcome: "success",
+        details: { source: "settings" },
+      });
+    } catch (error) {
+      console.error("failed to record account deletion:", error);
+    }
+    deleteUserData(email);
+    forEachUserSocket(email, s => {
+      s.emit("kicked", "your account was deleted");
+      s.skipLeaveMessage = true;
+      s.disconnect();
+    });
+    emitAllUserLists();
+    refreshDmProfiles();
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "Set-Cookie": clearSessionCookie(),
+    });
+    res.end(JSON.stringify({ success: true }));
     return;
   }
 

@@ -57,6 +57,7 @@ const actionLabels = {
   'user.red_verify': 'grant red verification',
   'user.reset_strikes': 'reset user strikes',
   'user.role_change': 'change user role',
+  'user.self_delete': 'deleted own account',
   'user.session_revoke': 'revoke session',
   'user.sessions_revoke_all': 'revoke all sessions',
   'user.set_color': 'set user color',

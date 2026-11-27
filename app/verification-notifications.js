@@ -59,7 +59,7 @@
       toast.append(text, close, errorText);
       notices.set(notification.id, toast);
       container.appendChild(toast);
-      if (live && notification.celebrate) window.burstVerificationConfetti?.(type);
+      if (live && notification.celebrate && !document.documentElement.classList.contains("reduce-motion")) window.burstVerificationConfetti?.(type);
     }
     socket.on('verificationNotifications', notifications => {
       const ids = new Set(notifications.map(notification => notification.id));

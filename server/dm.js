@@ -40,6 +40,7 @@ export function createDmService(deps) {
     if (isMuted(email)) fail('you are muted');
     if (isBanned(peer(conversation, email))) fail('this account is unavailable');
     if (store.hasBlock(email, peer(conversation, email)) || store.hasBlock(peer(conversation, email), email)) fail('messaging is blocked');
+    if (deps.canMessage && !deps.canMessage(email, peer(conversation, email))) fail("this account isn't accepting messages");
   }
   function summary(conversation, email) {
     const other = peer(conversation, email);
@@ -103,6 +104,8 @@ export function createDmService(deps) {
       const other = getEmailByUsername(payload.username);
       if (!other || other.endsWith('@guest') || other === email || isBanned(other)) fail('account unavailable', 404);
       if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many conversations', 429);
+      if (deps.canMessage && !deps.canMessage(email, other) && !store.list(email).some(c => peer(c, email) === other))
+        fail("this account isn't accepting messages");
       const conversation = store.open(randomUUID(), email, other);
       updatePair(conversation);
       return { conversation: summary(conversation, email) };
@@ -189,6 +192,18 @@ export function createDmService(deps) {
         }
       }
       return {};
+    });
+    on('dmBlockUser', (email, payload) => {
+      if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
+      const other = getEmailByUsername(payload.username);
+      if (!other || other.endsWith('@guest') || other === email) fail('no account with that username', 404);
+      if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many requests', 429);
+      const conversation = store.open(randomUUID(), email, other);
+      store.setBlock(email, other, true);
+      for (const viewer of io.sockets.sockets.values()) if (viewer.currentDm === conversation.id) stopTyping(viewer);
+      updatePair(conversation);
+      deps.blockChanged?.(email);
+      return { conversation: summary(conversation, email) };
     });
     on('dmTyping', (email, payload) => {
       const conversation = member(email, payload.conversationId);

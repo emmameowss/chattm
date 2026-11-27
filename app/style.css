@@ -39,6 +39,86 @@ html.light {
     --name-lightness: 36%;
 }
 
+html[data-accent="purple"] {
+    --pink: #c4a7f5;
+}
+
+html.light[data-accent="purple"] {
+    --pink: #7b54c4;
+}
+
+html[data-accent="blue"] {
+    --pink: #8ab4f8;
+}
+
+html.light[data-accent="blue"] {
+    --pink: #2f6fd1;
+}
+
+html[data-accent="teal"] {
+    --pink: #7fd6c8;
+}
+
+html.light[data-accent="teal"] {
+    --pink: #1f8a7a;
+}
+
+html[data-accent="green"] {
+    --pink: #9ad48a;
+}
+
+html.light[data-accent="green"] {
+    --pink: #3f8a2f;
+}
+
+html[data-accent="orange"] {
+    --pink: #f5b97f;
+}
+
+html.light[data-accent="orange"] {
+    --pink: #b8641f;
+}
+
+html[data-accent="red"] {
+    --pink: #f28b82;
+}
+
+html.light[data-accent="red"] {
+    --pink: #c0453b;
+}
+
+html[data-accent]:not([data-accent="pink"]) {
+    --pink-dim: color-mix(in srgb, var(--pink) 12%, transparent);
+    --pink-dim-toast: color-mix(in srgb, var(--pink) 16%, var(--surface));
+}
+
+html.high-contrast {
+    --border: #5a5a5a;
+    --muted: #b4b4b4;
+    --text: #ffffff;
+}
+
+html.light.high-contrast {
+    --border: #7d7a72;
+    --muted: #333333;
+    --text: #000000;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+}
+
+html.hide-reactions .msg-reactions,
+html.hide-reactions .msg-hover-react,
+html.hide-reactions #ctx-react-btn {
+    display: none !important;
+}
+
 .badge-wrap {
     position: relative;
     display: inline-block;
@@ -5076,4 +5156,236 @@ html.dm-view #char-counter {
 .verification-toast-error {
     grid-column: 1 / -1;
     font-size: 11px;
+}
+
+html[data-text-size="small"] .msg-content,
+html[data-text-size="small"] #message-input {
+    font-size: 12px;
+}
+
+html[data-text-size="large"] .msg-content,
+html[data-text-size="large"] #message-input {
+    font-size: 15px;
+}
+
+html[data-text-size="large"] .msg-username {
+    font-size: 14px;
+}
+
+html[data-density="compact"] li.msg {
+    gap: 8px;
+    padding: 3px 0 0;
+}
+
+html[data-density="compact"] li.msg-cont {
+    padding-left: 32px;
+}
+
+html[data-density="compact"] .msg-avatar {
+    width: 24px;
+    padding-top: 1px;
+}
+
+html[data-density="compact"] .msg-avatar .avatar,
+html[data-density="compact"] .msg-avatar .avatar-placeholder {
+    width: 24px;
+    height: 24px;
+    font-size: 11px;
+}
+
+html[data-density="compact"] .msg-avatar .blocked-avatar {
+    font-size: 18px;
+}
+
+html[data-density="compact"] .msg-content {
+    line-height: 1.4;
+}
+
+.media-reveal {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+#settings-registered-only,
+#settings-delete-area,
+#settings-privacy-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#settings-registered-only[hidden],
+#settings-delete-area[hidden],
+#settings-privacy-controls[hidden],
+.settings-danger-box[hidden] {
+    display: none;
+}
+
+.settings-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.settings-session-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.settings-session-row > i {
+    font-size: 18px;
+    color: var(--muted);
+}
+
+.settings-session-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.settings-session-info strong {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.settings-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: var(--pink-dim);
+    color: var(--pink);
+    font-size: 10px;
+    font-weight: 400;
+}
+
+.settings-sound-row {
+    display: flex;
+    gap: 6px;
+}
+
+.settings-sound-row .settings-segmented {
+    flex: 1;
+}
+
+#settings-sound-test {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.settings-range-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.settings-range-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--pink);
+}
+
+.settings-range-row .settings-hint {
+    width: 36px;
+    text-align: right;
+}
+
+.settings-time-row {
+    display: flex;
+    gap: 10px;
+}
+
+.settings-time-row label {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.settings-time-row input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    padding: 6px 10px;
+    color-scheme: dark;
+}
+
+html.light .settings-time-row input {
+    color-scheme: light;
+}
+
+.settings-time-row input:disabled {
+    opacity: 0.4;
+}
+
+.settings-shortcuts {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+}
+
+.settings-shortcuts div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+}
+
+.settings-shortcuts dt {
+    color: var(--muted);
+}
+
+.settings-shortcuts dd {
+    margin: 0;
+    color: var(--text);
+    text-align: right;
+}
+
+.settings-shortcuts kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    text-align: center;
+}
+
+.settings-danger-heading {
+    color: var(--danger);
+}
+
+.settings-danger-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    background: var(--danger-dim);
+}
+
+.settings-error {
+    font-size: 11px;
+    color: var(--danger);
 }

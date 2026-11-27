@@ -95,9 +95,11 @@
                     <h2 id="settings-title">settings</h2>
                     <button type="button" class="settings-nav-item" data-section="account"><i class="ti ti-user" aria-hidden="true"></i><span>account</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="appearance"><i class="ti ti-palette" aria-hidden="true"></i><span>appearance</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="chat"><i class="ti ti-message" aria-hidden="true"></i><span>chat</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="notifications"><i class="ti ti-bell" aria-hidden="true"></i><span>notifications</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="reactions"><i class="ti ti-mood-smile" aria-hidden="true"></i><span>reactions</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
-                    <button type="button" class="settings-nav-item" data-section="blocked"><i class="ti ti-user-off" aria-hidden="true"></i><span>blocked users</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="privacy"><i class="ti ti-lock" aria-hidden="true"></i><span>privacy</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="accessibility"><i class="ti ti-accessible" aria-hidden="true"></i><span>accessibility</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="about"><i class="ti ti-info-circle" aria-hidden="true"></i><span>about</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                 </nav>
                 <div id="settings-main">
@@ -139,10 +141,42 @@
                                 <input type="text" id="settings-color-input" placeholder="custom: #ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
                                 <button type="submit" id="settings-color-apply" class="settings-primary">apply</button>
                             </form>
+                            <div id="settings-registered-only">
+                                <h4 class="settings-subheading">active sessions</h4>
+                                <p class="settings-hint">devices where you're signed in to chat™.</p>
+                                <div id="settings-sessions" class="settings-list" aria-live="polite"></div>
+                                <div class="settings-button-row">
+                                    <button type="button" id="settings-sessions-revoke-others"><i class="ti ti-devices-off" aria-hidden="true"></i> sign out other devices</button>
+                                    <button type="button" id="settings-sessions-refresh" class="settings-quiet"><i class="ti ti-refresh" aria-hidden="true"></i> refresh</button>
+                                </div>
+                                <h4 class="settings-subheading">your data</h4>
+                                <p class="settings-hint">download your profile, channel messages, direct messages and reactions as a JSON file. uploaded files are included as links.</p>
+                                <div class="settings-button-row">
+                                    <a href="/me/export" id="settings-export" class="settings-link" download><i class="ti ti-download" aria-hidden="true"></i> download my data</a>
+                                </div>
+                            </div>
                             <h4 class="settings-subheading">account</h4>
                             <div class="settings-button-row">
                                 <button type="button" id="settings-manage-account" hidden><i class="ti ti-lock" aria-hidden="true"></i> login &amp; security</button>
                                 <button type="button" id="settings-signout" class="settings-danger"><i class="ti ti-logout" aria-hidden="true"></i> sign out</button>
+                            </div>
+                            <div id="settings-delete-area">
+                                <h4 class="settings-subheading settings-danger-heading">delete account</h4>
+                                <p class="settings-hint">permanently deletes your sign-in, profile, reactions and settings. your channel messages stay, shown as "deleted user". this can't be undone.</p>
+                                <div class="settings-button-row">
+                                    <button type="button" id="settings-delete-start" class="settings-danger"><i class="ti ti-trash" aria-hidden="true"></i> delete account…</button>
+                                </div>
+                                <form id="settings-delete-form" class="settings-danger-box" hidden>
+                                    <label class="settings-field">
+                                        <span class="settings-field-label" id="settings-delete-label">type your username to confirm</span>
+                                        <input type="text" id="settings-delete-confirm" autocomplete="off" />
+                                    </label>
+                                    <p id="settings-delete-error" class="settings-error" role="alert" hidden></p>
+                                    <div class="settings-button-row">
+                                        <button type="button" id="settings-delete-cancel">cancel</button>
+                                        <button type="submit" id="settings-delete-submit" class="settings-danger" disabled>delete my account forever</button>
+                                    </div>
+                                </form>
                             </div>
                         </section>
                         <section class="settings-section" data-section="appearance" hidden>
@@ -152,15 +186,47 @@
                                 <button type="button" role="radio" data-theme="light"><i class="ti ti-sun" aria-hidden="true"></i> light</button>
                                 <button type="button" role="radio" data-theme="system"><i class="ti ti-device-desktop" aria-hidden="true"></i> system</button>
                             </div>
-                            <h4 class="settings-subheading">chat</h4>
+                            <h4 class="settings-subheading">accent color</h4>
+                            <div id="settings-accent" class="settings-chip-list" role="radiogroup" aria-label="accent color"></div>
+                            <h4 class="settings-subheading">text size</h4>
+                            <div id="settings-text-size" class="settings-segmented" role="radiogroup" aria-label="text size">
+                                <button type="button" role="radio" data-value="small">small</button>
+                                <button type="button" role="radio" data-value="default">default</button>
+                                <button type="button" role="radio" data-value="large">large</button>
+                            </div>
+                            <h4 class="settings-subheading">message layout</h4>
+                            <div id="settings-density" class="settings-segmented" role="radiogroup" aria-label="message layout">
+                                <button type="button" role="radio" data-value="grouped">grouped</button>
+                                <button type="button" role="radio" data-value="separate">separate</button>
+                                <button type="button" role="radio" data-value="compact">compact</button>
+                            </div>
+                            <p class="settings-hint">grouped joins messages sent close together. separate shows every message with its name. compact uses smaller avatars and spacing.</p>
+                            <h4 class="settings-subheading">display</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">24-hour time</span>
+                                <input type="checkbox" role="switch" id="setting-clock24" class="settings-switch" />
+                            </label>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">hide tooltips</span>
                                 <input type="checkbox" role="switch" id="setting-tooltips" class="settings-switch" />
+                            </label>
+                        </section>
+                        <section class="settings-section" data-section="chat" hidden>
+                            <h4 class="settings-subheading settings-subheading-first">messages</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">show reactions</span>
+                                <input type="checkbox" role="switch" id="setting-show-reactions" class="settings-switch" />
                             </label>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">show character counter</span>
                                 <input type="checkbox" role="switch" id="setting-char-counter" class="settings-switch" />
                             </label>
+                            <h4 class="settings-subheading">media</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">data saver</span>
+                                <input type="checkbox" role="switch" id="setting-data-saver" class="settings-switch" />
+                            </label>
+                            <p class="settings-hint">images and videos in messages load only when you click them.</p>
                         </section>
                         <section class="settings-section" data-section="notifications" hidden>
                             <h4 class="settings-subheading settings-subheading-first">sounds</h4>
@@ -172,7 +238,20 @@
                                 <span class="settings-row-label">direct message sound</span>
                                 <input type="checkbox" role="switch" id="setting-sound-dms" class="settings-switch" />
                             </label>
-                            <p class="settings-hint">sounds and notifications are paused while your status is do not disturb.</p>
+                            <div class="settings-sound-row">
+                                <div id="settings-sound" class="settings-segmented" role="radiogroup" aria-label="notification sound">
+                                    <button type="button" role="radio" data-value="beep">beep</button>
+                                    <button type="button" role="radio" data-value="chime">chime</button>
+                                    <button type="button" role="radio" data-value="pop">pop</button>
+                                </div>
+                                <button type="button" id="settings-sound-test" aria-label="play notification sound"><i class="ti ti-player-play" aria-hidden="true"></i></button>
+                            </div>
+                            <label class="settings-range-row">
+                                <span class="settings-row-label">volume</span>
+                                <input type="range" id="setting-volume" min="0" max="100" step="5" />
+                                <span id="setting-volume-value" class="settings-hint"></span>
+                            </label>
+                            <p class="settings-hint">sounds and notifications are paused while your status is do not disturb and during quiet hours.</p>
                             <h4 class="settings-subheading">alerts</h4>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">unread count in tab title</span>
@@ -183,6 +262,18 @@
                                 <input type="checkbox" role="switch" id="setting-browser-notifications" class="settings-switch" />
                             </label>
                             <p id="settings-notification-hint" class="settings-hint">for mentions and direct messages while chat™ is in the background.</p>
+                            <h4 class="settings-subheading">quiet hours</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">pause sounds and notifications</span>
+                                <input type="checkbox" role="switch" id="setting-quiet-hours" class="settings-switch" />
+                            </label>
+                            <div class="settings-time-row">
+                                <label><span class="settings-field-label">from</span><input type="time" id="setting-quiet-start" /></label>
+                                <label><span class="settings-field-label">to</span><input type="time" id="setting-quiet-end" /></label>
+                            </div>
+                            <h4 class="settings-subheading">muted channels</h4>
+                            <p class="settings-hint">no mention sound or notification from these channels.</p>
+                            <div id="settings-muted-channels"></div>
                         </section>
                         <section class="settings-section" data-section="reactions" hidden>
                             <h4 class="settings-subheading settings-subheading-first">quick reactions</h4>
@@ -192,9 +283,49 @@
                                 <button type="button" id="quick-reactions-reset"><i class="ti ti-restore" aria-hidden="true"></i> reset to defaults</button>
                             </div>
                         </section>
-                        <section class="settings-section" data-section="blocked" hidden>
-                            <p class="settings-hint settings-hint-first">blocked users can't message you, and their messages and reactions are hidden from you.</p>
+                        <section class="settings-section" data-section="privacy" hidden>
+                            <p id="settings-privacy-guest" class="settings-hint settings-hint-first" hidden>sign in with an account to change privacy settings.</p>
+                            <div id="settings-privacy-controls">
+                                <h4 class="settings-subheading settings-subheading-first">who can message me</h4>
+                                <div id="settings-dm-privacy" class="settings-segmented" role="radiogroup" aria-label="who can message me">
+                                    <button type="button" role="radio" data-value="everyone">everyone</button>
+                                    <button type="button" role="radio" data-value="verified">verified</button>
+                                    <button type="button" role="radio" data-value="nobody">nobody</button>
+                                </div>
+                                <p class="settings-hint">people you already have a conversation with keep it, but can't send new messages unless this allows them. staff can always message you.</p>
+                                <h4 class="settings-subheading">presence</h4>
+                                <label class="settings-switch-row">
+                                    <span class="settings-row-label">show when I was last online</span>
+                                    <input type="checkbox" role="switch" id="setting-last-seen" class="settings-switch" />
+                                </label>
+                                <h4 class="settings-subheading">blocked users</h4>
+                                <p class="settings-hint">blocked users can't message you, and their messages and reactions are hidden from you.</p>
+                                <form id="settings-block-form" class="settings-inline-form">
+                                    <input type="text" id="settings-block-input" placeholder="username to block" aria-label="username to block" autocomplete="off" maxlength="20" />
+                                    <button type="submit" class="settings-danger">block</button>
+                                </form>
+                            </div>
                             <div id="settings-blocked-list"></div>
+                        </section>
+                        <section class="settings-section" data-section="accessibility" hidden>
+                            <h4 class="settings-subheading settings-subheading-first">display</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">reduce motion</span>
+                                <input type="checkbox" role="switch" id="setting-reduce-motion" class="settings-switch" />
+                            </label>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">high contrast</span>
+                                <input type="checkbox" role="switch" id="setting-high-contrast" class="settings-switch" />
+                            </label>
+                            <h4 class="settings-subheading">keyboard shortcuts</h4>
+                            <dl class="settings-shortcuts">
+                                <div><dt><kbd>Enter</kbd></dt><dd>send message</dd></div>
+                                <div><dt><kbd>Tab</kbd></dt><dd>accept command or emoji suggestion</dd></div>
+                                <div><dt><kbd>Esc</kbd></dt><dd>cancel reply, close menus and settings</dd></div>
+                                <div><dt><kbd>Enter</kbd> in emoji search</dt><dd>react with the first match</dd></div>
+                                <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>move between options in settings</dd></div>
+                                <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>move through the status menu</dd></div>
+                            </dl>
                         </section>
                         <section class="settings-section" data-section="about" hidden>
                             <div class="settings-about-card">

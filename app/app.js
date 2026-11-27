@@ -128,6 +128,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || settingsPanel.style.display === "none") return;
   const picker = document.querySelector("#reaction-picker");
   if (picker && !picker.hidden) return;
+  if (document.querySelector("#modal-overlay")?.style.display === "flex" || document.querySelector("#block-dialog")?.open) return;
   e.preventDefault();
   if (settingsCompact.matches && settingsInner.dataset.view === "section") document.querySelector("#settings-back").click();
   else closeSettings();
@@ -155,6 +156,7 @@ document.addEventListener("click", (e) => {
     !e.target.closest?.("#reaction-picker") &&
     !reactionPickerOpen() &&
     e.target.id !== "avatar-input" &&
+    !e.target.closest?.("#modal-overlay, #block-dialog") &&
     e.target !== settingsBtn
   ) {
     closeSettings();
@@ -469,8 +471,40 @@ if (session) {
   }
   updateNotificationHint();
 
+  const soundPrefs = {
+    sound: ["beep", "chime", "pop"].includes(localStorage.getItem("notificationSound")) ? localStorage.getItem("notificationSound") : "beep",
+    volume: Math.min(100, Math.max(0, Number(localStorage.getItem("notificationVolume") ?? 100) || 0)),
+  };
+  if (localStorage.getItem("notificationVolume") === null) soundPrefs.volume = 100;
+
+  function loadJson(key, fallback) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key));
+      return value ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  const quietHours = { enabled: false, start: "22:00", end: "08:00", ...loadJson("quietHours", {}) };
+  let mutedChannels = new Set(Array.isArray(loadJson("mutedChannels", [])) ? loadJson("mutedChannels", []) : []);
+
+  function inQuietHours() {
+    if (!quietHours.enabled) return false;
+    const toMinutes = (value) => {
+      const [h, m] = String(value).split(":").map(Number);
+      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+    };
+    const start = toMinutes(quietHours.start);
+    const end = toMinutes(quietHours.end);
+    if (start === null || end === null || start === end) return false;
+    const now = new Date();
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    return start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
+  }
+
   function alertsAllowed() {
-    return myStatus !== "dnd";
+    return myStatus !== "dnd" && !inQuietHours();
   }
 
   function notifyBackground(title, body, onClick) {
@@ -526,6 +560,174 @@ if (session) {
       next.click();
       next.focus();
     });
+  }
+
+  const accentOptions = [
+    ["pink", "#f5a9b8"], ["purple", "#c4a7f5"], ["blue", "#8ab4f8"], ["teal", "#7fd6c8"],
+    ["green", "#9ad48a"], ["orange", "#f5b97f"], ["red", "#f28b82"],
+  ];
+  const displayPrefs = {
+    accent: accentOptions.some(([name]) => name === localStorage.getItem("accent")) ? localStorage.getItem("accent") : "pink",
+    textSize: ["small", "default", "large"].includes(localStorage.getItem("textSize")) ? localStorage.getItem("textSize") : "default",
+    density: ["grouped", "separate", "compact"].includes(localStorage.getItem("density")) ? localStorage.getItem("density") : "grouped",
+    clock24: localStorage.getItem("clock24") === "true",
+    reduceMotion: localStorage.getItem("reduceMotion") === "true",
+    highContrast: localStorage.getItem("highContrast") === "true",
+    dataSaver: localStorage.getItem("dataSaver") === "true",
+    showReactions: localStorage.getItem("showReactions") !== "false",
+  };
+
+  function applyDisplayPrefs() {
+    const root = document.documentElement;
+    root.dataset.accent = displayPrefs.accent;
+    root.dataset.textSize = displayPrefs.textSize;
+    root.dataset.density = displayPrefs.density;
+    root.classList.toggle("reduce-motion", displayPrefs.reduceMotion);
+    root.classList.toggle("high-contrast", displayPrefs.highContrast);
+    root.classList.toggle("hide-reactions", !displayPrefs.showReactions);
+  }
+  applyDisplayPrefs();
+
+  function formatMessageTime(time) {
+    return new Date(Number(time)).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(displayPrefs.clock24 ? { hour12: false } : {}),
+    });
+  }
+
+  function setDisplayPref(key, value, rerender = false) {
+    displayPrefs[key] = value;
+    localStorage.setItem(key, value);
+    applyDisplayPrefs();
+    if (rerender && renderedHistory.length) {
+      const list = document.querySelector("ul");
+      const offset = list.scrollHeight - list.scrollTop;
+      renderHistory(renderedHistory);
+      list.scrollTop = list.scrollHeight - offset;
+    }
+  }
+
+  function bindSegmented(container, getValue, onSelect) {
+    const buttons = [...container.querySelectorAll("[data-value]")];
+    const sync = () => {
+      for (const button of buttons) {
+        const selected = button.dataset.value === getValue();
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-checked", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+      }
+    };
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        onSelect(button.dataset.value);
+        sync();
+      });
+      button.addEventListener("keydown", (e) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+        e.preventDefault();
+        const step = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : -1;
+        const next = buttons[(buttons.indexOf(button) + step + buttons.length) % buttons.length];
+        next.click();
+        next.focus();
+      });
+    }
+    sync();
+    return sync;
+  }
+
+  function bindPrefSwitch(id, getValue, onChange) {
+    const input = document.querySelector(`#${id}`);
+    input.checked = getValue();
+    input.addEventListener("change", () => onChange(input.checked));
+    return input;
+  }
+
+  const accentGroup = document.querySelector("#settings-accent");
+  for (const [name, color] of accentOptions) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.setAttribute("role", "radio");
+    chip.className = "settings-chip";
+    chip.dataset.value = name;
+    const swatch = document.createElement("span");
+    swatch.className = "settings-chip-swatch";
+    swatch.style.background = color;
+    chip.append(swatch, document.createTextNode(name));
+    accentGroup.appendChild(chip);
+  }
+  bindSegmented(accentGroup, () => displayPrefs.accent, (value) => setDisplayPref("accent", value));
+  bindSegmented(document.querySelector("#settings-text-size"), () => displayPrefs.textSize, (value) => setDisplayPref("textSize", value));
+  bindSegmented(document.querySelector("#settings-density"), () => displayPrefs.density, (value) => setDisplayPref("density", value, true));
+  bindPrefSwitch("setting-clock24", () => displayPrefs.clock24, (value) => setDisplayPref("clock24", value, true));
+  bindPrefSwitch("setting-show-reactions", () => displayPrefs.showReactions, (value) => setDisplayPref("showReactions", value));
+  bindPrefSwitch("setting-data-saver", () => displayPrefs.dataSaver, (value) => setDisplayPref("dataSaver", value, true));
+  bindPrefSwitch("setting-reduce-motion", () => displayPrefs.reduceMotion, (value) => setDisplayPref("reduceMotion", value));
+  bindPrefSwitch("setting-high-contrast", () => displayPrefs.highContrast, (value) => setDisplayPref("highContrast", value));
+
+  bindSegmented(document.querySelector("#settings-sound"), () => soundPrefs.sound, (value) => {
+    soundPrefs.sound = value;
+    localStorage.setItem("notificationSound", value);
+    playNotificationSound(value);
+  });
+  document.querySelector("#settings-sound-test").addEventListener("click", () => playNotificationSound(soundPrefs.sound));
+  const volumeInput = document.querySelector("#setting-volume");
+  const volumeValue = document.querySelector("#setting-volume-value");
+  const showVolume = () => { volumeValue.textContent = `${soundPrefs.volume}%`; };
+  volumeInput.value = soundPrefs.volume;
+  showVolume();
+  volumeInput.addEventListener("input", () => {
+    soundPrefs.volume = Number(volumeInput.value);
+    localStorage.setItem("notificationVolume", soundPrefs.volume);
+    showVolume();
+  });
+  volumeInput.addEventListener("change", () => playNotificationSound(soundPrefs.sound));
+
+  const quietStart = document.querySelector("#setting-quiet-start");
+  const quietEnd = document.querySelector("#setting-quiet-end");
+  const saveQuietHours = () => localStorage.setItem("quietHours", JSON.stringify(quietHours));
+  const syncQuietInputs = () => {
+    quietStart.disabled = !quietHours.enabled;
+    quietEnd.disabled = !quietHours.enabled;
+  };
+  quietStart.value = quietHours.start;
+  quietEnd.value = quietHours.end;
+  bindPrefSwitch("setting-quiet-hours", () => quietHours.enabled, (value) => {
+    quietHours.enabled = value;
+    saveQuietHours();
+    syncQuietInputs();
+  });
+  syncQuietInputs();
+  for (const [input, key] of [[quietStart, "start"], [quietEnd, "end"]]) {
+    input.addEventListener("change", () => {
+      if (!input.value) return;
+      quietHours[key] = input.value;
+      saveQuietHours();
+    });
+  }
+
+  function renderMutedChannels() {
+    const list = document.querySelector("#settings-muted-channels");
+    list.replaceChildren(...channelList.map((name) => {
+      const row = document.createElement("label");
+      row.className = "settings-switch-row";
+      const label = document.createElement("span");
+      label.className = "settings-row-label";
+      label.textContent = `#${name}`;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      input.className = "settings-switch";
+      input.checked = mutedChannels.has(name);
+      input.setAttribute("aria-label", `mute mentions in #${name}`);
+      input.addEventListener("change", () => {
+        if (input.checked) mutedChannels.add(name);
+        else mutedChannels.delete(name);
+        localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+      });
+      row.append(label, input);
+      return row;
+    }));
   }
 
   let renderedHistory = []; // for re-render on mode toggle
@@ -794,7 +996,7 @@ if (session) {
     event.stopPropagation();
     if (activeDm()) openProfile(activeDm().peer.username);
   });
-  function confirmBlock(targetUsername) {
+  function confirmBlock(targetUsername, returnFocus = profileMoreActions.querySelector("summary")) {
     const dialog = document.querySelector("#block-dialog");
     const form = document.querySelector("#block-confirm-form");
     const cancel = document.querySelector("#block-dialog-cancel");
@@ -807,7 +1009,7 @@ if (session) {
         close.removeEventListener("click", onCancel);
         dialog.removeEventListener("cancel", onCancel);
         dialog.close();
-        profileMoreActions.querySelector("summary").focus();
+        returnFocus?.focus();
         resolve(confirmed);
       }
       function onConfirm(event) { event.preventDefault(); finish(true); }
@@ -1145,17 +1347,14 @@ if (session) {
     const list = document.querySelector("#settings-blocked-list");
     if (!list) return;
     if (!dmAvailable) {
-      const empty = document.createElement("p");
-      empty.className = "settings-empty";
-      empty.textContent = "guests can't block users. sign in with an account to block someone.";
-      list.replaceChildren(empty);
+      list.replaceChildren();
       return;
     }
     const blocked = dmConversations.filter((c) => c.blockedByMe);
     if (!blocked.length) {
       const empty = document.createElement("p");
       empty.className = "settings-empty";
-      empty.textContent = "you haven't blocked anyone. you can block someone from their profile.";
+      empty.textContent = "you haven't blocked anyone.";
       list.replaceChildren(empty);
       return;
     }
@@ -1184,14 +1383,221 @@ if (session) {
     }));
   }
 
+  function accountRequest(event, payload = {}) {
+    return new Promise((resolve, reject) => {
+      socket.timeout(15000).emit(event, payload, (error, result) => {
+        if (error || !result?.success) reject(new Error(result?.error || "connection interrupted; please try again"));
+        else resolve(result);
+      });
+    });
+  }
+
+  function relativeTime(time) {
+    if (!time) return "unknown";
+    const diff = Date.now() - time;
+    if (diff < 60000) return "just now";
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+    if (diff < 2592000000) return `${Math.floor(diff / 86400000)}d ago`;
+    return new Date(time).toLocaleDateString();
+  }
+
+  const sessionsList = document.querySelector("#settings-sessions");
+  const revokeOthersButton = document.querySelector("#settings-sessions-revoke-others");
+
+  function sessionMessage(text) {
+    const note = document.createElement("p");
+    note.className = "settings-empty";
+    note.textContent = text;
+    sessionsList.replaceChildren(note);
+  }
+
+  async function loadSessions() {
+    sessionMessage("loading sessions…");
+    revokeOthersButton.disabled = true;
+    try {
+      const { sessions } = await accountRequest("listMySessions");
+      if (!sessions.length) {
+        sessionMessage("no active sessions found.");
+        return;
+      }
+      revokeOthersButton.disabled = !sessions.some((session) => !session.current);
+      sessionsList.replaceChildren(...sessions.map((session) => {
+        const row = document.createElement("div");
+        row.className = "settings-session-row";
+        const icon = document.createElement("i");
+        icon.className = `ti ti-${session.mobile ? "device-mobile" : "device-desktop"}`;
+        icon.setAttribute("aria-hidden", "true");
+        const info = document.createElement("div");
+        info.className = "settings-session-info";
+        const title = document.createElement("strong");
+        title.textContent = session.browser || session.device || "unknown device";
+        if (session.current) {
+          const badge = document.createElement("span");
+          badge.className = "settings-badge";
+          badge.textContent = "this device";
+          title.append(" ", badge);
+        }
+        const meta = document.createElement("span");
+        meta.textContent = [session.location, session.current ? "active now" : `active ${relativeTime(session.lastActiveAt)}`]
+          .filter(Boolean).join(" · ");
+        info.append(title, meta);
+        row.append(icon, info);
+        if (!session.current) {
+          const revoke = document.createElement("button");
+          revoke.type = "button";
+          revoke.textContent = "sign out";
+          revoke.setAttribute("aria-label", `sign out ${title.textContent}`);
+          revoke.addEventListener("click", async () => {
+            revoke.disabled = true;
+            try {
+              await accountRequest("revokeMySession", { sessionId: session.id });
+              showToast("signed out that device", "success");
+              loadSessions();
+            } catch (error) {
+              showToast(error.message, "error");
+              revoke.disabled = false;
+            }
+          });
+          row.appendChild(revoke);
+        }
+        return row;
+      }));
+    } catch (error) {
+      sessionMessage(error.message);
+    }
+  }
+
+  document.querySelector("#settings-sessions-refresh").addEventListener("click", loadSessions);
+  revokeOthersButton.addEventListener("click", async () => {
+    if (!await showModal({ message: "sign out of chat™ on every other device?", confirmLabel: "sign out others" })) return;
+    revokeOthersButton.disabled = true;
+    try {
+      const { revoked } = await accountRequest("revokeOtherSessions");
+      showToast(revoked ? `signed out ${revoked} other ${revoked === 1 ? "device" : "devices"}` : "no other devices were signed in", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+    loadSessions();
+  });
+
+  const deleteForm = document.querySelector("#settings-delete-form");
+  const deleteInput = document.querySelector("#settings-delete-confirm");
+  const deleteSubmit = document.querySelector("#settings-delete-submit");
+  const deleteError = document.querySelector("#settings-delete-error");
+
+  function closeDeleteForm() {
+    deleteForm.hidden = true;
+    deleteInput.value = "";
+    deleteError.hidden = true;
+    deleteSubmit.disabled = true;
+    document.querySelector("#settings-delete-start").hidden = false;
+  }
+
+  document.querySelector("#settings-delete-start").addEventListener("click", () => {
+    document.querySelector("#settings-delete-start").hidden = true;
+    document.querySelector("#settings-delete-label").textContent = `type "${username}" to confirm`;
+    deleteForm.hidden = false;
+    deleteInput.focus();
+  });
+  document.querySelector("#settings-delete-cancel").addEventListener("click", closeDeleteForm);
+  deleteInput.addEventListener("input", () => {
+    deleteSubmit.disabled = deleteInput.value.trim().toLowerCase() !== username.toLowerCase();
+  });
+  deleteForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (deleteSubmit.disabled) return;
+    deleteSubmit.disabled = true;
+    deleteError.hidden = true;
+    try {
+      const response = await fetch("/me/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ session: localStorage.getItem("session"), confirm: deleteInput.value.trim() }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || "couldn't delete your account; try again");
+      localStorage.removeItem("session");
+      window.location.href = "/?signedout=1";
+    } catch (error) {
+      deleteError.textContent = error.message;
+      deleteError.hidden = false;
+      deleteSubmit.disabled = false;
+    }
+  });
+
+  function renderAccountExtras() {
+    const guest = isGuestAccount();
+    document.querySelector("#settings-registered-only").hidden = guest;
+    document.querySelector("#settings-delete-area").hidden = guest || role === "owner";
+    closeDeleteForm();
+    if (!guest) loadSessions();
+  }
+
+  let privacySettings = { dmPrivacy: "everyone", showLastSeen: true };
+  const syncDmPrivacy = bindSegmented(document.querySelector("#settings-dm-privacy"), () => privacySettings.dmPrivacy,
+    (value) => savePrivacy({ dmPrivacy: value }));
+  const lastSeenSwitch = bindPrefSwitch("setting-last-seen", () => privacySettings.showLastSeen,
+    (value) => savePrivacy({ showLastSeen: value }));
+
+  async function savePrivacy(change) {
+    const previous = privacySettings;
+    privacySettings = { ...privacySettings, ...change };
+    syncDmPrivacy();
+    try {
+      ({ settings: privacySettings } = await accountRequest("setPrivacySettings", change));
+    } catch (error) {
+      privacySettings = previous;
+      showToast(error.message, "error");
+    }
+    syncDmPrivacy();
+    lastSeenSwitch.checked = privacySettings.showLastSeen;
+  }
+
+  async function loadPrivacySettings() {
+    const guest = isGuestAccount();
+    document.querySelector("#settings-privacy-guest").hidden = !guest;
+    document.querySelector("#settings-privacy-controls").hidden = guest;
+    renderBlockedUsers();
+    if (guest) return;
+    try {
+      ({ settings: privacySettings } = await accountRequest("getPrivacySettings"));
+      syncDmPrivacy();
+      lastSeenSwitch.checked = privacySettings.showLastSeen;
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  document.querySelector("#settings-block-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.querySelector("#settings-block-input");
+    const target = input.value.trim();
+    if (!target) return;
+    if (target.toLowerCase() === username.toLowerCase()) {
+      showToast("you can't block yourself", "error");
+      return;
+    }
+    if (!await confirmBlock(target, input)) return;
+    try {
+      await dmRequest("dmBlockUser", { username: target });
+      input.value = "";
+      showToast(`blocked ${target}`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
   document.querySelector("#settings-app-version").textContent = document.querySelector("#app-version")?.textContent || "";
 
   settingsPanel.addEventListener("settingssection", (e) => {
     if (e.detail === "account") {
       if (!accountDirty()) resetAccountForm();
       renderColorSettings();
+      renderAccountExtras();
     }
-    if (e.detail === "blocked") renderBlockedUsers();
+    if (e.detail === "privacy") loadPrivacySettings();
+    if (e.detail === "notifications") renderMutedChannels();
     if (e.detail === "reactions") renderQuickReactionSettings();
     if (e.detail === "about") loadVersionStatus();
   });
@@ -1887,7 +2293,7 @@ if (session) {
     if (isSystemMessage(data)) return;
     renderedHistory.push(data);
     renderMessage(data);
-    if (data.mentions?.some((m) => m.toLowerCase() === username.toLowerCase())) {
+    if (data.mentions?.some((m) => m.toLowerCase() === username.toLowerCase()) && !mutedChannels.has(data.channel || currentChannel)) {
       if (notificationPrefs.soundMentions && alertsAllowed()) beep();
       notifyBackground(`${data.username} mentioned you in #${data.channel || currentChannel}`, data.text);
     }
@@ -2287,6 +2693,22 @@ if (session) {
     return wrap;
   }
 
+  function deferredMedia(isVideo, create) {
+    if (!displayPrefs.dataSaver) return create();
+    const reveal = document.createElement("button");
+    reveal.type = "button";
+    reveal.className = "media-reveal";
+    const icon = document.createElement("i");
+    icon.className = `ti ti-${isVideo ? "movie" : "photo"}`;
+    icon.setAttribute("aria-hidden", "true");
+    reveal.append(icon, document.createTextNode(isVideo ? "show video" : "show image"));
+    reveal.addEventListener("click", (e) => {
+      e.stopPropagation();
+      reveal.replaceWith(create());
+    });
+    return reveal;
+  }
+
   function buildMsgContent(data, color) {
     const content = document.createElement("div");
     content.className = "msg-content";
@@ -2295,24 +2717,25 @@ if (session) {
         functioninglinks(data.text, flags[color] ? null : color),
       );
     if (data.image) {
-
       const videoExtensions = /\.(mp4|mov|avi|webm|mkv|flv|wmv|m4v)(\?.*)?$/i
-      if (videoExtensions.test(data.image)) {
-        const video = document.createElement('video')
-        video.src = data.image
-        video.controls = true
-        video.style.display = 'block'
-        video.style.marginTop = '8px'
-        video.style.maxWidth = '500px'
-        video.style.maxHeight = '400px'
-        video.style.borderRadius = "8px"
-        content.appendChild(video)
-      } else {
+      const isVideo = videoExtensions.test(data.image)
+      content.appendChild(deferredMedia(isVideo, () => {
+        if (isVideo) {
+          const video = document.createElement('video')
+          video.src = data.image
+          video.controls = true
+          video.style.display = 'block'
+          video.style.marginTop = '8px'
+          video.style.maxWidth = '500px'
+          video.style.maxHeight = '400px'
+          video.style.borderRadius = "8px"
+          return video
+        }
         const img = document.createElement("img");
         img.src = data.image;
         img.addEventListener("click", () => lightbox(data.image));
-        content.appendChild(img);
-      }
+        return img;
+      }));
     }
     if (canReact(data)) content.appendChild(buildReactions(data));
     return content;
@@ -2324,6 +2747,7 @@ if (session) {
     const color = data.authorBlocked ? "var(--muted)" : data.color || getNameColor(ausername);
 
     const isContinuation =
+      displayPrefs.density !== "separate" &&
       lastMsgMeta &&
       lastMsgMeta.username === ausername &&
       data.time - lastMsgMeta.time < 5 * 60 * 1000 &&
@@ -2424,10 +2848,7 @@ if (session) {
 
     const timespan = document.createElement("span");
     timespan.className = "msg-time";
-    timespan.textContent = new Date(Number(data.time)).toLocaleString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    timespan.textContent = formatMessageTime(data.time);
     header.appendChild(timespan);
     if (!data.system) header.appendChild(makeReplyButton(data));
     if (canReact(data)) header.appendChild(makeReactButton(data));
@@ -2615,10 +3036,7 @@ socket.on("messageDeleted", (messageId) => {
           
           const timespan = document.createElement("span");
           timespan.className = "msg-time";
-          timespan.textContent = new Date(Number(currentMsg.time)).toLocaleString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
+          timespan.textContent = formatMessageTime(currentMsg.time);
           header.appendChild(timespan);
           if (!currentMsg.system) header.appendChild(makeReplyButton(currentMsg));
           if (canReact(currentMsg)) header.appendChild(makeReactButton(currentMsg));
@@ -2692,16 +3110,18 @@ socket.on("messageDeleted", (messageId) => {
           a.style.color = color;
           fragment.appendChild(a);
 
-          const video = document.createElement('video');
-          video.src = part;
-          video.controls = true;
-          video.style.display = 'block';
-          video.style.maxWidth = '500px';
-          video.style.maxHeight = '400px';
-          video.style.marginTop = '8px';
-          video.style.marginBottom = '8px';
-          video.style.borderRadius = '8px';
-          fragment.appendChild(video);
+          fragment.appendChild(deferredMedia(true, () => {
+            const video = document.createElement('video');
+            video.src = part;
+            video.controls = true;
+            video.style.display = 'block';
+            video.style.maxWidth = '500px';
+            video.style.maxHeight = '400px';
+            video.style.marginTop = '8px';
+            video.style.marginBottom = '8px';
+            video.style.borderRadius = '8px';
+            return video;
+          }));
         }
         else if (imageExtensions.test(part)) {
           const a = document.createElement("a");
@@ -2712,19 +3132,21 @@ socket.on("messageDeleted", (messageId) => {
           a.style.color = color;
           fragment.appendChild(a);
 
-          const img = document.createElement('img')
-          img.src = part
-          img.className = 'embedded-image'
-          img.alt = 'image'
-          img.style.maxWidth = '400px'
-          img.style.maxHeight = "300px"
-          img.style.display = 'block'
-          img.style.marginTop = '8px'
-          img.style.marginBottom = '8px'
-          img.style.borderRadius = '8px'
-          img.style.cursor = 'pointer'
-          img.addEventListener('click', () => lightbox(part))
-          fragment.appendChild(img)
+          fragment.appendChild(deferredMedia(false, () => {
+            const img = document.createElement('img')
+            img.src = part
+            img.className = 'embedded-image'
+            img.alt = 'image'
+            img.style.maxWidth = '400px'
+            img.style.maxHeight = "300px"
+            img.style.display = 'block'
+            img.style.marginTop = '8px'
+            img.style.marginBottom = '8px'
+            img.style.borderRadius = '8px'
+            img.style.cursor = 'pointer'
+            img.addEventListener('click', () => lightbox(part))
+            return img
+          }))
         } else {
           const a = document.createElement("a");
           a.href = part;
@@ -2777,16 +3199,35 @@ socket.on("messageDeleted", (messageId) => {
     return audioctx;
   }
   function beep() {
+    playNotificationSound(soundPrefs.sound);
+  }
+
+  function playNotificationSound(kind) {
+    const volume = soundPrefs.volume / 100;
+    if (!volume) return;
     const ctx = getaudioctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.frequency.value = 440;
-    gain.gain.setValueAtTime(0.3, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.2);
+    const start = ctx.currentTime;
+    const tone = (frequency, endFrequency, at, length, type, level) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.setValueAtTime(frequency, start + at);
+      if (endFrequency) osc.frequency.exponentialRampToValueAtTime(endFrequency, start + at + length);
+      gain.gain.setValueAtTime(level * volume, start + at);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + at + length);
+      osc.start(start + at);
+      osc.stop(start + at + length);
+    };
+    if (kind === "chime") {
+      tone(660, null, 0, 0.25, "triangle", 0.35);
+      tone(880, null, 0.12, 0.35, "triangle", 0.3);
+    } else if (kind === "pop") {
+      tone(900, 280, 0, 0.09, "sine", 0.45);
+    } else {
+      tone(440, null, 0, 0.2, "sine", 0.3);
+    }
   }
 
   // sign out button thingys
