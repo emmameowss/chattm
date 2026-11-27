@@ -1256,7 +1256,6 @@ if (session) {
   const colorMoreButton = document.querySelector("#settings-color-more-toggle");
   const colorMorePanel = document.querySelector("#settings-color-more");
   const isNamedColor = (value) => !!value && Object.hasOwn(flags, value);
-  const isExtraColor = (value) => nameColors.some((color) => color.value === value && color.group !== "main");
 
   function colorChip(value, label) {
     const chip = document.createElement("button");
@@ -1359,7 +1358,7 @@ if (session) {
       list.append(...nameColors.filter((color) => color.group === group).map((color) => colorChip(color.value, color.label)));
       return [heading, list];
     }));
-    setColorMoreOpen(isExtraColor(pendingChip));
+    setColorMoreOpen(false);
     renderColorPreview();
   }
 
