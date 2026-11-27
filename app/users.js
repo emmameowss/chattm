@@ -535,16 +535,15 @@ function renderDetail(user) {
   const colorSection = section('name color', colorPermitted
     ? 'the color this user\'s name shows in chat. users can also change their own with /color.'
     : 'name colors can be changed for users with a lower role than yours.');
-  const colorLabels = { 'flag:pride': 'pride flag', 'flag:trans': 'trans flag', 'flag:bi': 'bi flag',
-    'flag:nb': 'nonbinary flag', 'flag:lesbian': 'lesbian flag', 'flag:gay': 'gay flag' };
+  const namedColor = namedColors.find(color => color.value === user.color);
   const colorValue = element('span', 'admin-color-value');
-  if (user.color && !user.color.startsWith('flag:')) {
+  if (user.color) {
     const swatch = element('span', 'admin-color-swatch');
-    swatch.style.background = user.color;
+    swatch.style.background = namedColor ? namedColor.gradient : user.color;
     swatch.setAttribute('aria-hidden', 'true');
     colorValue.append(swatch);
   }
-  colorValue.append(document.createTextNode(user.color ? colorLabels[user.color] || user.color : 'default'));
+  colorValue.append(document.createTextNode(namedColor ? namedColorLabel(namedColor) : user.color || 'default'));
   field(colorSection, 'current color', colorValue);
   const colorActions = element('div', 'admin-detail-actions');
   const changeColor = button('change color', 'palette', btn => changeUserColor(user, btn), 'moderate');
@@ -716,16 +715,22 @@ async function moderateUser(user, action, btn) {
   await performAction(`/admin/user/${action}`, payload, btn, `user ${ { ban: 'banned', unban: 'unbanned', kick: 'kicked', mute: 'muted', unmute: 'unmuted' }[action] }`, user);
 }
 
+const namedColors = window.NAME_COLORS || [];
+
+function namedColorLabel(color) {
+  return color.value.startsWith('flag:') ? `${color.label} flag` : `${color.label} gradient`;
+}
+
 async function changeUserColor(user, btn) {
+  const isNamed = namedColors.some(color => color.value === user.color);
   const choice = await showModal({ message: `change ${user.username}'s name color`,
-    options: [['custom', 'custom color'], ['flag:pride', 'pride flag'], ['flag:trans', 'trans flag'], ['flag:bi', 'bi flag'],
-      ['flag:nb', 'nonbinary flag'], ['flag:lesbian', 'lesbian flag'], ['flag:gay', 'gay flag']],
-    defaultValue: user.color?.startsWith('flag:') ? user.color : 'custom', confirmLabel: 'next' });
+    options: [['custom', 'custom color'], ...namedColors.map(color => [color.value, namedColorLabel(color)])],
+    defaultValue: isNamed ? user.color : 'custom', confirmLabel: 'next' });
   if (choice === null) return;
   let color = choice;
   if (choice === 'custom') {
     const input = await showModal({ message: 'enter a hex color (#ff69b4) or a color name (hotpink):', withInput: true,
-      defaultValue: user.color && !user.color.startsWith('flag:') ? user.color : '', confirmLabel: 'set color' });
+      defaultValue: user.color && !isNamed ? user.color : '', confirmLabel: 'set color' });
     if (input === null) return;
     if (!input) { showToast('enter a color', 'error'); return; }
     color = input.toLowerCase();

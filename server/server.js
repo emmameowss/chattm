@@ -563,7 +563,9 @@ const commands = {
         nonbinary: "flag:nb",
         enby: "flag:nb",
       };
-      const color = prideFlags[colorinput] ?? colorinput;
+      const color = prideFlags[colorinput] ??
+        [`flag:${colorinput}`, `gradient:${colorinput}`].find(key => NAME_FLAG_COLORS.has(key)) ??
+        colorinput;
       if (isBlockedColor(color)) {
         socket.emit("commandError", "please choose a different color", 'error');
         return;
@@ -795,7 +797,13 @@ function getClerkKey(req) {
   )
 }
 
-const NAME_FLAG_COLORS = new Set(["flag:pride", "flag:trans", "flag:bi", "flag:nb", "flag:lesbian", "flag:gay"]);
+const NAME_FLAG_COLORS = new Set([
+  ...["pride", "trans", "bi", "nb", "lesbian", "gay", "progress", "pan", "ace", "aro", "aroace", "agender",
+    "genderfluid", "genderqueer", "bigender", "demigirl", "demiboy", "demisexual", "intersex", "polysexual",
+    "omnisexual", "abrosexual", "sapphic", "transfem", "transmasc"].map(name => `flag:${name}`),
+  ...["sunset", "ocean", "aurora", "candy", "fire", "forest", "lavender", "mint", "berry", "gold", "ice",
+    "neon", "rainbow"].map(name => `gradient:${name}`),
+]);
 
 function normalizeNameColor(input) {
   if (input === null) return null;

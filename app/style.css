@@ -1852,6 +1852,28 @@ button:active {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 
+.settings-chip-more.has-selection {
+    border-color: var(--pink);
+    color: var(--pink);
+}
+
+.settings-color-more {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.settings-color-more[hidden] {
+    display: none;
+}
+
+.settings-color-more .settings-chip-list + .settings-field-label {
+    margin-top: 6px;
+}
+
 .settings-inline-form {
     display: flex;
     gap: 6px;
@@ -2683,17 +2705,10 @@ li.msg:hover .msg-header .msg-hover-reply {
 
 .reaction-add {
     color: var(--muted);
-    opacity: 0;
-    transition: opacity 0.1s;
 }
 
 .reaction-add i {
     font-size: 14px;
-}
-
-li:hover .reaction-add,
-.reaction-add:focus-visible {
-    opacity: 1;
 }
 
 #reaction-picker {

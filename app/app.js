@@ -232,16 +232,7 @@ function lightbox(src) {
 
 let customEmoji = {};
 
-const flags = {
-  "flag:pride":
-    "linear-gradient(90deg,#ff0018,#ffa52c,#ffff41,#008018,#0000f9,#86007d)",
-  "flag:gay":
-    "linear-gradient(90deg,#078D70,#26CEAA,#98E8C1,#FFFFFF,#7BADE2,#5049CC)",
-  "flag:trans": "linear-gradient(90deg,#55cdfc,#f7a8b8,#fff,#f7a8b8,#55cdfc)",
-  "flag:bi": "linear-gradient(90deg,#d60270,#d60270,#9b4f96,#0038a8,#0038a8)",
-  "flag:lesbian": "linear-gradient(90deg,#d62900,#ff9b55,#fff,#d461a6,#a50062)",
-  "flag:nb": "linear-gradient(90deg,#fcf434,#fff,#9c59d1,#2c2c2c)",
-};
+const flags = Object.fromEntries((window.NAME_COLORS || []).map((color) => [color.value, color.gradient]));
 
 function applyRedVerifiedColor(el) {
   el.style.color = "transparent";
@@ -1260,10 +1251,38 @@ if (session) {
     setTimeout(updateAccountDirty, 1500);
   });
 
-  const colorPresets = [
-    [null, "default"], ["flag:pride", "pride"], ["flag:trans", "trans"], ["flag:bi", "bi"],
-    ["flag:nb", "nonbinary"], ["flag:lesbian", "lesbian"], ["flag:gay", "gay"],
-  ];
+  const nameColors = window.NAME_COLORS || [];
+  const extraColorGroups = [["flags", "pride flags"], ["gradients", "gradients"]];
+  const colorMoreButton = document.querySelector("#settings-color-more-toggle");
+  const colorMorePanel = document.querySelector("#settings-color-more");
+  const isNamedColor = (value) => !!value && Object.hasOwn(flags, value);
+  const isExtraColor = (value) => nameColors.some((color) => color.value === value && color.group !== "main");
+
+  function colorChip(value, label) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.setAttribute("role", "radio");
+    chip.className = "settings-chip";
+    if (value) chip.dataset.value = value;
+    const swatch = document.createElement("span");
+    swatch.className = "settings-chip-swatch";
+    swatch.style.background = value ? flags[value] : getNameColor(username);
+    chip.append(swatch, document.createTextNode(label));
+    chip.addEventListener("click", () => {
+      pendingChip = value;
+      colorInput.value = "";
+      renderColorPreview();
+    });
+    return chip;
+  }
+
+  function setColorMoreOpen(open) {
+    colorMorePanel.hidden = !open;
+    colorMoreButton.setAttribute("aria-expanded", String(open));
+    colorMoreButton.querySelector("i").className = `ti ti-chevron-${open ? "up" : "down"}`;
+  }
+
+  colorMoreButton.addEventListener("click", () => setColorMoreOpen(colorMorePanel.hidden));
   const colorInput = document.querySelector("#settings-color-input");
   const colorApply = document.querySelector("#settings-color-apply");
   let pendingChip = null;
@@ -1287,7 +1306,8 @@ if (session) {
       preview.appendChild(note);
     }
     const typed = !pendingChip && colorInput.value.trim();
-    for (const chip of document.querySelectorAll("#settings-color-options .settings-chip")) {
+    colorMoreButton.classList.toggle("has-selection", isExtraColor(pendingChip));
+    for (const chip of document.querySelectorAll("#settings-color-options .settings-chip[role='radio'], #settings-color-more .settings-chip")) {
       const value = chip.dataset.value || null;
       const selected = !typed && (pendingChip || null) === value;
       chip.classList.toggle("active", selected);
@@ -1298,26 +1318,26 @@ if (session) {
   }
 
   function renderColorSettings() {
-    pendingChip = myColor?.startsWith("flag:") ? myColor : null;
-    colorInput.value = myColor && !myColor.startsWith("flag:") ? myColor : "";
+    pendingChip = isNamedColor(myColor) ? myColor : null;
+    colorInput.value = myColor && !isNamedColor(myColor) ? myColor : "";
     const options = document.querySelector("#settings-color-options");
-    options.replaceChildren(...colorPresets.map(([value, label]) => {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.setAttribute("role", "radio");
-      chip.className = "settings-chip";
-      if (value) chip.dataset.value = value;
-      const swatch = document.createElement("span");
-      swatch.className = "settings-chip-swatch";
-      swatch.style.background = value ? flags[value] : getNameColor(username);
-      chip.append(swatch, document.createTextNode(label));
-      chip.addEventListener("click", () => {
-        pendingChip = value;
-        colorInput.value = "";
-        renderColorPreview();
-      });
-      return chip;
+    options.replaceChildren(
+      colorChip(null, "default"),
+      ...nameColors.filter((color) => color.group === "main").map((color) => colorChip(color.value, color.label)),
+      colorMoreButton,
+    );
+    colorMorePanel.replaceChildren(...extraColorGroups.flatMap(([group, title]) => {
+      const heading = document.createElement("span");
+      heading.className = "settings-field-label";
+      heading.textContent = title;
+      const list = document.createElement("div");
+      list.className = "settings-chip-list";
+      list.setAttribute("role", "radiogroup");
+      list.setAttribute("aria-label", title);
+      list.append(...nameColors.filter((color) => color.group === group).map((color) => colorChip(color.value, color.label)));
+      return [heading, list];
     }));
+    setColorMoreOpen(isExtraColor(pendingChip));
     renderColorPreview();
   }
 

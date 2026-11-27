@@ -3,6 +3,7 @@
     <head>
         <script src="/confetti.js" defer></script>
         <script src="/verification-notifications.js"></script>
+        <script src="/name-colors.js"></script>
         <meta charset="UTF-8" />
         <meta
             name="viewport"
@@ -136,7 +137,10 @@
                             </div>
                             <h4 class="settings-subheading">name color</h4>
                             <div id="settings-color-preview" class="settings-color-preview"></div>
-                            <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color"></div>
+                            <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color">
+                                <button type="button" id="settings-color-more-toggle" class="settings-chip settings-chip-more" aria-expanded="false" aria-controls="settings-color-more">more <i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+                            </div>
+                            <div id="settings-color-more" class="settings-color-more" hidden></div>
                             <form id="settings-color-form" class="settings-inline-form">
                                 <input type="text" id="settings-color-input" placeholder="custom: #ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
                                 <button type="submit" id="settings-color-apply" class="settings-primary">apply</button>
