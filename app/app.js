@@ -1792,6 +1792,180 @@ if (session) {
     return btn;
   }
 
+  function makeReactButton(data) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "msg-hover-reply msg-hover-react";
+    btn.title = "add reaction";
+    btn.setAttribute("aria-label", "add reaction");
+    btn.innerHTML = '<i class="ti ti-mood-plus"></i>';
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openReactionPicker(data.id, btn);
+    });
+    return btn;
+  }
+
+  function canReact(data) {
+    return !data.system && !data.conversationId && !data.authorBlocked;
+  }
+
+  function makeReactionEmoji(emoji) {
+    if (Object.hasOwn(customEmoji, emoji)) {
+      const img = document.createElement("img");
+      img.src = customEmoji[emoji];
+      img.alt = emoji;
+      img.loading = "lazy";
+      img.className = "reaction-emoji-img";
+      return img;
+    }
+    const span = document.createElement("span");
+    span.className = "reaction-emoji";
+    span.textContent = emoji;
+    return span;
+  }
+
+  function buildReactions(data) {
+    const bar = document.createElement("div");
+    bar.className = "msg-reactions";
+    const reactions = data.reactions || [];
+    bar.hidden = reactions.length === 0;
+    for (const reaction of reactions) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "reaction-chip" + (reaction.me ? " mine" : "");
+      chip.setAttribute("aria-pressed", String(reaction.me));
+      const names = reaction.users.join(", ") + (reaction.count > reaction.users.length ? ` and ${reaction.count - reaction.users.length} more` : "");
+      chip.title = `${names} reacted with ${reaction.emoji}`;
+      chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}${reaction.me ? ", including you" : ""}`);
+      const count = document.createElement("span");
+      count.className = "reaction-count";
+      count.textContent = reaction.count;
+      chip.append(makeReactionEmoji(reaction.emoji), count);
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        socket.emit("toggleReaction", { messageId: data.id, emoji: reaction.emoji });
+      });
+      bar.appendChild(chip);
+    }
+    if (reactions.length) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "reaction-chip reaction-add";
+      add.title = "add reaction";
+      add.setAttribute("aria-label", "add reaction");
+      add.innerHTML = '<i class="ti ti-mood-plus"></i>';
+      add.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openReactionPicker(data.id, add);
+      });
+      bar.appendChild(add);
+    }
+    return bar;
+  }
+
+  const quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🔥", "🎉", "👀"];
+  const reactionPicker = document.createElement("div");
+  reactionPicker.id = "reaction-picker";
+  reactionPicker.setAttribute("role", "dialog");
+  reactionPicker.setAttribute("aria-label", "add reaction");
+  reactionPicker.hidden = true;
+  document.body.appendChild(reactionPicker);
+  let reactionTarget = null;
+
+  function pickReaction(emoji) {
+    if (reactionTarget) socket.emit("toggleReaction", { messageId: reactionTarget, emoji });
+    closeReactionPicker();
+  }
+
+  function reactionPickerButton(emoji, label) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    btn.appendChild(makeReactionEmoji(emoji));
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pickReaction(emoji);
+    });
+    return btn;
+  }
+
+  function openReactionPicker(messageId, anchor) {
+    reactionTarget = messageId;
+    reactionPicker.replaceChildren();
+    const quick = document.createElement("div");
+    quick.className = "reaction-picker-quick";
+    for (const emoji of quickReactions) quick.appendChild(reactionPickerButton(emoji, emoji));
+    reactionPicker.appendChild(quick);
+    const entries = Object.keys(customEmoji);
+    let search = null;
+    if (entries.length) {
+      search = document.createElement("input");
+      search.type = "text";
+      search.autocomplete = "off";
+      search.className = "reaction-picker-search";
+      search.placeholder = "search emoji";
+      search.setAttribute("aria-label", "search custom emoji");
+      const grid = document.createElement("div");
+      grid.className = "reaction-picker-custom";
+      const buttons = entries.map((shortcode) => {
+        const btn = reactionPickerButton(shortcode, shortcode);
+        btn.dataset.shortcode = shortcode.toLowerCase();
+        grid.appendChild(btn);
+        return btn;
+      });
+      search.addEventListener("input", () => {
+        const query = search.value.trim().toLowerCase().replaceAll(":", "");
+        for (const btn of buttons) btn.hidden = !!query && !btn.dataset.shortcode.includes(query);
+      });
+      search.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const first = buttons.find((btn) => !btn.hidden);
+        if (first) pickReaction(entries[buttons.indexOf(first)]);
+      });
+      search.addEventListener("click", (e) => e.stopPropagation());
+      reactionPicker.append(search, grid);
+    }
+    reactionPicker.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const width = reactionPicker.offsetWidth;
+    const height = reactionPicker.offsetHeight;
+    const top = rect.top - height - 6 >= 8 ? rect.top - height - 6 : Math.min(rect.bottom + 6, window.innerHeight - height - 8);
+    reactionPicker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    reactionPicker.style.top = `${Math.max(8, top)}px`;
+    (search || reactionPicker.querySelector("button"))?.focus();
+  }
+
+  function closeReactionPicker() {
+    reactionPicker.hidden = true;
+    reactionTarget = null;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!reactionPicker.hidden && !reactionPicker.contains(e.target)) closeReactionPicker();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !reactionPicker.hidden) closeReactionPicker();
+  });
+  for (const type of ["wheel", "touchmove"]) {
+    msgList.addEventListener(type, () => {
+      if (!reactionPicker.hidden) closeReactionPicker();
+    }, { passive: true });
+  }
+
+  socket.on("reactionUpdate", ({ messageId, reactions }) => {
+    if (currentDm || switchingDm) return;
+    const message = renderedHistory.find((m) => m.id === messageId);
+    if (message) message.reactions = reactions;
+    const bar = document.querySelector(`li[data-id="${CSS.escape(messageId)}"] .msg-reactions`);
+    if (!bar) return;
+    const stick = atBottom;
+    bar.replaceWith(buildReactions({ id: messageId, reactions }));
+    if (stick) scrollToBottom();
+  });
+
   function makeRedCheckBadge(
     size,
     tooltip = "this checkmark is only held by my wife and z. you cannot get it.",
@@ -1837,6 +2011,7 @@ if (session) {
         content.appendChild(img);
       }
     }
+    if (canReact(data)) content.appendChild(buildReactions(data));
     return content;
   }
 
@@ -1862,6 +2037,7 @@ if (session) {
         const actions = document.createElement("div");
         actions.className = "msg-hover-actions";
         actions.appendChild(makeReplyButton(data));
+        if (canReact(data)) actions.appendChild(makeReactButton(data));
         li.appendChild(actions);
       }
       li.addEventListener("contextmenu", (e) => {
@@ -1951,6 +2127,7 @@ if (session) {
     });
     header.appendChild(timespan);
     if (!data.system) header.appendChild(makeReplyButton(data));
+    if (canReact(data)) header.appendChild(makeReactButton(data));
     body.appendChild(header);
 
     body.appendChild(buildMsgContent(data, color));
@@ -1972,6 +2149,14 @@ if (session) {
     replyBtn.onclick = () => {
       startReply(message.id);
       menu.classList.remove("open");
+    };
+
+    const reactBtn = document.querySelector("#ctx-react-btn");
+    reactBtn.style.display = canReact(message) ? "" : "none";
+    reactBtn.onclick = (e) => {
+      e.stopPropagation();
+      menu.classList.remove("open");
+      openReactionPicker(message.id, li);
     };
 
     const reportBtn = document.querySelector("#ctx-report-btn");
@@ -2133,6 +2318,7 @@ socket.on("messageDeleted", (messageId) => {
           });
           header.appendChild(timespan);
           if (!currentMsg.system) header.appendChild(makeReplyButton(currentMsg));
+          if (canReact(currentMsg)) header.appendChild(makeReactButton(currentMsg));
           body.appendChild(header);
           
           body.appendChild(buildMsgContent(currentMsg, color));

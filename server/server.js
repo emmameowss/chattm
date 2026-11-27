@@ -40,6 +40,8 @@ import {
   deleteMessage,
   clearMessages,
   getMessageById,
+  getMessageReactions,
+  toggleReaction,
   listChannels,
   channelExists,
   createChannel,
@@ -1169,9 +1171,35 @@ function paginateAdminUsers(users, request = {}) {
   };
 }
 
+const MAX_REACTION_EMOJI = 20;
+const UNICODE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u20e3#*0-9])+$/u;
+
+function isValidReactionEmoji(emoji) {
+  if (typeof emoji !== "string" || !emoji || emoji.length > 32) return false;
+  if (/^:[a-z0-9_]+:$/i.test(emoji)) return Object.hasOwn(getCustomEmoji(), emoji);
+  return UNICODE_EMOJI.test(emoji) && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(emoji);
+}
+
+function summarizeReactions(reactions, email) {
+  const groups = new Map();
+  for (const reaction of reactions || []) {
+    if (reaction.email !== email && dmStore.hasBlock(email, reaction.email)) continue;
+    let group = groups.get(reaction.emoji);
+    if (!group) {
+      group = { emoji: reaction.emoji, count: 0, users: [], me: false };
+      groups.set(reaction.emoji, group);
+    }
+    group.count++;
+    if (group.users.length < 20) group.users.push(reaction.username);
+    if (reaction.email === email) group.me = true;
+  }
+  return [...groups.values()];
+}
+
 function channelMessageFor(message, email) {
   if (message.ownerEmail && dmStore.hasBlock(email, message.ownerEmail)) return null;
   const { ownerEmail, ...result } = message;
+  result.reactions = summarizeReactions(message.reactions, email);
   if (result.replyTo) {
     const original = getMessageById(result.replyTo.id);
     if (original?.ownerEmail && dmStore.hasBlock(email, original.ownerEmail)) {
@@ -1735,6 +1763,38 @@ io.on("connection", (socket) => {
       });
     }
     io.to(roomOf(socket.currentChannel)).emit("messageDeleted", messageId);
+  });
+
+  socket.on("toggleReaction", (payload) => {
+    if (socket.currentDm || !socket.currentChannel || !payload || typeof payload !== "object") return;
+    const { messageId, emoji } = payload;
+    if (typeof messageId !== "string" || messageId.length > 80 || !isValidReactionEmoji(emoji)) return;
+    if (!checkRateLimit(socket.userEmail, "reaction", 40, 60_000)) {
+      socket.emit("commandError", "you're reacting too fast, slow down", "error");
+      return;
+    }
+    if (isMuted(socket.userEmail) && socket.userRole !== "owner") {
+      socket.emit("commandError", "you can't react while muted", "error");
+      return;
+    }
+    if (chatMuted && !["mod", "admin", "owner"].includes(socket.userRole)) {
+      socket.emit("commandError", "chat is muted", "error");
+      return;
+    }
+    const message = getMessageById(messageId);
+    if (!message || message.system || message.channel !== socket.currentChannel) return;
+    if (message.ownerEmail && (dmStore.hasBlock(socket.userEmail, message.ownerEmail) || dmStore.hasBlock(message.ownerEmail, socket.userEmail))) return;
+    const result = toggleReaction(messageId, emoji, socket.userEmail, MAX_REACTION_EMOJI);
+    if (result === "limit") {
+      socket.emit("commandError", `a message can have up to ${MAX_REACTION_EMOJI} different reactions`, "info");
+      return;
+    }
+    const reactions = getMessageReactions(messageId);
+    for (const s of io.sockets.sockets.values()) {
+      if (s.currentDm || s.currentChannel !== message.channel) continue;
+      if (message.ownerEmail && dmStore.hasBlock(s.userEmail, message.ownerEmail)) continue;
+      s.emit("reactionUpdate", { messageId, reactions: summarizeReactions(reactions, s.userEmail) });
+    }
   });
 
   socket.on("switchChannel", (name) => {

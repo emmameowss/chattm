@@ -76,6 +76,16 @@ db.exec(`
     url TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS message_reactions (
+    message_id TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    email TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, emoji, email)
+  );
+
+  CREATE INDEX IF NOT EXISTS message_reactions_message ON message_reactions (message_id, created_at);
+
   CREATE TABLE IF NOT EXISTS verified_users (
     email TEXT PRIMARY KEY
   );
@@ -262,6 +272,35 @@ const stmts = {
   `),
   deleteMessage: db.prepare(`DELETE FROM messages WHERE id = ?`),
   clearMessages: db.prepare(`DELETE FROM messages WHERE channel = ?`),
+
+  // Reactions
+  insertReaction: db.prepare(
+    `INSERT OR IGNORE INTO message_reactions (message_id, emoji, email, created_at) VALUES (?, ?, ?, ?)`,
+  ),
+  deleteReaction: db.prepare(
+    `DELETE FROM message_reactions WHERE message_id = ? AND emoji = ? AND email = ?`,
+  ),
+  hasReaction: db.prepare(
+    `SELECT 1 FROM message_reactions WHERE message_id = ? AND emoji = ? AND email = ?`,
+  ),
+  countReactionEmoji: db.prepare(
+    `SELECT COUNT(DISTINCT emoji) AS count FROM message_reactions WHERE message_id = ?`,
+  ),
+  getMessageReactions: db.prepare(`
+    SELECT r.message_id, r.emoji, r.email, u.username
+    FROM message_reactions r LEFT JOIN usernames u ON u.email = r.email
+    WHERE r.message_id = ? ORDER BY r.created_at ASC
+  `),
+  getChannelReactions: db.prepare(`
+    SELECT r.message_id, r.emoji, r.email, u.username
+    FROM message_reactions r LEFT JOIN usernames u ON u.email = r.email
+    WHERE r.message_id IN (SELECT id FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100)
+    ORDER BY r.created_at ASC
+  `),
+  deleteMessageReactions: db.prepare(`DELETE FROM message_reactions WHERE message_id = ?`),
+  deleteChannelReactions: db.prepare(
+    `DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`,
+  ),
 
   // Channels
   listChannels: db.prepare(
@@ -494,7 +533,36 @@ export function getAllHistory() {
 }
 
 export function getHistory(channel = "main") {
-  return stmts.getMessages.all(channel).map(mapMessageRow);
+  const reactions = new Map();
+  for (const row of stmts.getChannelReactions.all(channel)) {
+    if (!reactions.has(row.message_id)) reactions.set(row.message_id, []);
+    reactions.get(row.message_id).push(mapReactionRow(row));
+  }
+  return stmts.getMessages.all(channel).map(row => ({
+    ...mapMessageRow(row),
+    reactions: reactions.get(row.id) ?? [],
+  }));
+}
+
+function mapReactionRow(row) {
+  return { emoji: row.emoji, email: row.email, username: row.username || row.email.split("@")[0] };
+}
+
+export function getMessageReactions(messageId) {
+  return stmts.getMessageReactions.all(messageId).map(mapReactionRow);
+}
+
+export function toggleReaction(messageId, emoji, email, maxEmoji) {
+  return db.transaction(() => {
+    if (stmts.hasReaction.get(messageId, emoji, email)) {
+      stmts.deleteReaction.run(messageId, emoji, email);
+      return "removed";
+    }
+    const existingEmoji = stmts.getMessageReactions.all(messageId).some(row => row.emoji === emoji);
+    if (!existingEmoji && stmts.countReactionEmoji.get(messageId).count >= maxEmoji) return "limit";
+    stmts.insertReaction.run(messageId, emoji, email, Date.now());
+    return "added";
+  })();
 }
 
 export function listChannels() {
@@ -517,6 +585,7 @@ export function createChannel(name, email) {
 
 export function deleteChannel(name) {
   const t = db.transaction(() => {
+    stmts.deleteChannelReactions.run(name);
     stmts.deleteChannelMessages.run(name);
     stmts.deleteChannel.run(name);
   });
@@ -550,11 +619,17 @@ export function addMessage(msg) {
 }
 
 export function deleteMessage(id) {
-  stmts.deleteMessage.run(id);
+  db.transaction(() => {
+    stmts.deleteMessageReactions.run(id);
+    stmts.deleteMessage.run(id);
+  })();
 }
 
 export function clearMessages(channel = "main") {
-  stmts.clearMessages.run(channel);
+  db.transaction(() => {
+    stmts.deleteChannelReactions.run(channel);
+    stmts.clearMessages.run(channel);
+  })();
 }
 
 // ─── Session API ─────────────────────────────────────────────────────────────
