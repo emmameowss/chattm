@@ -2820,7 +2820,7 @@ li:hover .reaction-add,
     overflow-wrap: anywhere;
 }
 
-.msg-content img:not(.custom-emoji) {
+.msg-content img:not(.custom-emoji, .reaction-emoji-img) {
     border-radius: var(--radius);
     margin-top: 6px;
     max-width: 300px;
@@ -4509,7 +4509,7 @@ body.admin-page::after {
         font-size: 12px;
     }
 
-    .msg-content img:not(.custom-emoji) {
+    .msg-content img:not(.custom-emoji, .reaction-emoji-img) {
         max-width: 100%;
     }
 
