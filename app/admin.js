@@ -138,12 +138,22 @@ function updateMaintenanceStatus(maintenance, reason) {
   }
 }
 
+function updateGuestsStatus(disabled) {
+  const statusItem = document.querySelector('#guests-status');
+  const statusValue = statusItem.querySelector(".admin-status-value");
+  statusItem.classList.toggle('active', disabled);
+  statusItem.classList.toggle('inactive', !disabled);
+  statusValue.textContent = disabled ? 'guest sign-ins are blocked' : 'guests can sign in';
+}
+
 let chatMutedb = false;
+let guestsDisabledb = false;
 
 socket.on("init", ({ chatMuted, role }) => {
   const isOwner = role === 'owner';
   document.querySelector('#owner-mutechat-btn').hidden = !isOwner;
   document.querySelector('#owner-maintenance-btn').hidden = !isOwner;
+  document.querySelector('#owner-guests-btn').hidden = !isOwner;
   document.querySelector('#admin-clear-btn').hidden = !['admin', 'owner'].includes(role);
   chatMutedb = chatMuted;
   updateChatMuteStatus(chatMuted);
@@ -152,6 +162,8 @@ socket.on("init", ({ chatMuted, role }) => {
     .then(r => r.json())
     .then(data => {
       updateMaintenanceStatus(data.maintenance, data.reason);
+      guestsDisabledb = !!data.guestsDisabled;
+      updateGuestsStatus(guestsDisabledb);
     })
     .catch(e => showToast(`failed to fetch maintenance status: ${e}`, "error"));
 });
@@ -320,6 +332,37 @@ document.querySelector('#owner-maintenance-btn').addEventListener('click', async
       showToast(data.maintenance ? `maintenance on: ${data.reason}` : `maintenance disabled`, 'success');
     } else {
       showToast('failed to toggle maintenance', 'error');
+    }
+  } catch (e) {
+    showToast('error: ' + e.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector('#owner-guests-btn').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const disabled = !guestsDisabledb;
+    const confirmed = await showModal({
+      message: disabled
+        ? 'block guest sign-ins? this signs out every guest and ends their sessions.'
+        : 'allow guest sign-ins again?',
+    });
+    if (!confirmed) return;
+    const res = await fetch('/admin/guests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session, disabled }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      guestsDisabledb = data.guestsDisabled;
+      updateGuestsStatus(data.guestsDisabled);
+      showToast(data.guestsDisabled ? 'guest sign-ins blocked' : 'guest sign-ins allowed', 'success');
+    } else {
+      showToast('failed to change guest access', 'error');
     }
   } catch (e) {
     showToast('error: ' + e.message, 'error');

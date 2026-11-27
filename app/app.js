@@ -2548,11 +2548,8 @@ socket.on("messageDeleted", (messageId) => {
   // command autocomplete
   const commands = [
     "/whois [username]",
-    "/noguests",
     "/setnick [oldname] [newname]",
-    "/allowguests",
     "/kick [username] [reason]",
-    "/setcolor [username] [color]",
     "/mute [username] [time] [reason]",
     "/unmute [username]",
     "/color [color|pride|trans|bi|lesbian|nb|gay]",
@@ -2560,10 +2557,8 @@ socket.on("messageDeleted", (messageId) => {
     "/nick [name]",
     "/ban [username] [reason]",
     "/unban [email]",
-    "/unbanip [ip]",
     "/addemoji [:shortcode:] [url]",
     "/removeemoji [:shortcode:]",
-    "/reloademojis",
     "/hide [username]",
     "/unhide [username]",
   ];
@@ -2598,7 +2593,7 @@ socket.on("messageDeleted", (messageId) => {
     const cursor = e.target.selectionStart;
 
     const usernameCmdMatch = value.match(
-      /^\/(kick|mute|unmute|whois|resetstrikes|setcolor|ban)\s+([a-zA-Z0-9-]*)$/,
+      /^\/(kick|mute|unmute|whois|ban)\s+([a-zA-Z0-9-]*)$/,
     );
     if (usernameCmdMatch) {
       const [, cmd, partial] = usernameCmdMatch;

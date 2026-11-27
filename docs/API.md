@@ -54,7 +54,7 @@ refuses banned users, and refuses muted users for everything except avatars
 
 ## Emoji
 
-emoji live in R2 under the `emojis/` prefix and are synced into the database at startup and on `/reloademojis`. there is no submission queue - emoji are added by putting them in the bucket
+emoji live in R2 under the `emojis/` prefix and are synced into the database at startup and by `POST /admin/emoji/sync`. there is no submission queue - emoji are added by putting them in the bucket
 
 ### `GET /admin/emoji/list`
 every custom emoji currently known
@@ -67,6 +67,15 @@ every custom emoji currently known
 removes an emoji from the database and deletes the object from R2
 
 **body:** `{ "session": string, "shortcode": string }`
+
+**requires:** admin/owner
+
+### `POST /admin/emoji/sync`
+re-reads the `emojis/` prefix in R2, adds emoji that are missing from the database and drops ones whose object is gone
+
+**body:** `{ "session": string }`
+
+**response:** `{ "success": true, "added": number, "removed": number }`
 
 **requires:** admin/owner
 
@@ -126,6 +135,15 @@ a non-empty reason turns maintenance on, an empty one turns it off
 
 **requires:** owner
 
+### `POST /admin/guests`
+blocks or allows guest sign-ins, persists across restarts. blocking also deletes every guest session and disconnects connected guests
+
+**body:** `{ "session": string, "disabled": boolean }`
+
+**response:** `{ "success": true, "guestsDisabled": boolean }`
+
+**requires:** owner
+
 ### `POST /admin/clear`
 wipes the messages in one channel
 
@@ -172,6 +190,15 @@ that user's active clerk sessions
 
 ### `GET /admin/user/clerk-status?email=<email>`
 **response:** `{ "clerkBanned": boolean }`
+
+**requires:** admin/owner
+
+### `POST /admin/user/color`
+sets someone's name color. `color` is a hex color, a CSS color name or one of `flag:pride`, `flag:trans`, `flag:bi`, `flag:nb`, `flag:lesbian`, `flag:gay`; `null` resets it to the default. refuses targets with an equal or higher role, except yourself
+
+**body:** `{ "session": string, "email": string, "color": string | null }`
+
+**response:** `{ "success": true, "color": string | null }`
 
 **requires:** admin/owner
 

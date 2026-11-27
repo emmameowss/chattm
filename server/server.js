@@ -54,7 +54,6 @@ import {
   setMute,
   deleteMute,
   getExpiredMutes,
-  deleteStrikes,
   isBanned,
   getBanReason,
   getBanIp,
@@ -185,57 +184,54 @@ function emojiImageType(buffer) {
 
 // sync emojis from S3 emojis/ folder into DB on startup
 async function syncEmojisFromS3Unlocked() {
-  if (!process.env.AWS_S3_BUCKET || !process.env.AWS_S3_PUBLIC_URL) return;
-  try {
-    const existing = getCustomEmoji();
-    const found = new Set();
-    let continuationToken;
-    let added = 0;
-    do {
-      const res = await s3.send(
-        new ListObjectsV2Command({
-          Bucket: process.env.AWS_S3_BUCKET,
-          Prefix: "emojis/",
-          ContinuationToken: continuationToken,
-        }),
-      );
-      for (const obj of res.Contents ?? []) {
-        const filename = obj.Key.split("/").pop();
-        if (!filename) continue;
-        const ext = extname(filename);
-        const name = filename.slice(0, ext ? -ext.length : undefined);
-        if (!name) continue;
-        const shortcode = `:${name}:`;
-        found.add(shortcode);
-        if (!existing[shortcode]) {
-          addCustomEmoji(
-            shortcode,
-            `${process.env.AWS_S3_PUBLIC_URL}/${obj.Key}`,
-          );
-          added++;
-        }
-      }
-      continuationToken = res.IsTruncated ? res.NextContinuationToken : null;
-    } while (continuationToken);
-
-    // remove DB entries no longer present on S3
-    let removed = 0;
-    for (const shortcode of Object.keys(existing)) {
-      if (!found.has(shortcode)) {
-        removeCustomEmoji(shortcode);
-        removed++;
+  if (!process.env.AWS_S3_BUCKET || !process.env.AWS_S3_PUBLIC_URL) return null;
+  const existing = getCustomEmoji();
+  const found = new Set();
+  let continuationToken;
+  let added = 0;
+  do {
+    const res = await s3.send(
+      new ListObjectsV2Command({
+        Bucket: process.env.AWS_S3_BUCKET,
+        Prefix: "emojis/",
+        ContinuationToken: continuationToken,
+      }),
+    );
+    for (const obj of res.Contents ?? []) {
+      const filename = obj.Key.split("/").pop();
+      if (!filename) continue;
+      const ext = extname(filename);
+      const name = filename.slice(0, ext ? -ext.length : undefined);
+      if (!name) continue;
+      const shortcode = `:${name}:`;
+      found.add(shortcode);
+      if (!existing[shortcode]) {
+        addCustomEmoji(
+          shortcode,
+          `${process.env.AWS_S3_PUBLIC_URL}/${obj.Key}`,
+        );
+        added++;
       }
     }
+    continuationToken = res.IsTruncated ? res.NextContinuationToken : null;
+  } while (continuationToken);
 
-    if (added || removed) {
-      console.log(`emoji sync: +${added} added, -${removed} removed`);
-      io.emit("emojiUpdate", getCustomEmoji());
+  // remove DB entries no longer present on S3
+  let removed = 0;
+  for (const shortcode of Object.keys(existing)) {
+    if (!found.has(shortcode)) {
+      removeCustomEmoji(shortcode);
+      removed++;
     }
-  } catch (e) {
-    console.log("emoji S3 sync failed:", e.message);
   }
+
+  if (added || removed) {
+    console.log(`emoji sync: +${added} added, -${removed} removed`);
+    io.emit("emojiUpdate", getCustomEmoji());
+  }
+  return { added, removed };
 }
-await syncEmojisFromS3();
+await syncEmojisFromS3().catch(e => console.log("emoji S3 sync failed:", e.message));
 
 const msgcooldown = 1000;
 const lastmessage = {};
@@ -332,15 +328,9 @@ setInterval(
 const STAFF_ACTIONS = {
   ban: { action: "user.ban", category: "moderation" },
   unban: { action: "user.unban", category: "moderation" },
-  unbanip: { action: "user.unban_ip", category: "moderation" },
   kick: { action: "user.kick", category: "moderation" },
   mute: { action: "user.mute", category: "moderation" },
   unmute: { action: "user.unmute", category: "moderation" },
-  resetstrikes: { action: "user.reset_strikes", category: "moderation" },
-  noguests: { action: "guests.disable", category: "settings" },
-  allowguests: { action: "guests.enable", category: "settings" },
-  reloademojis: { action: "emoji.reload", category: "emoji" },
-  setcolor: { action: "user.set_color", category: "moderation" },
   hide: { action: "user.hide", category: "moderation" },
   unhide: { action: "user.unhide", category: "moderation" },
   createchannel: { action: "channel.create", category: "content" },
@@ -368,8 +358,6 @@ function recordStaffAction(socket, command, { target = null, outcome = "success"
 }
 
 function staffCommandTarget(command, rest) {
-  if (command === "unbanip") return "IP ban";
-  if (["noguests", "allowguests", "reloademojis"].includes(command)) return null;
   return String(rest || "").trim().split(/\s+/, 1)[0] || null;
 }
 
@@ -419,14 +407,6 @@ const commands = {
       removeIpBan(getBanIp(rest));
       removeBan(rest);
       recordStaffAction(socket, "unban", { target: rest || null });
-      socket.emit("commandError", `unbanned ${rest}`, 'success');
-    },
-  },
-  "/unbanip": {
-    minRole: "admin",
-    run: (socket, rest) => {
-      removeIpBan(rest);
-      recordStaffAction(socket, "unbanip", { target: "IP ban" });
       socket.emit("commandError", `unbanned ${rest}`, 'success');
     },
   },
@@ -523,65 +503,6 @@ const commands = {
       socket.emit("commandError", `unmuted ${targetUsername}`, 'success');
     },
   },
-  "/resetstrikes": {
-    minRole: "mod",
-    run: (socket, rest) => {
-      const targetUsername = rest;
-      const targetEmail =
-        findSocketByUsername(targetUsername)?.userEmail ?? null;
-      if (!targetEmail) {
-        recordStaffAction(socket, "resetstrikes", { target: targetUsername || null, outcome: "failed", details: { failure: "target user is not online" } });
-        socket.emit(
-          "commandError",
-          `no user found with username ${targetUsername}`,
-          'error',
-        );
-        return;
-      }
-      deleteStrikes(targetEmail);
-      recordStaffAction(socket, "resetstrikes", { target: targetEmail });
-      socket.emit("commandError", `reset strikes for ${targetUsername}`, 'success');
-    },
-  },
-  "/noguests": {
-    minRole: "owner",
-    run: (socket) => {
-      guestsDisabled = true;
-      setSetting("guests_disabled", "1");
-      deleteAllGuestSessions();
-      for (const [, s] of io.sockets.sockets) {
-        if (s.userEmail?.endsWith("@guest")) {
-          s.emit("kicked", "guest logins have been disabled");
-          s.skipLeaveMessage = true;
-          s.disconnect();
-        }
-      }
-      recordStaffAction(socket, "noguests");
-      socket.emit("commandError", "guest logins have been disabled", 'success');
-    },
-  },
-  "/allowguests": {
-    minRole: "owner",
-    run: (socket) => {
-      guestsDisabled = false;
-      setSetting("guests_disabled", "0");
-      recordStaffAction(socket, "allowguests");
-      socket.emit("commandError", "guest logins have been reenabled", 'success');
-    },
-  },
-  "/reloademojis": {
-    minRole: "admin",
-    run: async (socket) => {
-      try {
-        await syncEmojisFromS3();
-        recordStaffAction(socket, "reloademojis");
-        socket.emit("commandError", "emoji sync complete", 'success');
-      } catch (error) {
-        recordStaffAction(socket, "reloademojis", { outcome: "failed" });
-        throw error;
-      }
-    },
-  },
   "/whois": {
     minRole: "owner",
     run: (socket, rest) => {
@@ -591,44 +512,6 @@ const commands = {
       } else {
         socket.emit("commandError", `no user found with username "${rest}"`, 'error');
       }
-    },
-  },
-  "/setcolor": {
-    minRole: "admin",
-    run: (socket, rest) => {
-      const args = rest.split(" ");
-      const targetUsername = args[0];
-      const colorInput = args.slice(1).join(" ").toLowerCase();
-      const targetEmail =
-        findSocketByUsername(targetUsername)?.userEmail ?? null;
-      if (!targetEmail) {
-        recordStaffAction(socket, "setcolor", { target: targetUsername || null, outcome: "failed", details: { color: colorInput, failure: "target user is not online" } });
-        socket.emit(
-          "commandError",
-          `no user found with username ${targetUsername}`,
-          'error',
-        );
-        return;
-      }
-      const flagColors = {
-        pride: "flag:pride",
-        trans: "flag:trans",
-        bi: "flag:bi",
-        nb: "flag:nb",
-        lesbian: "flag:lesbian",
-        gay: "flag:gay",
-      };
-      const color = flagColors[colorInput] ?? colorInput;
-      if (isBlockedColor(color)) {
-        recordStaffAction(socket, "setcolor", { target: targetEmail, outcome: "failed", details: { color, failure: "color is blocked" } });
-        socket.emit("commandError", "please choose another color", 'error');
-        return;
-      }
-      setColor(targetEmail, color);
-      recordStaffAction(socket, "setcolor", { target: targetEmail, details: { color } });
-      forEachUserSocket(targetEmail, (s) => s.emit("colorChanged", color));
-      emitAllUserLists();
-      socket.emit("commandError", `set ${targetUsername}'s color to ${color}`, 'success');
     },
   },
   "/nick": {
@@ -2066,6 +1949,13 @@ const HTTP_ACTIONS = {
       : "maintenance.change",
     category: "settings", target: "maintenance", detailFields: ["reason"],
   },
+  "/admin/guests": {
+    action: payload => typeof payload.disabled === "boolean"
+      ? payload.disabled ? "guests.disable" : "guests.enable"
+      : "guests.change",
+    category: "settings", target: "guest access", detailFields: ["disabled"],
+  },
+  "/admin/emoji/sync": { action: "emoji.reload", category: "emoji", target: "emoji storage" },
   "/admin/clear": { action: "channel.clear", category: "content", targetField: "channel", detailFields: ["channel"] },
   "/admin/verify": { action: "user.verify", category: "verification", targetField: "email" },
   "/admin/unverify": { action: "user.unverify", category: "verification", targetField: "email" },
@@ -2073,6 +1963,7 @@ const HTTP_ACTIONS = {
   "/admin/unredverify": { action: "user.red_unverify", category: "verification", targetField: "email" },
   "/admin/hide": { action: "user.hide", category: "moderation", targetField: "email" },
   "/admin/unhide": { action: "user.unhide", category: "moderation", targetField: "email" },
+  "/admin/user/color": { action: "user.set_color", category: "moderation", targetField: "email", detailFields: ["color"] },
   "/admin/user/ban": { action: "user.ban", category: "moderation", targetField: "email", detailFields: ["reason"] },
   "/admin/user/unban": { action: "user.unban", category: "moderation", targetField: "email" },
   "/admin/user/kick": { action: "user.kick", category: "moderation", targetField: "email", detailFields: ["reason"] },
@@ -3246,6 +3137,34 @@ httpServer.on("request", async (req, res) => {
     return;
   }
 
+  if (url.pathname === "/admin/emoji/sync" && req.method === "POST") {
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 4 * 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { success: false, error: "invalid request" });
+      return;
+    }
+    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    if (!sess || !["admin", "owner"].includes(getRole(sess.email))) {
+      sendJson(res, 403, { success: false, error: "forbidden" });
+      return;
+    }
+    try {
+      const result = await syncEmojisFromS3();
+      if (!result) {
+        sendJson(res, 503, { success: false, error: "emoji storage is not configured" });
+        return;
+      }
+      req.actionAuditDetails = result;
+      sendJson(res, 200, { success: true, ...result });
+    } catch (error) {
+      console.error("emoji sync failed:", error);
+      sendJson(res, 500, { success: false, error: "emoji sync failed; try again" });
+    }
+    return;
+  }
+
   if (url.pathname === "/admin/mutechat" && req.method === "POST") {
     let body = ""
     req.on('data', (d) => { body += d })
@@ -3323,6 +3242,40 @@ httpServer.on("request", async (req, res) => {
       }
     })
     return
+  }
+
+  if (url.pathname === "/admin/guests" && req.method === "POST") {
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 4 * 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "invalid request" });
+      return;
+    }
+    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    if (!sess || getRole(sess.email) !== "owner") {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (typeof payload.disabled !== "boolean") {
+      sendJson(res, 400, { error: "disabled state required" });
+      return;
+    }
+    req.actionAuditDetails = { previouslyDisabled: guestsDisabled };
+    guestsDisabled = payload.disabled;
+    setSetting("guests_disabled", guestsDisabled ? "1" : "0");
+    if (guestsDisabled) {
+      deleteAllGuestSessions();
+      for (const [, s] of io.sockets.sockets) {
+        if (s.userEmail?.endsWith("@guest")) {
+          s.emit("kicked", "guest logins have been disabled");
+          s.skipLeaveMessage = true;
+          s.disconnect();
+        }
+      }
+    }
+    sendJson(res, 200, { success: true, guestsDisabled });
+    return;
   }
 
   if (url.pathname === "/admin/clear" && req.method === "POST") {
@@ -3515,6 +3468,52 @@ httpServer.on("request", async (req, res) => {
     return
   }
 
+  if (url.pathname === "/admin/user/color" && req.method === "POST") {
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 4 * 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "invalid request" });
+      return;
+    }
+    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    const sessRole = sess ? getRole(sess.email) : "user";
+    if (!sess || !["admin", "owner"].includes(sessRole)) {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (typeof payload.email !== "string" || !payload.email.trim()) {
+      sendJson(res, 400, { error: "email required" });
+      return;
+    }
+    const targetEmail = normalizeEmail(payload.email);
+    const roleValues = { user: 0, mod: 1, admin: 2, owner: 3 };
+    if (targetEmail !== normalizeEmail(sess.email) && (roleValues[getRole(targetEmail)] ?? 0) >= roleValues[sessRole]) {
+      sendJson(res, 403, { error: "you can only change colors for users with a lower role" });
+      return;
+    }
+    const flagColors = new Set(["flag:pride", "flag:trans", "flag:bi", "flag:nb", "flag:lesbian", "flag:gay"]);
+    const color = payload.color === null ? null : typeof payload.color === "string" ? payload.color.trim().toLowerCase() : undefined;
+    if (color === undefined || (color !== null && !flagColors.has(color) && !/^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/.test(color))) {
+      sendJson(res, 400, { error: "enter a hex color, a color name or a pride flag" });
+      return;
+    }
+    if (color && isBlockedColor(color)) {
+      sendJson(res, 400, { error: "that color is too hard to read; choose another" });
+      return;
+    }
+    req.actionAuditDetails = { previousColor: getColor(targetEmail), color: color || "default" };
+    if (color) setColor(targetEmail, color);
+    else deleteColor(targetEmail);
+    forEachUserSocket(targetEmail, s => {
+      s.cachedColor = color;
+      s.emit("colorChanged", color);
+    });
+    emitAllUserLists();
+    sendJson(res, 200, { success: true, color });
+    return;
+  }
+
   if (url.pathname === '/admin/user/info' && req.method === "GET") {
     try {
       const sessionId = parseCookies(req).session;
@@ -3635,6 +3634,7 @@ httpServer.on("request", async (req, res) => {
         username,
         role,
         hidden: isHidden(normalizeEmail(targetEmail)),
+        color: getColor(targetEmail),
         verified,
         redVerified,
         guest: targetEmail.endsWith("@guest"),

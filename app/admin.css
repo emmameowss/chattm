@@ -878,6 +878,20 @@ body.admin-page input {
     overflow-wrap: anywhere;
 }
 
+.admin-page .admin-color-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.admin-page .admin-color-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    flex-shrink: 0;
+}
+
 .admin-page .admin-clerk-id {
     display: flex;
     align-items: center;

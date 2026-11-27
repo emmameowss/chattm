@@ -530,6 +530,35 @@ function renderDetail(user) {
   visibility.append(visibilityButton);
   panels.moderation.append(visibility);
 
+  const colorPermitted = ['admin', 'owner'].includes(uRole) &&
+    (user.email === ownEmail || roleValues[user.role || 'user'] < roleValues[uRole]);
+  const colorSection = section('name color', colorPermitted
+    ? 'the color this user\'s name shows in chat. users can also change their own with /color.'
+    : 'name colors can be changed for users with a lower role than yours.');
+  const colorLabels = { 'flag:pride': 'pride flag', 'flag:trans': 'trans flag', 'flag:bi': 'bi flag',
+    'flag:nb': 'nonbinary flag', 'flag:lesbian': 'lesbian flag', 'flag:gay': 'gay flag' };
+  const colorValue = element('span', 'admin-color-value');
+  if (user.color && !user.color.startsWith('flag:')) {
+    const swatch = element('span', 'admin-color-swatch');
+    swatch.style.background = user.color;
+    swatch.setAttribute('aria-hidden', 'true');
+    colorValue.append(swatch);
+  }
+  colorValue.append(document.createTextNode(user.color ? colorLabels[user.color] || user.color : 'default'));
+  field(colorSection, 'current color', colorValue);
+  const colorActions = element('div', 'admin-detail-actions');
+  const changeColor = button('change color', 'palette', btn => changeUserColor(user, btn), 'moderate');
+  changeColor.disabled = !colorPermitted;
+  colorActions.append(changeColor);
+  if (user.color) {
+    const resetColor = button('reset to default', 'restore', btn => performAction('/admin/user/color',
+      { email: user.email, color: null }, btn, 'name color reset', user), 'positive');
+    resetColor.disabled = !colorPermitted;
+    colorActions.append(resetColor);
+  }
+  colorSection.append(colorActions);
+  panels.moderation.append(colorSection);
+
   const history = section('moderation history', 'latest 50 recorded actions; older actions may no longer be retained.');
   for (const entry of user.moderationHistory || []) {
     const row = element('article', 'admin-user-timeline-entry');
@@ -687,6 +716,23 @@ async function moderateUser(user, action, btn) {
   await performAction(`/admin/user/${action}`, payload, btn, `user ${ { ban: 'banned', unban: 'unbanned', kick: 'kicked', mute: 'muted', unmute: 'unmuted' }[action] }`, user);
 }
 
+async function changeUserColor(user, btn) {
+  const choice = await showModal({ message: `change ${user.username}'s name color`,
+    options: [['custom', 'custom color'], ['flag:pride', 'pride flag'], ['flag:trans', 'trans flag'], ['flag:bi', 'bi flag'],
+      ['flag:nb', 'nonbinary flag'], ['flag:lesbian', 'lesbian flag'], ['flag:gay', 'gay flag']],
+    defaultValue: user.color?.startsWith('flag:') ? user.color : 'custom', confirmLabel: 'next' });
+  if (choice === null) return;
+  let color = choice;
+  if (choice === 'custom') {
+    const input = await showModal({ message: 'enter a hex color (#ff69b4) or a color name (hotpink):', withInput: true,
+      defaultValue: user.color && !user.color.startsWith('flag:') ? user.color : '', confirmLabel: 'set color' });
+    if (input === null) return;
+    if (!input) { showToast('enter a color', 'error'); return; }
+    color = input.toLowerCase();
+  }
+  await performAction('/admin/user/color', { email: user.email, color }, btn, 'name color updated', user);
+}
+
 async function performAction(url, payload, btn, successMessage, user) {
   if (pendingActions.has(user.email)) {
     showToast('an action for this user is already in progress');
@@ -723,7 +769,7 @@ async function performAction(url, payload, btn, successMessage, user) {
 function applyActionStateToOpenUser(url, payload, data, user) {
   if (!drawer.open || selectedUser?.email !== user.email) return;
   const updates = {};
-  for (const field of ['role', 'verified', 'redVerified', 'hidden', 'banned', 'muted', 'muteUntil', 'muteReason', 'clerkBanned']) {
+  for (const field of ['role', 'verified', 'redVerified', 'hidden', 'color', 'banned', 'muted', 'muteUntil', 'muteReason', 'clerkBanned']) {
     if (Object.hasOwn(data, field)) updates[field] = data[field];
   }
   if (url === '/admin/hide') updates.hidden = true;

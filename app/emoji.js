@@ -611,7 +611,7 @@ function renderEmojiEditor() {
 }
 
 function setBusy(value) {
-    document.querySelectorAll('#admin-emoji-detail button, #admin-emoji-detail input, #admin-emoji-add, #admin-emoji-bulk, #admin-emoji-refresh, #admin-emoji-drawer-close')
+    document.querySelectorAll('#admin-emoji-detail button, #admin-emoji-detail input, #admin-emoji-add, #admin-emoji-bulk, #admin-emoji-refresh, #admin-emoji-sync, #admin-emoji-drawer-close')
         .forEach(control => { control.disabled = value })
     detail.setAttribute('aria-busy', String(value))
     renderEmojis()
@@ -650,6 +650,28 @@ bulkInput.addEventListener('change', () => {
     openBulk(files)
 })
 document.querySelector('#admin-emoji-refresh').addEventListener('click', loadEmojis)
+document.querySelector('#admin-emoji-sync').addEventListener('click', async () => {
+    if (busy) return
+    busy = true
+    setBusy(true)
+    try {
+        const res = await fetch('/admin/emoji/sync', {
+            method: 'POST', headers: {'content-type': 'application/json'},
+            body: JSON.stringify({session})
+        })
+        const data = await readResponse(res)
+        showToast(data.added || data.removed
+            ? 'sync complete: ' + data.added + ' added, ' + data.removed + ' removed'
+            : 'sync complete: already up to date', 'success')
+        busy = false
+        await loadEmojis()
+    } catch (e) {
+        showToast(e.message, 'error')
+    } finally {
+        busy = false
+        setBusy(false)
+    }
+})
 selectAll.addEventListener('change', () => {
     for (const shortcode of shownShortcodes) {
         if (selectAll.checked) selectedShortcodes.add(shortcode)
