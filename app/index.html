@@ -91,36 +91,127 @@
             </div>
         </div>
         <div id="settings-backdrop" style="display: none"></div>
-        <div id="settings-panel" style="display: none">
-            <div id="settings-inner">
-                <button type="button" id="settings-close">&times;</button>
-                <h2>settings</h2>
-                <div id="settings-content">
-                    <div class="settings-group">
-                        <button type="button" id="tooltips-btn">
-                            <i class="ti ti-info-circle"></i> hide tooltips
-                        </button>
-                        <button type="button" id="char-counter-btn">
-                            <i class="ti ti-abc"></i> show character counter
-                        </button>
-                        <button type="button" id="theme-btn">
-                            <i class="ti ti-sun"></i> light mode
-                        </button>
-                        <button
-                            type="button"
-                            title="mute notification sound"
-                            id="mute-btn"
-                        >
-                            <i class="ti ti-bell"></i> mute sound
-                        </button>
-                        <div id="version-status"></div>
-                    </div>
-                    <div class="settings-group settings-quick-reactions">
-                        <span class="settings-label">quick reactions</span>
-                        <div id="quick-reactions-slots"></div>
-                        <button type="button" id="quick-reactions-reset">
-                            <i class="ti ti-restore"></i> reset quick reactions
-                        </button>
+        <div id="settings-panel" style="display: none" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <div id="settings-inner" data-view="list">
+                <button type="button" id="settings-close" aria-label="close settings"><i class="ti ti-x" aria-hidden="true"></i></button>
+                <nav id="settings-nav" aria-labelledby="settings-title">
+                    <h2 id="settings-title">settings</h2>
+                    <button type="button" class="settings-nav-item" data-section="account"><i class="ti ti-user" aria-hidden="true"></i><span>account</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="appearance"><i class="ti ti-palette" aria-hidden="true"></i><span>appearance</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="notifications"><i class="ti ti-bell" aria-hidden="true"></i><span>notifications</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="reactions"><i class="ti ti-mood-smile" aria-hidden="true"></i><span>reactions</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="blocked"><i class="ti ti-user-off" aria-hidden="true"></i><span>blocked users</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="about"><i class="ti ti-info-circle" aria-hidden="true"></i><span>about</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                </nav>
+                <div id="settings-main">
+                    <header id="settings-main-header">
+                        <button type="button" id="settings-back" aria-label="back to settings"><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+                        <h3 id="settings-section-title">account</h3>
+                    </header>
+                    <div id="settings-sections">
+                        <section class="settings-section" data-section="account" hidden>
+                            <div class="settings-avatar-row">
+                                <div id="settings-avatar"></div>
+                                <div class="settings-avatar-actions">
+                                    <button type="button" id="settings-avatar-change"><i class="ti ti-camera" aria-hidden="true"></i> change picture</button>
+                                    <button type="button" id="settings-avatar-remove" class="settings-quiet">remove</button>
+                                </div>
+                            </div>
+                            <label class="settings-field">
+                                <span class="settings-field-label">username</span>
+                                <input type="text" id="settings-username" maxlength="20" autocomplete="off" />
+                            </label>
+                            <label class="settings-field">
+                                <span class="settings-field-label">pronouns</span>
+                                <input type="text" id="settings-pronouns" maxlength="40" placeholder="e.g. she/her (optional)" autocomplete="off" />
+                            </label>
+                            <label class="settings-field">
+                                <span class="settings-field-label">bio</span>
+                                <textarea id="settings-bio" maxlength="300" placeholder="bio (optional)"></textarea>
+                            </label>
+                            <p id="settings-guest-note" class="settings-hint" hidden>guests can't change their username, picture, pronouns or bio.</p>
+                            <div class="settings-save-row">
+                                <span id="settings-profile-state" class="settings-hint" aria-live="polite"></span>
+                                <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>
+                                <button type="button" id="settings-profile-save" class="settings-primary" disabled>save changes</button>
+                            </div>
+                            <h4 class="settings-subheading">status</h4>
+                            <div id="settings-status-options" class="settings-choice-list" role="radiogroup" aria-label="status"></div>
+                            <h4 class="settings-subheading">name color</h4>
+                            <div id="settings-color-preview" class="settings-color-preview"></div>
+                            <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color"></div>
+                            <form id="settings-color-form" class="settings-inline-form">
+                                <input type="text" id="settings-color-input" placeholder="#ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
+                                <button type="submit">apply</button>
+                            </form>
+                            <h4 class="settings-subheading">account</h4>
+                            <div class="settings-button-row">
+                                <button type="button" id="settings-manage-account" hidden><i class="ti ti-lock" aria-hidden="true"></i> login &amp; security</button>
+                                <button type="button" id="settings-signout" class="settings-danger"><i class="ti ti-logout" aria-hidden="true"></i> sign out</button>
+                            </div>
+                        </section>
+                        <section class="settings-section" data-section="appearance" hidden>
+                            <h4 class="settings-subheading settings-subheading-first">theme</h4>
+                            <div id="settings-theme" class="settings-segmented" role="radiogroup" aria-label="theme">
+                                <button type="button" role="radio" data-theme="dark"><i class="ti ti-moon" aria-hidden="true"></i> dark</button>
+                                <button type="button" role="radio" data-theme="light"><i class="ti ti-sun" aria-hidden="true"></i> light</button>
+                                <button type="button" role="radio" data-theme="system"><i class="ti ti-device-desktop" aria-hidden="true"></i> system</button>
+                            </div>
+                            <h4 class="settings-subheading">chat</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">hide tooltips</span>
+                                <input type="checkbox" role="switch" id="setting-tooltips" class="settings-switch" />
+                            </label>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">show character counter</span>
+                                <input type="checkbox" role="switch" id="setting-char-counter" class="settings-switch" />
+                            </label>
+                        </section>
+                        <section class="settings-section" data-section="notifications" hidden>
+                            <h4 class="settings-subheading settings-subheading-first">sounds</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">mention sound</span>
+                                <input type="checkbox" role="switch" id="setting-sound-mentions" class="settings-switch" />
+                            </label>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">direct message sound</span>
+                                <input type="checkbox" role="switch" id="setting-sound-dms" class="settings-switch" />
+                            </label>
+                            <p class="settings-hint">sounds and notifications are paused while your status is do not disturb.</p>
+                            <h4 class="settings-subheading">alerts</h4>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">unread count in tab title</span>
+                                <input type="checkbox" role="switch" id="setting-tab-unread" class="settings-switch" />
+                            </label>
+                            <label class="settings-switch-row">
+                                <span class="settings-row-label">browser notifications</span>
+                                <input type="checkbox" role="switch" id="setting-browser-notifications" class="settings-switch" />
+                            </label>
+                            <p id="settings-notification-hint" class="settings-hint">for mentions and direct messages while chat™ is in the background.</p>
+                        </section>
+                        <section class="settings-section" data-section="reactions" hidden>
+                            <h4 class="settings-subheading settings-subheading-first">quick reactions</h4>
+                            <p class="settings-hint">shown first when you react to a message. click one to swap it.</p>
+                            <div id="quick-reactions-slots"></div>
+                            <div class="settings-button-row">
+                                <button type="button" id="quick-reactions-reset" class="settings-quiet"><i class="ti ti-restore" aria-hidden="true"></i> reset to defaults</button>
+                            </div>
+                        </section>
+                        <section class="settings-section" data-section="blocked" hidden>
+                            <p class="settings-hint settings-hint-first">blocked users can't message you, and their messages and reactions are hidden from you.</p>
+                            <div id="settings-blocked-list"></div>
+                        </section>
+                        <section class="settings-section" data-section="about" hidden>
+                            <div class="settings-about-card">
+                                <strong>chat™</strong>
+                                <span id="settings-app-version"></span>
+                                <div id="version-status"></div>
+                            </div>
+                            <div class="settings-button-row">
+                                <a href="/privacy" target="_blank" class="settings-link"><i class="ti ti-shield" aria-hidden="true"></i> privacy</a>
+                                <a href="/terms" target="_blank" class="settings-link"><i class="ti ti-file-alert" aria-hidden="true"></i> terms</a>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -153,28 +244,6 @@
             <div id="profile-pronouns-display"></div>
             <div id="profile-status-display"></div>
             <div id="profile-bio-display"></div>
-            <div id="profile-edit" style="display: none">
-                <label class="profile-field-label">username</label>
-                <input
-                    id="profile-username-input"
-                    maxlength="20"
-                    placeholder="username"
-                    autocomplete="off"
-                />
-                <label class="profile-field-label">pronouns</label>
-                <input
-                    id="profile-pronouns-input"
-                    maxlength="40"
-                    placeholder="e.g. she/her (optional)"
-                    autocomplete="off"
-                />
-                <label class="profile-field-label">bio</label>
-                <textarea
-                    id="profile-bio-input"
-                    maxlength="300"
-                    placeholder="bio (optional)"
-                ></textarea>
-            </div>
             <div id="profile-actions">
                 <div id="profile-primary-actions" hidden>
                     <button type="button" id="profile-dm-btn" hidden><i class="ti ti-message"></i> message</button>
@@ -186,19 +255,9 @@
                         </div>
                     </details>
                 </div>
-                <button
-                    type="button"
-                    id="profile-edit-btn"
-                    style="display: none"
-                >
+                <button type="button" id="profile-edit-btn" style="display: none">
                     <i class="ti ti-pencil"></i> edit profile
                 </button>
-                <div id="profile-edit-actions" style="display: none">
-                    <button type="button" id="profile-cancel-btn">
-                        cancel
-                    </button>
-                    <button type="button" id="profile-save-btn">save</button>
-                </div>
             </div>
         </div>
         <div id="userlist"></div>

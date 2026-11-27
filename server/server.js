@@ -791,6 +791,16 @@ function getClerkKey(req) {
   )
 }
 
+const NAME_FLAG_COLORS = new Set(["flag:pride", "flag:trans", "flag:bi", "flag:nb", "flag:lesbian", "flag:gay"]);
+
+function normalizeNameColor(input) {
+  if (input === null) return null;
+  if (typeof input !== "string") return undefined;
+  const color = input.trim().toLowerCase();
+  if (NAME_FLAG_COLORS.has(color) || /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/.test(color)) return color;
+  return undefined;
+}
+
 function isBlockedColor(color) {
   const lower = color.toLowerCase();
   // block near-white (unreadable on light surfaces)
@@ -1548,6 +1558,29 @@ io.on("connection", (socket) => {
     const b = String(bio ?? "").slice(0, 300);
     setProfileBio(socket.userEmail, b);
     socket.emit("savedProfile", getProfileData(socket.userEmail));
+  });
+
+  socket.on("setColor", (input) => {
+    if (!checkRateLimit(socket.userEmail, "set-color", 20, 60_000)) {
+      socket.emit("commandError", "you're changing colors too fast, slow down", "error");
+      return;
+    }
+    const color = normalizeNameColor(input);
+    if (color === undefined) {
+      socket.emit("commandError", "enter a hex color, a color name or a pride flag", "error");
+      return;
+    }
+    if (color && isBlockedColor(color)) {
+      socket.emit("commandError", "that color is too hard to read; choose another", "error");
+      return;
+    }
+    if (color) setColor(socket.userEmail, color);
+    else deleteColor(socket.userEmail);
+    forEachUserSocket(socket.userEmail, (s) => {
+      s.cachedColor = color;
+      s.emit("colorChanged", color);
+    });
+    emitAllUserLists();
   });
 
   socket.on("setPronouns", (pronouns) => {
@@ -3552,9 +3585,8 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, 403, { error: "you can only change colors for users with a lower role" });
       return;
     }
-    const flagColors = new Set(["flag:pride", "flag:trans", "flag:bi", "flag:nb", "flag:lesbian", "flag:gay"]);
-    const color = payload.color === null ? null : typeof payload.color === "string" ? payload.color.trim().toLowerCase() : undefined;
-    if (color === undefined || (color !== null && !flagColors.has(color) && !/^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/.test(color))) {
+    const color = normalizeNameColor(payload.color);
+    if (color === undefined) {
       sendJson(res, 400, { error: "enter a hex color, a color name or a pride flag" });
       return;
     }

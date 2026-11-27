@@ -68,16 +68,70 @@ const settingsPanel = document.querySelector("#settings-panel");
 const settingsBackdrop = document.querySelector("#settings-backdrop");
 const settingsClose = document.querySelector("#settings-close");
 
-function openSettings() {
+const settingsInner = document.querySelector("#settings-inner");
+const settingsNavItems = [...document.querySelectorAll(".settings-nav-item")];
+const settingsSections = [...document.querySelectorAll(".settings-section")];
+const settingsCompact = window.matchMedia("(max-width: 640px)");
+let settingsSection = "account";
+let settingsReturnFocus = null;
+
+function showSettingsSection(name, focusContent = false) {
+  settingsSection = name;
+  for (const item of settingsNavItems) {
+    const active = item.dataset.section === name;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  for (const section of settingsSections) section.hidden = section.dataset.section !== name;
+  document.querySelector("#settings-section-title").textContent =
+    settingsNavItems.find((item) => item.dataset.section === name)?.querySelector("span").textContent || name;
+  settingsInner.dataset.view = "section";
+  document.querySelector("#settings-sections").scrollTop = 0;
+  settingsPanel.dispatchEvent(new CustomEvent("settingssection", { detail: name }));
+  if (focusContent) (settingsCompact.matches ? document.querySelector("#settings-back") : document.querySelector("#settings-section-title")).focus();
+}
+
+function openSettings(section) {
+  settingsReturnFocus = document.activeElement;
   settingsPanel.style.display = "block";
   settingsBackdrop.style.display = "block";
   moreMenu.classList.remove("open");
+  showSettingsSection(section || "account");
+  if (!section && settingsCompact.matches) settingsInner.dataset.view = "list";
+  if (settingsCompact.matches && settingsInner.dataset.view === "section") document.querySelector("#settings-back").focus();
+  else settingsNavItems.find((item) => item.dataset.section === settingsSection)?.focus();
 }
 
 function closeSettings() {
   settingsPanel.style.display = "none";
   settingsBackdrop.style.display = "none";
+  settingsPanel.dispatchEvent(new CustomEvent("settingsclose"));
+  if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus();
+  settingsReturnFocus = null;
 }
+
+for (const item of settingsNavItems) {
+  item.addEventListener("click", (e) => showSettingsSection(item.dataset.section, settingsCompact.matches && e.detail === 0));
+}
+
+document.querySelector("#settings-back").addEventListener("click", () => {
+  settingsInner.dataset.view = "list";
+  settingsNavItems.find((item) => item.dataset.section === settingsSection)?.focus();
+});
+
+settingsCompact.addEventListener("change", () => {
+  if (!settingsCompact.matches) settingsInner.dataset.view = "section";
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || settingsPanel.style.display === "none") return;
+  const picker = document.querySelector("#reaction-picker");
+  if (picker && !picker.hidden) return;
+  e.preventDefault();
+  if (settingsCompact.matches && settingsInner.dataset.view === "section") document.querySelector("#settings-back").click();
+  else closeSettings();
+});
 
 settingsBtn.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -100,6 +154,7 @@ document.addEventListener("click", (e) => {
     !settingsPanel.contains(e.target) &&
     !e.target.closest?.("#reaction-picker") &&
     !reactionPickerOpen() &&
+    e.target.id !== "avatar-input" &&
     e.target !== settingsBtn
   ) {
     closeSettings();
@@ -349,38 +404,129 @@ if (session) {
     openProfile(username);
   });
 
-  // mute button
-  let notifymuted = localStorage.getItem("notifymuted") === "true";
-  const mutebtn = document.querySelector("#mute-btn");
-  function applyMute() {
-    mutebtn.innerHTML = notifymuted
-      ? '<i class="ti ti-bell-off"></i> mute sound'
-      : '<i class="ti ti-bell"></i> mute sound';
+  function storedFlag(key, fallback) {
+    const value = localStorage.getItem(key);
+    return value === null ? fallback : value === "true";
   }
-  applyMute();
 
-  mutebtn.addEventListener("click", () => {
-    notifymuted = !notifymuted;
-    localStorage.setItem("notifymuted", notifymuted);
-    applyMute();
+  if (localStorage.getItem("notifymuted") !== null) {
+    const legacyMuted = localStorage.getItem("notifymuted") === "true";
+    if (localStorage.getItem("soundMentions") === null) localStorage.setItem("soundMentions", !legacyMuted);
+    if (localStorage.getItem("soundDms") === null) localStorage.setItem("soundDms", !legacyMuted);
+    localStorage.removeItem("notifymuted");
+  }
+  const notificationPrefs = {
+    soundMentions: storedFlag("soundMentions", true),
+    soundDms: storedFlag("soundDms", true),
+    tabUnread: storedFlag("tabUnread", true),
+    browserNotifications: storedFlag("browserNotifications", false),
+  };
+
+  function bindSwitch(id, key, onChange) {
+    const input = document.querySelector(`#${id}`);
+    input.checked = notificationPrefs[key];
+    input.addEventListener("change", () => {
+      notificationPrefs[key] = input.checked;
+      localStorage.setItem(key, input.checked);
+      onChange?.(input);
+    });
+    return input;
+  }
+
+  bindSwitch("setting-sound-mentions", "soundMentions");
+  bindSwitch("setting-sound-dms", "soundDms");
+  bindSwitch("setting-tab-unread", "tabUnread", () => updateTabTitle());
+
+  const notificationHint = document.querySelector("#settings-notification-hint");
+  const browserNotificationSwitch = bindSwitch("setting-browser-notifications", "browserNotifications", async (input) => {
+    if (!input.checked) return updateNotificationHint();
+    if (!("Notification" in window)) {
+      input.checked = false;
+      notificationPrefs.browserNotifications = false;
+      localStorage.setItem("browserNotifications", false);
+      return updateNotificationHint();
+    }
+    if (Notification.permission !== "granted") {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        input.checked = false;
+        notificationPrefs.browserNotifications = false;
+        localStorage.setItem("browserNotifications", false);
+      }
+    }
+    updateNotificationHint();
   });
 
-  const themebtn = document.querySelector("#theme-btn");
-  let lightMode = localStorage.getItem("lightMode") === "true";
+  function updateNotificationHint() {
+    if (!("Notification" in window)) {
+      notificationHint.textContent = "this browser doesn't support notifications.";
+      browserNotificationSwitch.disabled = true;
+    } else if (Notification.permission === "denied") {
+      notificationHint.textContent = "notifications are blocked for chat™ in your browser settings.";
+    } else {
+      notificationHint.textContent = "for mentions and direct messages while chat™ is in the background.";
+    }
+  }
+  updateNotificationHint();
+
+  function alertsAllowed() {
+    return myStatus !== "dnd";
+  }
+
+  function notifyBackground(title, body, onClick) {
+    if (!notificationPrefs.browserNotifications || !alertsAllowed() || !document.hidden) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const notification = new Notification(title, { body: body || "", icon: "/favicon.ico" });
+    notification.onclick = () => {
+      window.focus();
+      onClick?.();
+      notification.close();
+    };
+  }
+
+  function updateTabTitle() {
+    const count = notificationPrefs.tabUnread
+      ? unread + dmConversations.reduce((total, c) => total + c.unread, 0)
+      : 0;
+    document.title = count ? `(${count}) chat™` : "chat™";
+  }
+
+  const themeQuery = window.matchMedia("(prefers-color-scheme: light)");
+  let theme = localStorage.getItem("theme") ||
+    (localStorage.getItem("lightMode") === "true" ? "light" : "dark");
+  const themeButtons = [...document.querySelectorAll("#settings-theme [data-theme]")];
 
   function applyTheme() {
-    document.documentElement.classList.toggle("light", lightMode);
-    themebtn.innerHTML = lightMode
-      ? '<i class="ti ti-moon"></i> dark mode'
-      : '<i class="ti ti-sun"></i> light mode';
+    const light = theme === "light" || (theme === "system" && themeQuery.matches);
+    document.documentElement.classList.toggle("light", light);
+    for (const button of themeButtons) {
+      const selected = button.dataset.theme === theme;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-checked", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
   }
 
   applyTheme();
-  themebtn.addEventListener("click", () => {
-    lightMode = !lightMode;
-    localStorage.setItem("lightMode", lightMode);
-    applyTheme();
+  themeQuery.addEventListener("change", () => {
+    if (theme === "system") applyTheme();
   });
+  for (const button of themeButtons) {
+    button.addEventListener("click", () => {
+      theme = button.dataset.theme;
+      localStorage.setItem("theme", theme);
+      localStorage.removeItem("lightMode");
+      applyTheme();
+    });
+    button.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const step = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : -1;
+      const next = themeButtons[(themeButtons.indexOf(button) + step + themeButtons.length) % themeButtons.length];
+      next.click();
+      next.focus();
+    });
+  }
 
   let renderedHistory = []; // for re-render on mode toggle
   let currentChannel = "main";
@@ -529,8 +675,8 @@ if (session) {
       onlineUsernames = conversation.blockedByMe ? [] : [conversation.peer.username];
     }
     updateProfileBlockButton();
-    const count = dmConversations.reduce((total, c) => total + c.unread, 0);
-    document.title = count + unread ? `(${count + unread}) chat™` : "chat™";
+    updateTabTitle();
+    renderBlockedUsers();
     updateComposer();
   }
   function renderHistory(messages) {
@@ -613,8 +759,12 @@ if (session) {
       latestDmSeq = Math.max(latestDmSeq, message.seq);
       markDmRead();
     }
-    if (!message.mine && !notifymuted && myStatus !== "dnd" &&
-        (message.conversationId !== currentDm || document.hidden || !document.hasFocus())) beep();
+    if (!message.mine && (message.conversationId !== currentDm || document.hidden || !document.hasFocus())) {
+      if (notificationPrefs.soundDms && alertsAllowed()) beep();
+      const sender = dmConversations.find(c => c.id === message.conversationId)?.peer.username || message.username;
+      notifyBackground(`${sender} sent you a message`, message.text || "sent an attachment",
+        () => switchDm(message.conversationId));
+    }
   });
   socket.on("dmDeleted", ({ conversationId, messageId }) => {
     if (conversationId !== currentDm || switchingDm) return;
@@ -699,32 +849,28 @@ if (session) {
   });
 
 
-  const tooltipsbtn = document.querySelector("#tooltips-btn");
+  const tooltipsSwitch = document.querySelector("#setting-tooltips");
   let tooltipsHidden = localStorage.getItem("tooltipsHidden") === "true";
 
   function applyTooltips() {
     document.documentElement.classList.toggle("no-tooltips", tooltipsHidden);
-    tooltipsbtn.innerHTML = tooltipsHidden
-      ? '<i class="ti ti-info-circle"></i> show tooltips'
-      : '<i class="ti ti-info-circle"></i> hide tooltips';
+    tooltipsSwitch.checked = tooltipsHidden;
   }
 
   applyTooltips();
-  tooltipsbtn.addEventListener("click", () => {
-    tooltipsHidden = !tooltipsHidden;
+  tooltipsSwitch.addEventListener("change", () => {
+    tooltipsHidden = tooltipsSwitch.checked;
     localStorage.setItem("tooltipsHidden", tooltipsHidden);
     applyTooltips();
   });
 
-  const charCounterBtn = document.querySelector("#char-counter-btn")
+  const charCounterSwitch = document.querySelector("#setting-char-counter")
   const charCounterEl = document.querySelector("#char-counter")
   let showCharCounter = localStorage.getItem("showCharCounter") !== "false"
   const MAX_MESSAGE_LENGTH = 2000
 
   function applyCharCounter() {
-    charCounterBtn.innerHTML = showCharCounter
-      ? '<i class="ti ti-abc"></i> hide character counter'
-      : '<i class="ti ti-abc"></i> show character counter';
+    charCounterSwitch.checked = showCharCounter
     charCounterEl.style.display = showCharCounter ? "block" : "none";
     if (showCharCounter) updateCharCounter()
   }
@@ -738,8 +884,8 @@ if (session) {
   }
 
   applyCharCounter()
-  charCounterBtn.addEventListener('click', () => {
-    showCharCounter = !showCharCounter
+  charCounterSwitch.addEventListener('change', () => {
+    showCharCounter = charCounterSwitch.checked
     localStorage.setItem('showCharCounter', showCharCounter)
     applyCharCounter()
   })
@@ -773,6 +919,7 @@ if (session) {
     ) {
       renderProfileAvatarWrap(url);
     }
+    refreshAccountSettings();
   });
 
   // Profile pictures are stored in Clerk. Grab the clerk-js instance that
@@ -786,24 +933,261 @@ if (session) {
     throw new Error("clerk not ready");
   }
 
-  let pendingAvatar = undefined; // undefined=no change, null=remove, File=new pic
-  let suppressProfileClose = false;
+  let pendingAvatar = undefined;
+  let pendingAvatarUrl = null;
 
   avatarInput.addEventListener("change", () => {
     const file = avatarInput.files[0];
     if (!file) return;
     avatarInput.value = "";
-    // stage the file; it's uploaded to Clerk when the user hits save
+    if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
     pendingAvatar = file;
-    renderProfileAvatarWrap(URL.createObjectURL(file), true);
+    pendingAvatarUrl = URL.createObjectURL(file);
+    renderAccountAvatar();
+    updateAccountDirty();
   });
 
-  // prevent panel close when file dialog opens
-  avatarInput.addEventListener("click", () => {
-    suppressProfileClose = true;
-    setTimeout(() => {
-      suppressProfileClose = false;
-    }, 500);
+  const isGuestAccount = () => !dmAvailable;
+  const accountFields = {
+    username: document.querySelector("#settings-username"),
+    pronouns: document.querySelector("#settings-pronouns"),
+    bio: document.querySelector("#settings-bio"),
+  };
+  const accountSave = document.querySelector("#settings-profile-save");
+  const accountReset = document.querySelector("#settings-profile-reset");
+  const accountState = document.querySelector("#settings-profile-state");
+
+  function renderAccountAvatar() {
+    const wrap = document.querySelector("#settings-avatar");
+    const url = pendingAvatar === undefined ? myAvatar : pendingAvatar ? pendingAvatarUrl : null;
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      wrap.replaceChildren(img);
+    } else {
+      const placeholder = document.createElement("span");
+      placeholder.textContent = (accountFields.username.value || username || "?")[0];
+      placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
+      wrap.replaceChildren(placeholder);
+    }
+    const guest = isGuestAccount();
+    document.querySelector("#settings-avatar-change").disabled = guest;
+    document.querySelector("#settings-avatar-remove").hidden = guest || !url;
+  }
+
+  function accountDirty() {
+    return pendingAvatar !== undefined ||
+      (!isGuestAccount() && (accountFields.username.value.trim() !== username ||
+        accountFields.pronouns.value.trim() !== myPronouns ||
+        accountFields.bio.value.trim() !== myBio));
+  }
+
+  function updateAccountDirty() {
+    const dirty = accountDirty();
+    accountSave.disabled = !dirty;
+    accountReset.disabled = !dirty;
+    if (dirty) accountState.textContent = "unsaved changes";
+    else if (accountState.textContent === "unsaved changes") accountState.textContent = "";
+  }
+
+  function resetAccountForm() {
+    if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
+    pendingAvatar = undefined;
+    pendingAvatarUrl = null;
+    const guest = isGuestAccount();
+    accountFields.username.value = username;
+    accountFields.pronouns.value = myPronouns;
+    accountFields.bio.value = myBio;
+    for (const field of Object.values(accountFields)) field.disabled = guest;
+    document.querySelector("#settings-guest-note").hidden = !guest;
+    document.querySelector(".settings-save-row").hidden = guest;
+    document.querySelector(".settings-avatar-actions").hidden = guest;
+    document.querySelector("#settings-manage-account").hidden = guest || !window.Clerk?.user;
+    renderAccountAvatar();
+    updateAccountDirty();
+  }
+
+  for (const field of Object.values(accountFields)) field.addEventListener("input", updateAccountDirty);
+  accountReset.addEventListener("click", () => {
+    resetAccountForm();
+    accountState.textContent = "";
+  });
+  document.querySelector("#settings-avatar-change").addEventListener("click", () => avatarInput.click());
+  document.querySelector("#settings-avatar-remove").addEventListener("click", () => {
+    if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
+    pendingAvatarUrl = null;
+    pendingAvatar = myAvatar ? null : undefined;
+    renderAccountAvatar();
+    updateAccountDirty();
+  });
+
+  accountSave.addEventListener("click", async () => {
+    if (!accountDirty()) return;
+    accountSave.disabled = true;
+    accountReset.disabled = true;
+    accountState.textContent = "saving…";
+    const newName = accountFields.username.value.trim();
+    const newPronouns = accountFields.pronouns.value.trim();
+    const newBio = accountFields.bio.value.trim();
+    if (!isGuestAccount()) {
+      if (newName && newName !== username) socket.emit("setUsername", newName);
+      if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
+      if (newBio !== myBio) socket.emit("setBio", newBio);
+    }
+    let failed = false;
+    if (pendingAvatar !== undefined) {
+      try {
+        const clerk = await getClerk();
+        await clerk.user.setProfileImage({ file: pendingAvatar });
+        socket.emit("refreshAvatar");
+      } catch {
+        failed = true;
+        showToast("couldn't update profile picture", "error");
+      }
+    }
+    if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
+    pendingAvatar = undefined;
+    pendingAvatarUrl = null;
+    renderAccountAvatar();
+    accountState.textContent = failed ? "picture not saved" : "saved";
+    setTimeout(updateAccountDirty, 1500);
+  });
+
+  const statusChoices = document.querySelector("#settings-status-options");
+  function renderStatusChoices() {
+    statusChoices.replaceChildren(...STATUS_OPTIONS.map((option) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "radio");
+      const selected = option.value === (myStatus || "online");
+      button.setAttribute("aria-checked", String(selected));
+      button.className = "settings-choice" + (selected ? " active" : "");
+      button.append(statusDot(option.value), document.createTextNode(option.label));
+      button.addEventListener("click", () => {
+        socket.emit("setStatus", option.value);
+        myStatus = option.value;
+        updateQuickStatus();
+        renderStatusChoices();
+      });
+      return button;
+    }));
+  }
+
+  const colorPresets = [
+    [null, "default"], ["flag:pride", "pride"], ["flag:trans", "trans"], ["flag:bi", "bi"],
+    ["flag:nb", "nonbinary"], ["flag:lesbian", "lesbian"], ["flag:gay", "gay"],
+  ];
+  function renderColorSettings() {
+    const preview = document.querySelector("#settings-color-preview");
+    const name = document.createElement("span");
+    name.textContent = username;
+    if (myRedVerified) applyRedVerifiedColor(name);
+    else applyFlagColor(name, myColor || getNameColor(username));
+    preview.replaceChildren(name);
+    if (myRedVerified) {
+      const note = document.createElement("small");
+      note.textContent = "your red verification sets your name color";
+      preview.appendChild(note);
+    }
+    const options = document.querySelector("#settings-color-options");
+    options.replaceChildren(...colorPresets.map(([value, label]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.setAttribute("role", "radio");
+      const selected = (myColor || null) === value;
+      chip.setAttribute("aria-checked", String(selected));
+      chip.className = "settings-chip" + (selected ? " active" : "");
+      const swatch = document.createElement("span");
+      swatch.className = "settings-chip-swatch";
+      swatch.style.background = value ? flags[value] : getNameColor(username);
+      chip.append(swatch, document.createTextNode(label));
+      chip.addEventListener("click", () => socket.emit("setColor", value));
+      return chip;
+    }));
+    const input = document.querySelector("#settings-color-input");
+    if (document.activeElement !== input) input.value = myColor && !myColor.startsWith("flag:") ? myColor : "";
+  }
+  document.querySelector("#settings-color-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const value = document.querySelector("#settings-color-input").value.trim();
+    if (value) socket.emit("setColor", value);
+  });
+  socket.on("colorChanged", (color) => {
+    myColor = color || null;
+    updateProfileBtn();
+    renderColorSettings();
+  });
+
+  document.querySelector("#settings-signout").addEventListener("click", () => {
+    localStorage.removeItem("session");
+    window.location.href = "/signout";
+  });
+  document.querySelector("#settings-manage-account").addEventListener("click", () => {
+    closeSettings();
+    window.Clerk?.openUserProfile();
+  });
+
+  function renderBlockedUsers() {
+    const list = document.querySelector("#settings-blocked-list");
+    if (!list) return;
+    if (!dmAvailable) {
+      const empty = document.createElement("p");
+      empty.className = "settings-empty";
+      empty.textContent = "guests can't block users. sign in with an account to block someone.";
+      list.replaceChildren(empty);
+      return;
+    }
+    const blocked = dmConversations.filter((c) => c.blockedByMe);
+    if (!blocked.length) {
+      const empty = document.createElement("p");
+      empty.className = "settings-empty";
+      empty.textContent = "you haven't blocked anyone. you can block someone from their profile.";
+      list.replaceChildren(empty);
+      return;
+    }
+    list.replaceChildren(...blocked.map((conversation) => {
+      const row = document.createElement("div");
+      row.className = "settings-blocked-row";
+      const name = document.createElement("span");
+      name.className = "settings-blocked-name";
+      name.textContent = conversation.peer.username;
+      const unblock = document.createElement("button");
+      unblock.type = "button";
+      unblock.textContent = "unblock";
+      unblock.setAttribute("aria-label", `unblock ${conversation.peer.username}`);
+      unblock.addEventListener("click", async () => {
+        unblock.disabled = true;
+        try {
+          await dmRequest("dmBlock", { conversationId: conversation.id, blocked: false });
+          showToast(`unblocked ${conversation.peer.username}`, "success");
+        } catch (error) {
+          showToast(error.message, "error");
+          unblock.disabled = false;
+        }
+      });
+      row.append(makeBlockedAvatar("settings-blocked-avatar"), name, unblock);
+      return row;
+    }));
+  }
+
+  document.querySelector("#settings-app-version").textContent = document.querySelector("#app-version")?.textContent || "";
+
+  settingsPanel.addEventListener("settingssection", (e) => {
+    if (e.detail === "account") {
+      if (!accountDirty()) resetAccountForm();
+      renderStatusChoices();
+      renderColorSettings();
+    }
+    if (e.detail === "blocked") renderBlockedUsers();
+    if (e.detail === "reactions") renderQuickReactionSettings();
+    if (e.detail === "about") loadVersionStatus();
+  });
+  settingsPanel.addEventListener("settingsclose", () => {
+    if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
+    pendingAvatar = undefined;
+    pendingAvatarUrl = null;
+    accountState.textContent = "";
   });
 
   const STATUS_OPTIONS = [
@@ -859,6 +1243,7 @@ if (session) {
       option.classList.toggle("active", selected);
       option.setAttribute("aria-checked", String(selected));
     }
+    refreshAccountSettings();
   }
   function closeQuickStatus(restoreFocus = false) {
     quickStatusMenu.hidden = true;
@@ -897,6 +1282,13 @@ if (session) {
   });
   updateQuickStatus();
 
+  function refreshAccountSettings() {
+    if (settingsPanel.style.display === "none" || settingsSection !== "account") return;
+    if (!accountDirty()) resetAccountForm();
+    renderStatusChoices();
+    renderColorSettings();
+  }
+
   // saved profile
   socket.on("savedProfile", (data) => {
     if (!data) return;
@@ -910,9 +1302,10 @@ if (session) {
       panel.style.display !== "none" &&
       panel.dataset.profileUsername === username
     ) {
-      renderStatusDisplay(myStatus, true);
+      renderStatusDisplay(myStatus);
       document.querySelector("#profile-bio-display").textContent = myBio;
     }
+    refreshAccountSettings();
   });
 
   // profile panel
@@ -927,7 +1320,7 @@ if (session) {
     }
   });
 
-  function openProfile(targetUsername, editMode = false) {
+  function openProfile(targetUsername) {
     profileMoreActions.open = false;
     profileMoreActions.hidden = true;
     document.querySelector("#profile-primary-actions").hidden = true;
@@ -946,119 +1339,38 @@ if (session) {
     document.querySelector("#profile-pronouns-display").textContent = "";
     document.querySelector("#profile-status-display").textContent = "...";
     document.querySelector("#profile-bio-display").textContent = "";
-    document.querySelector("#profile-edit").style.display = "none";
     document.querySelector("#profile-edit-btn").style.display = "none";
     socket.emit("getProfile", targetUsername);
-    if (editMode) profilePanel.dataset.editOnLoad = "1";
   }
 
-  function renderProfileAvatarWrap(avatarUrl, editable = false) {
+  function renderProfileAvatarWrap(avatarUrl) {
     const avWrap = document.querySelector("#profile-avatar-wrap");
-    avWrap.innerHTML = "";
-    avWrap.onclick = null;
-
-    // inner: relative container so overlay sits on top of avatar
     const inner = document.createElement("div");
     inner.className = "avatar-inner";
     inner.style.cssText =
       "position:relative;display:inline-block;overflow:hidden;border-radius:10px";
-
     if (avatarUrl) {
       const img = document.createElement("img");
       img.src = avatarUrl;
       img.className = "profile-avatar";
-      // free the blob: URL used for local previews once it's decoded
-      if (avatarUrl.startsWith("blob:"))
-        img.addEventListener("load", () => URL.revokeObjectURL(avatarUrl));
       inner.appendChild(img);
     } else {
       const pl = document.createElement("div");
       pl.className = "profile-avatar-placeholder";
-      pl.textContent = (username || "?")[0];
-      pl.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
+      const name = profilePanel.dataset.profileUsername || username;
+      pl.textContent = (name || "?")[0];
+      pl.style.backgroundColor = `hsl(${nameHash(name) % 360}, 55%, 38%)`;
       inner.appendChild(pl);
     }
-
-    if (editable) {
-      const overlay = document.createElement("div");
-      overlay.className = "avatar-edit-overlay";
-      overlay.innerHTML = '<i class="ti ti-camera"></i>';
-      inner.appendChild(overlay);
-      inner.style.cursor = "pointer";
-      inner.addEventListener("click", (e) => {
-        e.stopPropagation();
-        avatarInput.click();
-      });
-
-      if (avatarUrl) {
-        const removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.className = "avatar-remove-btn";
-        removeBtn.textContent = "remove";
-        removeBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          pendingAvatar = null;
-          renderProfileAvatarWrap(null, true);
-        });
-        avWrap.appendChild(inner);
-        avWrap.appendChild(removeBtn);
-        return;
-      }
-    }
-
-    avWrap.appendChild(inner);
+    avWrap.replaceChildren(inner);
   }
 
-  function renderStatusDisplay(currentStatus, editable = false) {
+  function renderStatusDisplay(currentStatus) {
     const sd = document.querySelector("#profile-status-display");
-    sd.innerHTML = "";
-    sd.appendChild(statusDot(currentStatus || "online"));
-    sd.appendChild(
+    sd.replaceChildren(
+      statusDot(currentStatus || "online"),
       document.createTextNode(statusLabel(currentStatus || "online")),
     );
-
-    if (!editable) {
-      sd.style.cursor = "";
-      sd.onclick = null;
-      return;
-    }
-
-    const chevron = document.createElement("i");
-    chevron.className = "ti ti-chevron-down";
-    chevron.style.cssText = "font-size:11px;color:var(--muted);margin-left:3px";
-    sd.appendChild(chevron);
-    sd.style.cursor = "pointer";
-    sd.title = "change status";
-    sd.style.position = "relative";
-
-    let dropdown = document.createElement("div");
-    dropdown.className = "status-dropdown";
-    dropdown.style.cssText =
-      "position:absolute;left:50%;transform:translateX(-50%);top:calc(100% + 4px);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px;z-index:600;min-width:170px;display:none;flex-direction:column;gap:2px;box-shadow:0 4px 16px rgba(0,0,0,0.4)";
-    STATUS_OPTIONS.forEach((opt) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.dataset.value = opt.value;
-      btn.className =
-        "status-option" +
-        (opt.value === (currentStatus || "online") ? " active" : "");
-      btn.appendChild(statusDot(opt.value));
-      btn.appendChild(document.createTextNode(opt.label));
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        socket.emit("setStatus", opt.value);
-        myStatus = opt.value;
-        updateQuickStatus();
-        dropdown.style.display = "none";
-      });
-      dropdown.appendChild(btn);
-    });
-    sd.appendChild(dropdown);
-    sd.onclick = (e) => {
-      e.stopPropagation();
-      dropdown.style.display =
-        dropdown.style.display === "none" ? "flex" : "none";
-    };
   }
 
   socket.on("verificationChanged", data => {
@@ -1096,7 +1408,6 @@ if (session) {
       for (const id of ["profile-pronouns-display", "profile-status-display", "profile-bio-display"]) {
         document.getElementById(id).replaceChildren();
       }
-      document.querySelector("#profile-status-display").onclick = null;
       document.querySelector("#profile-dm-btn").hidden = true;
       document.querySelector("#profile-block-btn").hidden = false;
       document.querySelector("#profile-block-btn").dataset.targetUsername = data.username;
@@ -1104,8 +1415,6 @@ if (session) {
       document.querySelector("#profile-report-btn").dataset.targetUsername = data.username;
       document.querySelector("#profile-primary-actions").hidden = false;
       document.querySelector("#profile-edit-btn").style.display = "none";
-      document.querySelector("#profile-edit").style.display = "none";
-      document.querySelector("#profile-edit-actions").style.display = "none";
       profileMoreActions.hidden = false;
       updateProfileBlockButton();
       return;
@@ -1113,7 +1422,7 @@ if (session) {
     const color = data.color || getNameColor(data.username);
 
     // avatar (static initially; becomes editable when edit section opens)
-    renderProfileAvatarWrap(data.avatar, false);
+    renderProfileAvatarWrap(data.avatar);
 
     // name row
     const nameRow = document.querySelector("#profile-name-row");
@@ -1183,98 +1492,20 @@ if (session) {
         offlineText.textContent = "Offline";
       }
       sd.appendChild(offlineText);
-      sd.style.cursor = "";
-      sd.onclick = null;
     } else {
-      renderStatusDisplay(data.status || "online", isOwnProfile);
+      renderStatusDisplay(data.status || "online");
     }
 
     // bio
     document.querySelector("#profile-bio-display").textContent = data.bio || "";
-    const editBtn = document.querySelector("#profile-edit-btn");
-    const editActions = document.querySelector("#profile-edit-actions");
-    editBtn.style.display = isOwnProfile ? "" : "none";
-    editBtn.disabled = data.isGuest;
-    editBtn.style.opacity = data.isGuest ? "0.4" : "";
-    editBtn.title = data.isGuest ? "guests can't edit their profile" : "";
-
-    function openEdit() {
-      document.querySelector("#profile-username-input").value = data.username;
-      const pronounsInput = document.querySelector("#profile-pronouns-input");
-      pronounsInput.value = data.pronouns || "";
-      pronounsInput.disabled = data.isGuest;
-      const bioInput = document.querySelector("#profile-bio-input");
-      bioInput.value = data.bio || "";
-      bioInput.disabled = data.isGuest;
-      bioInput.placeholder = data.isGuest
-        ? "guests can't set a bio"
-        : "bio (optional)";
-      document.querySelector("#profile-edit").style.display = "flex";
-      editBtn.style.display = "none";
-      editActions.style.display = "flex";
-      if (!data.isGuest) renderProfileAvatarWrap(myAvatar, true);
-    }
-
-    function closeEdit() {
-      document.querySelector("#profile-edit").style.display = "none";
-      editBtn.style.display = "";
-      editActions.style.display = "none";
-      renderProfileAvatarWrap(myAvatar, false);
-    }
-
-    editBtn.onclick = openEdit;
-
-    if (panel.dataset.editOnLoad === "1") {
-      delete panel.dataset.editOnLoad;
-      openEdit();
-    }
+    document.querySelector("#profile-edit-btn").style.display = isOwnProfile ? "" : "none";
   });
 
-  document
-    .querySelector("#profile-save-btn")
-    .addEventListener("click", async () => {
-      const newName = document
-        .querySelector("#profile-username-input")
-        .value.trim();
-      const newPronouns = document
-        .querySelector("#profile-pronouns-input")
-        .value.trim();
-      const newBio = document.querySelector("#profile-bio-input").value.trim();
-      if (newName && newName !== username) socket.emit("setUsername", newName);
-      if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
-      if (newBio !== myBio) socket.emit("setBio", newBio);
-
-      // profile picture changes go through Clerk; the server then re-syncs
-      // from the authoritative Clerk image
-      if (pendingAvatar !== undefined) {
-        const avatarChange = pendingAvatar;
-        pendingAvatar = undefined;
-        try {
-          const clerk = await getClerk();
-          await clerk.user.setProfileImage({
-            file: avatarChange === null ? null : avatarChange,
-          });
-          socket.emit("refreshAvatar");
-        } catch (e) {
-          showToast("couldn't update profile picture", 'error');
-          renderProfileAvatarWrap(myAvatar, false);
-        }
-      }
-
-      document.querySelector("#profile-edit").style.display = "none";
-      document.querySelector("#profile-edit-btn").style.display = "";
-      document.querySelector("#profile-edit-actions").style.display = "none";
-    });
-
-  document
-    .querySelector("#profile-cancel-btn")
-    .addEventListener("click", () => {
-      pendingAvatar = undefined;
-      renderProfileAvatarWrap(myAvatar, false);
-      document.querySelector("#profile-edit").style.display = "none";
-      document.querySelector("#profile-edit-btn").style.display = "";
-      document.querySelector("#profile-edit-actions").style.display = "none";
-    });
+  document.querySelector("#profile-edit-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeProfile();
+    openSettings("account");
+  });
 
   function closeProfile() {
     profileMoreActions.open = false;
@@ -1282,13 +1513,10 @@ if (session) {
     document.querySelector("#profile-primary-actions").hidden = true;
     profilePanel.style.display = "none";
     document.querySelector("#profile-backdrop").style.display = "none";
-    document.querySelector("#profile-edit").style.display = "none";
-    document.querySelector("#profile-edit-actions").style.display = "none";
     document.querySelector("#profile-edit-btn").style.display = "none";
     document.querySelector("#profile-avatar-wrap").innerHTML = "";
     document.querySelector("#profile-block-btn").hidden = true;
     document.querySelector("#profile-report-btn").hidden = true;
-    pendingAvatar = undefined;
   }
 
   document.querySelector("#profile-report-btn").addEventListener("click", (event) => {
@@ -1304,16 +1532,7 @@ if (session) {
 
   document.addEventListener("click", (e) => {
     if (!profileMoreActions.contains(e.target)) profileMoreActions.open = false;
-    // close any open status dropdown
-    const dropdown = document.querySelector(".status-dropdown");
-    if (
-      dropdown &&
-      !dropdown.contains(e.target) &&
-      !document.querySelector("#profile-status-display")?.contains(e.target)
-    ) {
-      dropdown.style.display = "none";
-    }
-    if (suppressProfileClose || document.querySelector("#block-dialog").contains(e.target)) return;
+    if (document.querySelector("#block-dialog").contains(e.target)) return;
     if (
       profilePanel.style.display !== "none" &&
       !profilePanel.contains(e.target) &&
@@ -1631,8 +1850,8 @@ if (session) {
     hasServerUsername = !!name;
     username = nameToUse;
     socket.emit("setUsername", nameToUse);
-    // guests: avatar upload is hidden inside the edit profile view
     updateProfileBtn();
+    refreshAccountSettings();
   });
 
   socket.on("disconnect", () => {
@@ -1656,16 +1875,13 @@ if (session) {
     if (isSystemMessage(data)) return;
     renderedHistory.push(data);
     renderMessage(data);
-    if (
-      !notifymuted &&
-      myStatus !== "dnd" &&
-      data.mentions &&
-      data.mentions.some((m) => m.toLowerCase() === username.toLowerCase())
-    )
-      beep();
+    if (data.mentions?.some((m) => m.toLowerCase() === username.toLowerCase())) {
+      if (notificationPrefs.soundMentions && alertsAllowed()) beep();
+      notifyBackground(`${data.username} mentioned you in #${data.channel || currentChannel}`, data.text);
+    }
     if (document.hidden) {
       unread++;
-      document.title = `(${unread}) chat™`;
+      updateTabTitle();
     }
   });
   document.addEventListener("visibilitychange", () => {
@@ -2416,12 +2632,12 @@ socket.on("messageDeleted", (messageId) => {
   });
   // user renamed status
   socket.on("userRenamed", ({ from, to }, guest) => {
-    if (guest) {
-      return;
-    } else {
-      showStatus(`changed username to ${to}`, "hotpink");
-      setTimeout(hideStatus, 3000);
-    }
+    if (guest) return;
+    username = to;
+    updateProfileBtn();
+    refreshAccountSettings();
+    showStatus(`changed username to ${to}`, "hotpink");
+    setTimeout(hideStatus, 3000);
   });
 
   // cdn/image stuff
