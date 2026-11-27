@@ -84,14 +84,22 @@ settingsBtn.addEventListener("click", (e) => {
   openSettings();
 });
 
+function reactionPickerOpen() {
+  const picker = document.querySelector("#reaction-picker");
+  return !!picker && !picker.hidden;
+}
+
 settingsClose.addEventListener("click", closeSettings);
-settingsBackdrop.addEventListener("click", closeSettings);
+settingsBackdrop.addEventListener("click", () => {
+  if (!reactionPickerOpen()) closeSettings();
+});
 
 document.addEventListener("click", (e) => {
   if (
     settingsPanel.style.display !== "none" &&
     !settingsPanel.contains(e.target) &&
     !e.target.closest?.("#reaction-picker") &&
+    !reactionPickerOpen() &&
     e.target !== settingsBtn
   ) {
     closeSettings();
