@@ -1913,13 +1913,15 @@ if (session) {
     return btn;
   }
 
-  function openReactionPicker(anchor, onPick) {
+  function openReactionPicker(anchor, onPick, { showQuick = true } = {}) {
     reactionCallback = onPick;
     reactionPicker.replaceChildren();
-    const quick = document.createElement("div");
-    quick.className = "reaction-picker-quick";
-    for (const emoji of currentQuickReactions()) quick.appendChild(reactionPickerButton(emoji, emoji));
-    reactionPicker.appendChild(quick);
+    if (showQuick) {
+      const quick = document.createElement("div");
+      quick.className = "reaction-picker-quick";
+      for (const emoji of currentQuickReactions()) quick.appendChild(reactionPickerButton(emoji, emoji));
+      reactionPicker.appendChild(quick);
+    }
     const entries = Object.keys(customEmoji);
     let search = null;
     if (entries.length) {
@@ -2004,7 +2006,7 @@ if (session) {
           saveQuickReactions();
           renderQuickReactionSettings();
           quickReactionSlots.children[index]?.focus();
-        });
+        }, { showQuick: false });
       });
       quickReactionSlots.appendChild(slot);
     });
