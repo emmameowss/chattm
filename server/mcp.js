@@ -150,12 +150,12 @@ export function createMcpService(deps) {
   }
 
   async function handleMcp(req, res) {
+    const identity = await authenticate(req, res);
+    if (!identity) return;
     if (req.method !== "POST") {
       rpcError(res, 405, "this server is stateless; send JSON-RPC requests with POST", { allow: "POST, OPTIONS" });
       return;
     }
-    const identity = await authenticate(req, res);
-    if (!identity) return;
     if (!deps.checkRateLimit(identity.email, "mcp-request", 120, 60_000)) {
       rpcError(res, 429, "too many requests; slow down");
       return;
