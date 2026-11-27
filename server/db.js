@@ -86,6 +86,16 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS message_reactions_message ON message_reactions (message_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS mcp_connections (
+    email TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    client_name TEXT,
+    first_used_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (email, client_id)
+  );
+
   CREATE TABLE IF NOT EXISTS user_settings (
     email TEXT PRIMARY KEY,
     dm_privacy TEXT NOT NULL DEFAULT 'everyone' CHECK (dm_privacy IN ('everyone', 'verified', 'nobody')),
@@ -201,6 +211,12 @@ try {
   db.exec("ALTER TABLE messages ADD COLUMN mentions TEXT DEFAULT '[]'");
 } catch {}
 try {
+  db.exec("ALTER TABLE messages ADD COLUMN via TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN mcp_enabled INTEGER NOT NULL DEFAULT 0");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN avatar_url TEXT");
 } catch {}
 try {
@@ -237,8 +253,8 @@ try {
 
 const stmts = {
   insertMessage: db.prepare(`
-    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, is_guest, color, system, mentions, avatar_url, is_verified, reply_to, channel)
-    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @is_guest, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel)
+    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, is_guest, color, system, mentions, avatar_url, is_verified, reply_to, channel, via)
+    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @is_guest, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel, @via)
   `),
   getMessages: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
@@ -517,6 +533,7 @@ function mapMessageRow(row) {
     avatar: row.avatar_url ?? null,
     verified: !!row.is_verified,
     redVerified: !!row.red_verified,
+    via: row.via ?? null,
     replyTo: row.reply_to
       ? {
           id: row.reply_to,
@@ -620,6 +637,7 @@ export function addMessage(msg) {
     is_verified: msg.verified ? 1 : 0,
     reply_to: msg.replyTo ?? null,
     channel: msg.channel ?? "main",
+    via: msg.via ?? null,
   });
   if (!msg.system) stmts.incrTotalMessages.run();
 }
@@ -1487,14 +1505,62 @@ export function dismissVerificationNotification(email, id) {
 }
 
 export function getUserSettings(email) {
-  const row = db.prepare("SELECT dm_privacy, show_last_seen FROM user_settings WHERE email = ?").get(email);
-  return { dmPrivacy: row?.dm_privacy ?? "everyone", showLastSeen: row ? !!row.show_last_seen : true };
+  const row = db.prepare("SELECT dm_privacy, show_last_seen, mcp_enabled FROM user_settings WHERE email = ?").get(email);
+  return {
+    dmPrivacy: row?.dm_privacy ?? "everyone",
+    showLastSeen: row ? !!row.show_last_seen : true,
+    mcpEnabled: !!row?.mcp_enabled,
+  };
 }
 
-export function setUserSettings(email, { dmPrivacy, showLastSeen }) {
-  db.prepare(`INSERT INTO user_settings (email, dm_privacy, show_last_seen) VALUES (?, ?, ?)
-    ON CONFLICT(email) DO UPDATE SET dm_privacy = excluded.dm_privacy, show_last_seen = excluded.show_last_seen`)
-    .run(email, dmPrivacy, showLastSeen ? 1 : 0);
+export function setUserSettings(email, { dmPrivacy, showLastSeen, mcpEnabled }) {
+  const current = getUserSettings(email);
+  db.prepare(`INSERT INTO user_settings (email, dm_privacy, show_last_seen, mcp_enabled) VALUES (?, ?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET dm_privacy = excluded.dm_privacy, show_last_seen = excluded.show_last_seen,
+      mcp_enabled = excluded.mcp_enabled`)
+    .run(email, dmPrivacy ?? current.dmPrivacy, (showLastSeen ?? current.showLastSeen) ? 1 : 0, (mcpEnabled ?? current.mcpEnabled) ? 1 : 0);
+}
+
+export function recordMcpUse(email, clientId, clientName) {
+  const now = Date.now();
+  db.prepare(`INSERT INTO mcp_connections (email, client_id, client_name, first_used_at, last_used_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(email, client_id) DO UPDATE SET last_used_at = excluded.last_used_at,
+      client_name = COALESCE(excluded.client_name, mcp_connections.client_name)`)
+    .run(email, clientId, clientName ?? null, now, now);
+}
+
+export function getMcpConnection(email, clientId) {
+  return db.prepare("SELECT * FROM mcp_connections WHERE email = ? AND client_id = ?").get(email, clientId) ?? null;
+}
+
+export function listMcpConnections(email) {
+  return db.prepare("SELECT client_id, client_name, first_used_at, last_used_at, revoked FROM mcp_connections WHERE email = ? ORDER BY last_used_at DESC")
+    .all(email).map((row) => ({
+      clientId: row.client_id,
+      name: row.client_name,
+      firstUsedAt: row.first_used_at,
+      lastUsedAt: row.last_used_at,
+      revoked: !!row.revoked,
+    }));
+}
+
+export function setMcpConnectionRevoked(email, clientId, revoked) {
+  return db.prepare("UPDATE mcp_connections SET revoked = ? WHERE email = ? AND client_id = ?")
+    .run(revoked ? 1 : 0, email, clientId).changes > 0;
+}
+
+export function getChannelMessages(channel, { before = null, limit = 50 } = {}) {
+  const rows = db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via
+    FROM messages WHERE channel = ? AND COALESCE(system, 0) = 0 AND (? IS NULL OR time < ?)
+    ORDER BY time DESC LIMIT ?`).all(channel, before, before, limit);
+  return rows.reverse();
+}
+
+export function searchMessages(query, { channel = null, limit = 25 } = {}) {
+  const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via
+    FROM messages WHERE COALESCE(system, 0) = 0 AND text LIKE ? ESCAPE '\\' AND (? IS NULL OR channel = ?)
+    ORDER BY time DESC LIMIT ?`).all(pattern, channel, channel, limit);
 }
 
 export function exportUserData(email) {
@@ -1559,7 +1625,7 @@ export function deleteUserData(email) {
     }
     for (const table of ["message_reactions", "profiles", "usernames", "avatars", "colors", "verified_users",
       "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
-      "verification_notifications", "dm_reads"]) {
+      "verification_notifications", "dm_reads", "mcp_connections"]) {
       db.prepare(`DELETE FROM ${table} WHERE email = ?`).run(email);
     }
     db.prepare("DELETE FROM dm_blocks WHERE blocker = ? OR blocked = ?").run(email, email);

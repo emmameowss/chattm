@@ -2909,6 +2909,15 @@ li.msg:hover .msg-header .msg-hover-reply {
     white-space: nowrap;
 }
 
+.msg-via {
+    font-size: 10px;
+    color: var(--muted);
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    white-space: nowrap;
+}
+
 .msg-content {
     font-size: 13px;
     line-height: 1.5;
@@ -5226,7 +5235,8 @@ html[data-density="compact"] .msg-content {
 
 #settings-registered-only,
 #settings-delete-area,
-#settings-privacy-controls {
+#settings-privacy-controls,
+#settings-apps-controls {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -5235,6 +5245,7 @@ html[data-density="compact"] .msg-content {
 #settings-registered-only[hidden],
 #settings-delete-area[hidden],
 #settings-privacy-controls[hidden],
+#settings-apps-controls[hidden],
 .settings-danger-box[hidden] {
     display: none;
 }

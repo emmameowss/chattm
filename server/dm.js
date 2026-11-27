@@ -88,6 +88,62 @@ export function createDmService(deps) {
       }
     }
   }
+  function openConversation(email, payload) {
+    if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
+    const other = getEmailByUsername(payload.username);
+    if (!other || other.endsWith('@guest') || other === email || isBanned(other)) fail('account unavailable', 404);
+    if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many conversations', 429);
+    if (deps.canMessage && !deps.canMessage(email, other) && !store.list(email).some(c => peer(c, email) === other))
+      fail("this account isn't accepting messages");
+    const conversation = store.open(randomUUID(), email, other);
+    updatePair(conversation);
+    return { conversation: summary(conversation, email) };
+  }
+
+  function sendMessage(email, payload, { via = null } = {}) {
+    const conversation = member(email, payload.conversationId);
+    sending(email, conversation);
+    const text = payload.text == null ? '' : payload.text;
+    validateContent(text, payload.attachmentId ? null : payload.image);
+    if (text.startsWith('/')) fail('commands are unavailable in direct messages', 400);
+    if (!text.trim() && !payload.attachmentId && !payload.image) fail('message is empty', 400);
+    let replyTo = null;
+    if (payload.replyTo != null) {
+      if (typeof payload.replyTo !== 'string') fail('invalid reply', 400);
+      const reply = store.getMessage(payload.replyTo);
+      if (!reply || reply.conversationId !== conversation.id) fail('reply must be in this conversation', 400);
+      replyTo = reply.id;
+    }
+    let attachment = null;
+    if (payload.attachmentId != null) {
+      if (typeof payload.attachmentId !== 'string') fail('invalid attachment', 400);
+      attachment = store.getAttachment(payload.attachmentId);
+      if (!attachment || attachment.conversation_id !== conversation.id || attachment.uploader !== email || attachment.message_id) fail('attachment unavailable', 400);
+    }
+    // A private URL may only reference an existing file in this conversation.
+    for (const match of `${text} ${payload.image || ''}`.matchAll(/\/dm\/files\/([a-f0-9-]{36})/g)) {
+      const file = store.getAttachment(match[1]);
+      if (!file || file.conversation_id !== conversation.id || (!file.message_id && file.id !== attachment?.id)) fail('attachment unavailable', 400);
+      if (file.message_id && !store.getMessage(file.message_id)) fail('attachment unavailable', 400);
+    }
+    const profile = identity(email);
+    const url = attachment ? fileUrl(attachment) : null;
+    const isMedia = attachment && (imageTypes.includes(attachment.mime) || attachment.mime.startsWith('video/'));
+    const outgoingText = attachment && !isMedia ? `${text}${text ? ' ' : ''}${attachment.filename}: ${url}` : text;
+    validateContent(outgoingText, attachment ? null : payload.image);
+    consumeCooldown(email);
+    const message = store.addMessage(conversation.id, email, randomUUID(), {
+      ...profile, text: outgoingText || null,
+      image: attachment ? isMedia ? url : null : payload.image || null,
+      attachmentId: attachment?.id || null, replyTo, mentions: [], isGuest: false, via,
+    }, attachment?.id);
+    for (const participant of [conversation.participant_a, conversation.participant_b]) {
+      emitUser(participant, 'dmMessage', publicMessage(message, participant));
+    }
+    updatePair(store.getConversation(conversation.id));
+    return { messageId: message.id };
+  }
+
   function attach(socket) {
     if (!socket.userEmail.endsWith('@guest')) update(socket.userEmail);
     const on = (event, handler) => socket.on(event, (payload = {}, ack) => {
@@ -99,17 +155,7 @@ export function createDmService(deps) {
         ack({ success: true, ...handler(email, payload) });
       } catch (error) { ack({ success: false, error: error.statusCode ? error.message : 'could not complete DM action' }); }
     });
-    on('dmOpen', (email, payload) => {
-      if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
-      const other = getEmailByUsername(payload.username);
-      if (!other || other.endsWith('@guest') || other === email || isBanned(other)) fail('account unavailable', 404);
-      if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many conversations', 429);
-      if (deps.canMessage && !deps.canMessage(email, other) && !store.list(email).some(c => peer(c, email) === other))
-        fail("this account isn't accepting messages");
-      const conversation = store.open(randomUUID(), email, other);
-      updatePair(conversation);
-      return { conversation: summary(conversation, email) };
-    });
+    on('dmOpen', openConversation);
     on('dmSwitch', (email, payload) => {
       const conversation = member(email, payload.conversationId);
       stopTyping(socket);
@@ -117,49 +163,7 @@ export function createDmService(deps) {
       socket.currentDm = conversation.id;
       return { conversation: summary(conversation, email), messages: store.history(conversation.id).map(m => publicMessage(m, email)) };
     });
-    on('dmSend', (email, payload) => {
-      const conversation = member(email, payload.conversationId);
-      sending(email, conversation);
-      const text = payload.text == null ? '' : payload.text;
-      validateContent(text, payload.attachmentId ? null : payload.image);
-      if (text.startsWith('/')) fail('commands are unavailable in direct messages', 400);
-      if (!text.trim() && !payload.attachmentId && !payload.image) fail('message is empty', 400);
-      let replyTo = null;
-      if (payload.replyTo != null) {
-        if (typeof payload.replyTo !== 'string') fail('invalid reply', 400);
-        const reply = store.getMessage(payload.replyTo);
-        if (!reply || reply.conversationId !== conversation.id) fail('reply must be in this conversation', 400);
-        replyTo = reply.id;
-      }
-      let attachment = null;
-      if (payload.attachmentId != null) {
-        if (typeof payload.attachmentId !== 'string') fail('invalid attachment', 400);
-        attachment = store.getAttachment(payload.attachmentId);
-        if (!attachment || attachment.conversation_id !== conversation.id || attachment.uploader !== email || attachment.message_id) fail('attachment unavailable', 400);
-      }
-      // A private URL may only reference an existing file in this conversation.
-      for (const match of `${text} ${payload.image || ''}`.matchAll(/\/dm\/files\/([a-f0-9-]{36})/g)) {
-        const file = store.getAttachment(match[1]);
-        if (!file || file.conversation_id !== conversation.id || (!file.message_id && file.id !== attachment?.id)) fail('attachment unavailable', 400);
-        if (file.message_id && !store.getMessage(file.message_id)) fail('attachment unavailable', 400);
-      }
-      const profile = identity(email);
-      const url = attachment ? fileUrl(attachment) : null;
-      const isMedia = attachment && (imageTypes.includes(attachment.mime) || attachment.mime.startsWith('video/'));
-      const outgoingText = attachment && !isMedia ? `${text}${text ? ' ' : ''}${attachment.filename}: ${url}` : text;
-      validateContent(outgoingText, attachment ? null : payload.image);
-      consumeCooldown(email);
-      const message = store.addMessage(conversation.id, email, randomUUID(), {
-        ...profile, text: outgoingText || null,
-        image: attachment ? isMedia ? url : null : payload.image || null,
-        attachmentId: attachment?.id || null, replyTo, mentions: [], isGuest: false,
-      }, attachment?.id);
-      for (const participant of [conversation.participant_a, conversation.participant_b]) {
-        emitUser(participant, 'dmMessage', publicMessage(message, participant));
-      }
-      updatePair(store.getConversation(conversation.id));
-      return { messageId: message.id };
-    });
+    on('dmSend', (email, payload) => sendMessage(email, payload));
     on('dmDelete', (email, payload) => {
       const conversation = member(email, payload.conversationId);
       const message = typeof payload.messageId === 'string' ? store.getMessage(payload.messageId) : null;
@@ -345,5 +349,14 @@ export function createDmService(deps) {
     } finally { await Promise.allSettled(tempFiles.map(path => unlink(path))); }
     return true;
   }
-  return { attach, stopTyping, update, updatePair, reportEvidence, attachmentFor, staffReport, handleHttp, member, socketActor };
+  const api = {
+    list: email => store.list(email).map(c => summary(c, email)),
+    open: (email, username) => openConversation(email, { username }).conversation,
+    history: (email, conversationId) => {
+      const conversation = member(email, conversationId);
+      return store.history(conversation.id).map(m => publicMessage(m, email));
+    },
+    send: (email, payload, options) => sendMessage(email, payload, options),
+  };
+  return { attach, stopTyping, update, updatePair, reportEvidence, attachmentFor, staffReport, handleHttp, member, socketActor, api };
 }

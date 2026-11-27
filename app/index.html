@@ -100,6 +100,7 @@
                     <button type="button" class="settings-nav-item" data-section="notifications"><i class="ti ti-bell" aria-hidden="true"></i><span>notifications</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="reactions"><i class="ti ti-mood-smile" aria-hidden="true"></i><span>reactions</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="privacy"><i class="ti ti-lock" aria-hidden="true"></i><span>privacy</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="apps"><i class="ti ti-plug-connected" aria-hidden="true"></i><span>connected apps</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="accessibility"><i class="ti ti-accessible" aria-hidden="true"></i><span>accessibility</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="about"><i class="ti ti-info-circle" aria-hidden="true"></i><span>about</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                 </nav>
@@ -310,6 +311,24 @@
                                 </form>
                             </div>
                             <div id="settings-blocked-list"></div>
+                        </section>
+                        <section class="settings-section" data-section="apps" hidden>
+                            <p id="settings-apps-guest" class="settings-hint settings-hint-first" hidden>sign in with an account to connect apps.</p>
+                            <div id="settings-apps-controls">
+                                <p class="settings-hint settings-hint-first">connect an AI assistant like Claude to chat™ through MCP. it can read and send messages, direct messages and reactions as you, and change your profile. staff also get moderation tools. anything it sends shows "sent through MCP".</p>
+                                <label class="settings-switch-row">
+                                    <span class="settings-row-label">allow MCP access</span>
+                                    <input type="checkbox" role="switch" id="setting-mcp-enabled" class="settings-switch" />
+                                </label>
+                                <h4 class="settings-subheading">server URL</h4>
+                                <div class="settings-inline-form">
+                                    <input type="text" id="settings-mcp-url" readonly aria-label="MCP server URL" />
+                                    <button type="button" id="settings-mcp-copy"><i class="ti ti-copy" aria-hidden="true"></i> copy</button>
+                                </div>
+                                <p class="settings-hint">add this URL as a custom connector in your MCP client, then sign in with your chat™ account when it asks.</p>
+                                <h4 class="settings-subheading">connected apps</h4>
+                                <div id="settings-mcp-apps" class="settings-list"></div>
+                            </div>
                         </section>
                         <section class="settings-section" data-section="accessibility" hidden>
                             <h4 class="settings-subheading settings-subheading-first">display</h4>

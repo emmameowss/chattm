@@ -258,6 +258,33 @@ bans the clerk account itself, not just the chat account
 
 ---
 
+## MCP
+
+chat™ runs a stateless Streamable HTTP MCP server at `/mcp`. clients sign users in with Clerk OAuth; the server checks each access token with `authenticateRequest({ acceptsToken: "oauth_token", audience })`, where the audience is `MCP_RESOURCE_URL` (or `<origin>/mcp`).
+
+a request is refused unless the account has signed in to chat™ on the web at least once, isn't banned, has "allow MCP access" turned on in settings, and hasn't disconnected that client. every client that connects is listed in settings → connected apps.
+
+### `GET /.well-known/oauth-protected-resource/mcp`
+protected resource metadata (RFC 9728). also served at `/.well-known/oauth-protected-resource`
+
+**response:** `{ "resource": string, "authorization_servers": [string], "bearer_methods_supported": ["header"], "scopes_supported": ["profile", "email"] }`
+
+### `GET /.well-known/oauth-authorization-server`
+Clerk's authorization server metadata, cached for an hour, for clients that look for it on this origin
+
+### `POST /mcp`
+JSON-RPC over Streamable HTTP. without a valid token it returns 401 with `WWW-Authenticate: Bearer resource_metadata="..."`. `GET` and `DELETE` return 405 because there are no sessions
+
+**tools for everyone:** `get_my_profile`, `list_channels`, `read_channel`, `search_messages`, `list_online_users`, `get_user_profile`, `send_message`, `add_reaction`, `remove_reaction`, `delete_message`, `list_conversations`, `read_conversation`, `send_direct_message`, `update_profile`, `set_status`, `set_name_color`, `update_privacy_settings`
+
+**mod+:** `lookup_user`, `mute_user`, `unmute_user`, `kick_user`, `list_reports`, `get_report`, `set_report_status`, `add_report_note`, and `delete_message` works on anyone's message
+
+**admin+:** `ban_user`, `unban_user`, `hide_user`, `unhide_user`
+
+users are addressed by username and no tool returns email addresses. messages sent through MCP are stored with `via = "mcp"` and show a "sent through MCP" label. moderation actions use the same rules as the admin panel and are logged with `source: "MCP"`
+
+---
+
 ## Webhooks
 
 ### `POST /clerk-webhook`

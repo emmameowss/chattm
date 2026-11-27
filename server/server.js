@@ -46,6 +46,12 @@ import {
   setUserSettings,
   exportUserData,
   deleteUserData,
+  recordMcpUse,
+  getMcpConnection,
+  listMcpConnections,
+  setMcpConnectionRevoked,
+  getChannelMessages,
+  searchMessages,
   listChannels,
   channelExists,
   createChannel,
@@ -105,6 +111,7 @@ import {
   removeHidden,
 } from "./db.js";
 import { createDmService } from "./dm.js";
+import { createMcpService } from "./mcp.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const httpServer = createServer();
@@ -1230,6 +1237,303 @@ function channelMessageFor(message, email) {
   }
   return result;
 }
+const ROLE_VALUES = { user: 0, mod: 1, admin: 2, owner: 3 };
+
+async function adminAction(req, res, run) {
+  let payload;
+  try {
+    payload = await readJsonRequest(req, 16 * 1024);
+  } catch {
+    sendJson(res, 400, { error: "invalid request" });
+    return;
+  }
+  const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+  if (!sess) {
+    sendJson(res, 403, { error: "forbidden" });
+    return;
+  }
+  try {
+    sendJson(res, 200, { success: true, ...(await run(sess, payload)) });
+  } catch (error) {
+    if (error.expose) sendJson(res, error.statusCode, { error: error.message });
+    else {
+      console.error(`${req.url} failed:`, error);
+      sendJson(res, 500, { error: "internal server error" });
+    }
+  }
+}
+
+function actionError(message, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode, expose: true });
+}
+
+function postingError(email, role) {
+  if (isMuted(email) && role !== "owner") {
+    const mute = getMute(email);
+    return `you are muted${mute.until ? " until " + new Date(mute.until).toLocaleString() : ""} - reason: ${mute.reason}`;
+  }
+  if (chatMuted && !["mod", "admin", "owner"].includes(role)) return "chat is currently muted";
+  return null;
+}
+
+async function deliverChannelMessage(sender, data, destination, { via = null } = {}) {
+  const timestamp = new Date().toISOString();
+  const logText = String(data.text || "[image]").replace(/[\r\n]+/g, " ");
+  await appendFile(
+    "messages.log",
+    `${timestamp}: ${sender.email} (${sender.username})${via ? ` [${via}]` : ""}: ${logText}\n`,
+  );
+  const replyTo =
+    typeof data.replyTo === "string" && getMessageById(data.replyTo)?.channel === destination
+      ? data.replyTo
+      : null;
+  const message = {
+    text: typeof data.text === "string" ? data.text : null,
+    image: typeof data.image === "string" ? data.image : null,
+    id: randomUUID(),
+    ownerEmail: sender.email,
+    username: sender.username,
+    time: Date.now(),
+    channel: destination,
+    isToken: sender.role === "owner",
+    isGuest: sender.email.endsWith("@guest"),
+    color: getColor(sender.email) ?? null,
+    avatar: getAvatar(sender.email) ?? null,
+    verified: isVerified(sender.email),
+    redVerified: isRedVerified(sender.email),
+    replyTo,
+    via,
+  };
+  const roomIds = io.sockets.adapter.rooms.get(roomOf(destination)) ?? new Set();
+  const onlineNames = [...roomIds]
+    .map((id) => io.sockets.sockets.get(id)?.username)
+    .filter(Boolean);
+  message.mentions = [
+    ...new Set(
+      [...(data.text || "").matchAll(/@([a-zA-Z0-9_]+)/g)]
+        .map((m) => m[1])
+        .filter((n) => onlineNames.some((u) => u.toLowerCase() === n.toLowerCase())),
+    ),
+  ];
+  addMessage(message);
+  const stored = getMessageById(message.id);
+  for (const recipient of io.sockets.sockets.values()) {
+    if (recipient.currentChannel !== destination) continue;
+    const publicMessage = channelMessageFor(stored, recipient.userEmail);
+    if (publicMessage) recipient.emit("message", publicMessage);
+  }
+  return stored;
+}
+
+async function postChannelMessageAs(email, { channel, text, replyTo = null }, { via = null } = {}) {
+  const role = getRole(email);
+  const username = getStoredUsername(email);
+  if (!username) throw actionError("set up your chat™ username on the web first", 403);
+  if (typeof channel !== "string" || !channelExists(channel)) throw actionError("channel not found", 404);
+  const blocked = postingError(email, role);
+  if (blocked) throw actionError(blocked, 403);
+  if (typeof text !== "string" || !text.trim()) throw actionError("message is empty");
+  if (text.startsWith("/")) throw actionError("slash commands can't be sent from here");
+  try {
+    validateMessageContent(text, null);
+    consumeMessageCooldown(email);
+  } catch (error) {
+    throw actionError(error.message, error.statusCode || 400);
+  }
+  return deliverChannelMessage({ email, username, role }, { text, replyTo }, channel, { via });
+}
+
+function reactToMessage(email, role, { messageId, emoji, mode = "toggle", channel = null }) {
+  if (typeof messageId !== "string" || messageId.length > 80) throw actionError("message not found", 404);
+  if (!isValidReactionEmoji(emoji)) throw actionError("use a single emoji or an existing :custom: emoji");
+  if (!checkRateLimit(email, "reaction", 40, 60_000)) throw actionError("you're reacting too fast, slow down", 429);
+  if (isMuted(email) && role !== "owner") throw actionError("you can't react while muted", 403);
+  if (chatMuted && !["mod", "admin", "owner"].includes(role)) throw actionError("chat is muted", 403);
+  const message = getMessageById(messageId);
+  if (!message || message.system || (channel && message.channel !== channel)) throw actionError("message not found", 404);
+  if (message.ownerEmail && (dmStore.hasBlock(email, message.ownerEmail) || dmStore.hasBlock(message.ownerEmail, email))) {
+    throw actionError("message not found", 404);
+  }
+  const already = getMessageReactions(messageId).some((r) => r.email === email && r.emoji === emoji);
+  if ((mode === "add" && already) || (mode === "remove" && !already)) return already ? "added" : "removed";
+  const result = toggleReaction(messageId, emoji, email, MAX_REACTION_EMOJI);
+  if (result === "limit") throw actionError(`a message can have up to ${MAX_REACTION_EMOJI} different reactions`);
+  const reactions = getMessageReactions(messageId);
+  for (const s of io.sockets.sockets.values()) {
+    if (s.currentDm || s.currentChannel !== message.channel) continue;
+    if (message.ownerEmail && dmStore.hasBlock(s.userEmail, message.ownerEmail)) continue;
+    s.emit("reactionUpdate", { messageId, reactions: summarizeReactions(reactions, s.userEmail) });
+  }
+  return result;
+}
+
+function applyStatus(email, status) {
+  const value = status === "offline" ? "invisible" : status;
+  if (!["online", "idle", "dnd", "invisible"].includes(value)) throw actionError("choose a valid status");
+  setProfileStatus(email, value);
+  if (value !== "invisible" && !email.endsWith("@guest")) setLastSeen(email);
+  let username = getStoredUsername(email);
+  forEachUserSocket(email, (session) => {
+    session.cachedStatus = value;
+    username = session.username || username;
+    if (value === "invisible") {
+      directMessages.stopTyping(session);
+      if (session.currentChannel) session.to(roomOf(session.currentChannel)).emit("stopTyping", session.username);
+    }
+    session.emit("savedProfile", getProfileData(email));
+  });
+  emitOnlineUserCount();
+  emitAllUserLists();
+  io.emit("profilePresenceChanged", username);
+  return value;
+}
+
+function applyNameColor(email, input) {
+  if (!checkRateLimit(email, "set-color", 20, 60_000)) throw actionError("you're changing colors too fast, slow down", 429);
+  const color = normalizeNameColor(input);
+  if (color === undefined) throw actionError("enter a hex color, a color name or a pride flag");
+  if (color && isBlockedColor(color)) throw actionError("that color is too hard to read; choose another");
+  if (color) setColor(email, color);
+  else deleteColor(email);
+  forEachUserSocket(email, (s) => {
+    s.cachedColor = color;
+    s.emit("colorChanged", color);
+  });
+  emitAllUserLists();
+  return color;
+}
+
+function updateProfileAs(email, { bio, pronouns }) {
+  if (bio !== undefined) setProfileBio(email, String(bio ?? "").slice(0, 300));
+  if (pronouns !== undefined) setProfilePronouns(email, String(pronouns ?? "").slice(0, 40));
+  refreshDmProfiles();
+  forEachUserSocket(email, (s) => s.emit("savedProfile", getProfileData(email)));
+  return getProfileData(email);
+}
+
+function renameUser(email, name) {
+  if (name === "pending" || !isValidUsername(name)) {
+    throw actionError("invalid username, make sure it's within the character limit and uses only letters and numbers");
+  }
+  if (usernameTaken(name, email)) throw actionError(`the username "${name}" is already taken`, 409);
+  const previous = getStoredUsername(email);
+  if (previous === name) return name;
+  saveUsername(email, name);
+  forEachUserSocket(email, (s) => {
+    s.username = name;
+    s.emit("userRenamed", { from: previous, to: name });
+  });
+  if (previous) io.emit("userRenamedSys", { from: previous, to: name });
+  refreshDmProfiles();
+  emitOnlineUserCount();
+  emitAllUserLists();
+  return name;
+}
+
+function moderationTarget(actorEmail, targetEmail, verb, allowedRoles) {
+  const actorRole = getRole(actorEmail);
+  if (!allowedRoles.includes(actorRole)) throw actionError("forbidden", 403);
+  if (!targetEmail) throw actionError("email required");
+  if (targetEmail === actorEmail) throw actionError(`cannot ${verb} urself`);
+  if ((ROLE_VALUES[getRole(targetEmail)] || 0) >= (ROLE_VALUES[actorRole] || 0)) {
+    throw actionError(`cannot ${verb} user with equal or higher role`, 403);
+  }
+  return actorRole;
+}
+
+function notifyStaff(event, targetEmail) {
+  for (const [, s] of io.sockets.sockets) {
+    if (["admin", "owner"].includes(s.userRole)) s.emit(event, targetEmail);
+  }
+}
+
+function banUser(actorEmail, targetEmail, reason) {
+  moderationTarget(actorEmail, targetEmail, "ban", ["admin", "owner"]);
+  const banReason = reason || "no reason given";
+  const bannedIp = banIpFor(targetEmail);
+  addBan(targetEmail, banReason, bannedIp);
+  addIpBan(bannedIp);
+  forEachUserSocket(targetEmail, (s) => {
+    s.emit("banned", banReason);
+    s.skipLeaveMessage = true;
+    s.disconnect();
+  });
+  notifyStaff("userBanned", targetEmail);
+  emitAllUserLists();
+  return { reason: banReason };
+}
+
+function unbanUser(actorEmail, targetEmail) {
+  if (!["admin", "owner"].includes(getRole(actorEmail))) throw actionError("forbidden", 403);
+  if (!targetEmail) throw actionError("email required");
+  removeIpBan(getBanIp(targetEmail));
+  removeBan(targetEmail);
+  notifyStaff("userUnbanned", targetEmail);
+  emitAllUserLists();
+  return {};
+}
+
+function kickUser(actorEmail, targetEmail, reason) {
+  moderationTarget(actorEmail, targetEmail, "kick", ["mod", "admin", "owner"]);
+  const kickReason = reason || "no reason given";
+  let kicked = false;
+  forEachUserSocket(targetEmail, (s) => {
+    s.emit("kicked", kickReason);
+    s.skipLeaveMessage = true;
+    s.disconnect();
+    kicked = true;
+  });
+  return { reason: kickReason, kicked };
+}
+
+function muteUser(actorEmail, targetEmail, durationMinutes, reason) {
+  moderationTarget(actorEmail, targetEmail, "mute", ["mod", "admin", "owner"]);
+  const muteReason = reason || "no reason given";
+  let until = null;
+  if (durationMinutes !== null && durationMinutes !== undefined) {
+    const minutes = parseInt(durationMinutes);
+    if (isNaN(minutes) || minutes < 0) throw actionError("invalid duration");
+    until = Date.now() + minutes * 60 * 1000;
+  }
+  setMute(targetEmail, muteReason, until);
+  forEachUserSocket(targetEmail, (s) => s.emit("muted", { reason: muteReason, until }));
+  notifyStaff("userMuted", targetEmail);
+  emitAllUserLists();
+  return { muteReason, until };
+}
+
+function unmuteUser(actorEmail, targetEmail) {
+  if (!["mod", "admin", "owner"].includes(getRole(actorEmail))) throw actionError("forbidden", 403);
+  if (!targetEmail) throw actionError("email required");
+  deleteMute(targetEmail);
+  forEachUserSocket(targetEmail, (s) => s.emit("unmuted"));
+  notifyStaff("userUnmuted", targetEmail);
+  emitAllUserLists();
+  return {};
+}
+
+function setUserHidden(actorEmail, targetEmail, hidden) {
+  if (!["admin", "owner"].includes(getRole(actorEmail))) throw actionError("forbidden", 403);
+  if (typeof targetEmail !== "string" || !targetEmail.trim()) throw actionError("email required");
+  const email = normalizeEmail(targetEmail);
+  if (hidden) setHidden(email);
+  else removeHidden(email);
+  emitAllUserLists();
+  return {};
+}
+
+function deleteChannelMessageAs(actorEmail, messageId) {
+  const message = typeof messageId === "string" ? getMessageById(messageId) : null;
+  if (!message || message.system) throw actionError("message not found", 404);
+  const isAuthor = message.ownerEmail === actorEmail;
+  if (!isAuthor && !["mod", "admin", "owner"].includes(getRole(actorEmail))) {
+    throw actionError("you can only delete your own messages", 403);
+  }
+  deleteMessage(message.id);
+  io.to(roomOf(message.channel)).emit("messageDeleted", message.id);
+  return { message, isAuthor };
+}
+
 function channelHistoryFor(channel, email) {
   return getHistory(channel).map(message => channelMessageFor(message, email)).filter(Boolean);
 }
@@ -1465,6 +1769,192 @@ const directMessages = createDmService({
     }
   },
 });
+function mcpMessage(message, email) {
+  return {
+    id: message.id,
+    channel: message.channel,
+    author: message.ownerEmail === email ? `${message.username} (you)` : message.username,
+    sent_at: new Date(message.time).toISOString(),
+    text: message.text ?? "",
+    image: message.image ?? null,
+    reply_to: (typeof message.reply_to === "string" ? message.reply_to : message.replyTo?.id) ?? null,
+    sent_through_mcp: message.via === "mcp",
+  };
+}
+
+function visibleChannelMessages(rows, email) {
+  return rows
+    .map((row) => ({ ...row, ownerEmail: row.owner_email ?? row.ownerEmail ?? null }))
+    .filter((row) => !row.ownerEmail || !dmStore.hasBlock(email, row.ownerEmail))
+    .map((row) => {
+      const reactions = summarizeReactions(getMessageReactions(row.id), email)
+        .map(({ emoji, count, me }) => ({ emoji, count, reacted_by_you: me }));
+      return { ...mcpMessage(row, email), ...(reactions.length ? { reactions } : {}) };
+    });
+}
+
+const mcpService = createMcpService({
+  clerk,
+  publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+  secretKey: process.env.CLERK_SECRET_KEY,
+  checkRateLimit,
+  actions: {
+    postChannelMessageAs, reactToMessage, deleteChannelMessageAs, renameUser, updateProfileAs,
+    applyStatus, applyNameColor, muteUser, unmuteUser, kickUser, banUser, unbanUser, setUserHidden,
+  },
+  data: {
+    username: (email) => getStoredUsername(email),
+    role: (email) => getRole(email),
+    isBanned: (email) => isBanned(email),
+    settings: (email) => getUserSettings(email),
+    setSettings: (email, change) => setUserSettings(email, change),
+    connection: (email, clientId) => getMcpConnection(email, clientId),
+    recordUse: (email, clientId, name) => recordMcpUse(email, clientId, name),
+    emailForUsername: (name) => getEmailByUsername(name),
+    audit(ctx, action, target, details, outcome = "success") {
+      try {
+        addActionLog({
+          actorEmail: ctx.email,
+          actorUsername: getStoredUsername(ctx.email),
+          actorRole: getRole(ctx.email),
+          action,
+          category: action.startsWith("message.") ? "content" : "moderation",
+          target,
+          outcome,
+          details: { source: "MCP", client: ctx.clientName || ctx.clientId, ...details },
+        });
+      } catch (error) {
+        console.error("failed to record MCP action:", error);
+      }
+    },
+    myProfile(email) {
+      const profile = getProfileData(email);
+      const settings = getUserSettings(email);
+      return {
+        username: getStoredUsername(email),
+        role: getRole(email),
+        verified: isVerified(email),
+        red_verified: isRedVerified(email),
+        pronouns: profile.pronouns || "",
+        bio: profile.bio || "",
+        status: profile.status || "online",
+        name_color: getColor(email) || "default",
+        who_can_message: settings.dmPrivacy,
+        show_last_seen: settings.showLastSeen,
+      };
+    },
+    channels: () => listChannels().map((channel) => channel.name),
+    readChannel(email, channel, { limit, before }) {
+      if (!channelExists(channel)) throw actionError("channel not found", 404);
+      const beforeTime = before ? getMessageById(before)?.time ?? null : null;
+      if (before && beforeTime === null) throw actionError("before_message_id not found", 404);
+      return { channel, messages: visibleChannelMessages(getChannelMessages(channel, { before: beforeTime, limit }), email) };
+    },
+    search(email, query, { channel, limit }) {
+      if (channel && !channelExists(channel)) throw actionError("channel not found", 404);
+      return { query, results: visibleChannelMessages(searchMessages(query, { channel: channel ?? null, limit }), email) };
+    },
+    onlineUsers: (email) => buildUserList(null)
+      .filter((user) => user.online && !dmStore.hasBlock(email, user.email))
+      .map((user) => ({ username: user.username, status: user.status, role: user.role, guest: user.guest })),
+    userProfile(email, name) {
+      const target = getEmailByUsername(name);
+      if (!target) throw actionError(`no user called ${name}`, 404);
+      if (dmStore.hasBlock(email, target)) return { username: getStoredUsername(target), blocked_by_you: true };
+      const profile = getProfileData(target);
+      const invisible = isInvisible(target);
+      const online = !invisible && [...io.sockets.sockets.values()].some((s) => s.userEmail === target && s.username);
+      const showLastSeen = target === email || getUserSettings(target).showLastSeen;
+      return {
+        username: getStoredUsername(target),
+        role: getRole(target),
+        verified: isVerified(target),
+        red_verified: isRedVerified(target),
+        pronouns: profile.pronouns || "",
+        bio: profile.bio || "",
+        status: invisible ? "offline" : profile.status || "online",
+        online,
+        last_seen: !online && !invisible && showLastSeen && profile.lastSeen ? new Date(profile.lastSeen).toISOString() : null,
+      };
+    },
+    conversations: (email) => directMessages.api.list(email).map((conversation) => ({
+      with: conversation.peer.username,
+      unread: conversation.unread,
+      blocked_by_you: conversation.blockedByMe,
+      messaging_blocked: conversation.blocked,
+      last_activity: new Date(conversation.updatedAt).toISOString(),
+    })),
+    readConversation(email, name) {
+      const conversation = directMessages.api.list(email)
+        .find((c) => c.peer.username.toLowerCase() === String(name).toLowerCase());
+      if (!conversation) throw actionError(`you don't have a conversation with ${name}`, 404);
+      return {
+        with: conversation.peer.username,
+        messages: directMessages.api.history(email, conversation.id).map((message) => ({
+          id: message.id,
+          author: message.mine ? "you" : message.authorBlocked ? "blocked" : message.username,
+          sent_at: new Date(message.time).toISOString(),
+          text: message.authorBlocked ? "" : message.text ?? "",
+          image: message.authorBlocked ? null : message.image ?? null,
+          reply_to: message.replyTo?.id ?? null,
+          sent_through_mcp: message.via === "mcp",
+        })),
+      };
+    },
+    sendDirectMessage(email, name, text, replyTo) {
+      const existing = directMessages.api.list(email)
+        .find((c) => c.peer.username.toLowerCase() === String(name).toLowerCase());
+      const conversation = existing || directMessages.api.open(email, name);
+      const sent = directMessages.api.send(email, { conversationId: conversation.id, text, replyTo: replyTo ?? null }, { via: "mcp" });
+      return { sent: true, to: conversation.peer.username, message_id: sent.messageId };
+    },
+    moderationInfo(target) {
+      const mute = getMute(target);
+      const muted = !!mute && (mute.until === null || mute.until > Date.now());
+      return {
+        username: getStoredUsername(target),
+        role: getRole(target),
+        banned: isBanned(target),
+        ban_reason: isBanned(target) ? getBanReason(target) : null,
+        muted,
+        mute_reason: muted ? mute.reason : null,
+        muted_until: muted && mute.until ? new Date(mute.until).toISOString() : null,
+        hidden: isHidden(target),
+        online: [...io.sockets.sockets.values()].some((s) => s.userEmail === target && s.username),
+      };
+    },
+    reports: (options) => getReports({ ...options, pageSize: 50 }),
+    report(id) {
+      const report = getReportById(id);
+      if (!report) throw actionError("report not found", 404);
+      return directMessages.staffReport(report);
+    },
+    setReportStatus(ctx, id, status) {
+      const report = getReportById(id);
+      if (!report) throw actionError("report not found", 404);
+      if (report.status === status) return { report_id: id, status };
+      const updated = updateReportStatus(id, status);
+      const actionName = status === "open" ? "report.reopen" : status === "resolved" ? "report.resolve" : "report.dismiss";
+      recordReportAction({ email: ctx.email }, ctx.role, actionName, report.targetUsername || `report #${id}`, "success",
+        { reportId: id, previousStatus: updated.previousStatus, status, source: "MCP", client: ctx.clientName || ctx.clientId });
+      return { report_id: id, status };
+    },
+    addReportNote(ctx, id, note) {
+      const report = getReportById(id);
+      if (!report) throw actionError("report not found", 404);
+      const added = addReportNote(id, {
+        actorEmail: ctx.email,
+        actorUsername: getStoredUsername(ctx.email) || ctx.email.split("@")[0],
+        actorRole: ctx.role,
+        note: note.trim(),
+      });
+      recordReportAction({ email: ctx.email }, ctx.role, "report.note", report.targetUsername || `report #${id}`, "success",
+        { reportId: id, noteId: added.id, source: "MCP", client: ctx.clientName || ctx.clientId });
+      return { report_id: id, note_id: added.id };
+    },
+  },
+});
+
 function refreshDmProfiles() {
   const emails = new Set([...io.sockets.sockets.values()].map(socket => socket.userEmail));
   for (const email of emails) if (!email.endsWith("@guest")) directMessages.update(email);
@@ -1551,24 +2041,11 @@ io.on("connection", (socket) => {
   emitUserList();
 
   socket.on("setStatus", (status) => {
-    const value = status === "offline" ? "invisible" : status;
-    if (!["online", "idle", "dnd", "invisible"].includes(value)) {
-      socket.emit("commandError", "choose a valid status", "error");
-      return;
+    try {
+      applyStatus(socket.userEmail, status);
+    } catch (error) {
+      socket.emit("commandError", error.message, "error");
     }
-    setProfileStatus(socket.userEmail, value);
-    if (value !== "invisible" && !socket.userEmail.endsWith("@guest")) setLastSeen(socket.userEmail);
-    forEachUserSocket(socket.userEmail, session => {
-      session.cachedStatus = value;
-      if (value === "invisible") {
-        directMessages.stopTyping(session);
-        if (session.currentChannel) session.to(roomOf(session.currentChannel)).emit("stopTyping", session.username);
-      }
-      session.emit("savedProfile", getProfileData(socket.userEmail));
-    });
-    emitOnlineUserCount();
-    emitAllUserLists();
-    io.emit("profilePresenceChanged", socket.username);
   });
 
   socket.on("setBio", (bio) => {
@@ -1579,26 +2056,11 @@ io.on("connection", (socket) => {
   });
 
   socket.on("setColor", (input) => {
-    if (!checkRateLimit(socket.userEmail, "set-color", 20, 60_000)) {
-      socket.emit("commandError", "you're changing colors too fast, slow down", "error");
-      return;
+    try {
+      applyNameColor(socket.userEmail, input);
+    } catch (error) {
+      socket.emit("commandError", error.message, "error");
     }
-    const color = normalizeNameColor(input);
-    if (color === undefined) {
-      socket.emit("commandError", "enter a hex color, a color name or a pride flag", "error");
-      return;
-    }
-    if (color && isBlockedColor(color)) {
-      socket.emit("commandError", "that color is too hard to read; choose another", "error");
-      return;
-    }
-    if (color) setColor(socket.userEmail, color);
-    else deleteColor(socket.userEmail);
-    forEachUserSocket(socket.userEmail, (s) => {
-      s.cachedColor = color;
-      s.emit("colorChanged", color);
-    });
-    emitAllUserLists();
   });
 
   const ackHandler = (event, handler) => socket.on(event, async (payload, ack) => {
@@ -1626,6 +2088,25 @@ io.on("connection", (socket) => {
     }
     setUserSettings(socket.userEmail, next);
     return { settings: next };
+  });
+
+  const mcpUrl = () => process.env.MCP_RESOURCE_URL ||
+    `${socket.handshake.headers["x-forwarded-proto"] || "http"}://${socket.handshake.headers.host}/mcp`;
+  const mcpState = () => ({
+    enabled: getUserSettings(socket.userEmail).mcpEnabled,
+    url: mcpUrl(),
+    apps: listMcpConnections(socket.userEmail),
+  });
+  ackHandler("getMcpSettings", () => mcpState());
+  ackHandler("setMcpEnabled", ({ enabled }) => {
+    if (typeof enabled !== "boolean") throw accountError("invalid setting");
+    setUserSettings(socket.userEmail, { mcpEnabled: enabled });
+    return mcpState();
+  });
+  ackHandler("setMcpAppRevoked", ({ clientId, revoked }) => {
+    if (typeof clientId !== "string" || typeof revoked !== "boolean") throw accountError("invalid request");
+    if (!setMcpConnectionRevoked(socket.userEmail, clientId, revoked)) throw accountError("app not found");
+    return mcpState();
   });
 
   ackHandler("listMySessions", async () => {
@@ -1891,33 +2372,15 @@ io.on("connection", (socket) => {
 
   socket.on("toggleReaction", (payload) => {
     if (socket.currentDm || !socket.currentChannel || !payload || typeof payload !== "object") return;
-    const { messageId, emoji } = payload;
-    if (typeof messageId !== "string" || messageId.length > 80 || !isValidReactionEmoji(emoji)) return;
-    if (!checkRateLimit(socket.userEmail, "reaction", 40, 60_000)) {
-      socket.emit("commandError", "you're reacting too fast, slow down", "error");
-      return;
-    }
-    if (isMuted(socket.userEmail) && socket.userRole !== "owner") {
-      socket.emit("commandError", "you can't react while muted", "error");
-      return;
-    }
-    if (chatMuted && !["mod", "admin", "owner"].includes(socket.userRole)) {
-      socket.emit("commandError", "chat is muted", "error");
-      return;
-    }
-    const message = getMessageById(messageId);
-    if (!message || message.system || message.channel !== socket.currentChannel) return;
-    if (message.ownerEmail && (dmStore.hasBlock(socket.userEmail, message.ownerEmail) || dmStore.hasBlock(message.ownerEmail, socket.userEmail))) return;
-    const result = toggleReaction(messageId, emoji, socket.userEmail, MAX_REACTION_EMOJI);
-    if (result === "limit") {
-      socket.emit("commandError", `a message can have up to ${MAX_REACTION_EMOJI} different reactions`, "info");
-      return;
-    }
-    const reactions = getMessageReactions(messageId);
-    for (const s of io.sockets.sockets.values()) {
-      if (s.currentDm || s.currentChannel !== message.channel) continue;
-      if (message.ownerEmail && dmStore.hasBlock(s.userEmail, message.ownerEmail)) continue;
-      s.emit("reactionUpdate", { messageId, reactions: summarizeReactions(reactions, s.userEmail) });
+    try {
+      reactToMessage(socket.userEmail, socket.userRole, {
+        messageId: payload.messageId,
+        emoji: payload.emoji,
+        channel: socket.currentChannel,
+      });
+    } catch (error) {
+      if (error.statusCode === 404) return;
+      socket.emit("commandError", error.message, /different reactions/.test(error.message) ? "info" : "error");
     }
   });
 
@@ -2065,55 +2528,11 @@ io.on("connection", (socket) => {
       }
     }
 
-    const timestamp = new Date().toISOString();
-    const logText = String(data.text || "[image]").replace(/[\r\n]+/g, " ");
-    await appendFile(
-      "messages.log",
-      `${timestamp}: ${socket.userEmail} (${socket.username}): ${logText}\n`,
+    await deliverChannelMessage(
+      { email: socket.userEmail, username: socket.username, role: socket.userRole },
+      data,
+      destination,
     );
-    const replyTo =
-      typeof data.replyTo === "string" && getMessageById(data.replyTo)?.channel === destination
-        ? data.replyTo
-        : null;
-    const message = {
-      text: typeof data.text === "string" ? data.text : null,
-      image: typeof data.image === "string" ? data.image : null,
-      id: randomUUID(),
-      ownerEmail: socket.userEmail,
-      username: socket.username,
-      time: Date.now(),
-      channel: destination,
-      isToken: ["owner"].includes(socket.userRole),
-      isGuest: socket.userEmail.endsWith("@guest"),
-      color: getColor(socket.userEmail) ?? null,
-      avatar: getAvatar(socket.userEmail) ?? null,
-      verified: isVerified(socket.userEmail),
-      redVerified: isRedVerified(socket.userEmail),
-      replyTo,
-    };
-    // only mention people currently present in this channel
-    const roomIds =
-      io.sockets.adapter.rooms.get(roomOf(destination)) ?? new Set();
-    const onlineNames = [...roomIds]
-      .map((id) => io.sockets.sockets.get(id)?.username)
-      .filter(Boolean);
-    const mentions = [
-      ...new Set(
-        [...(data.text || "").matchAll(/@([a-zA-Z0-9_]+)/g)]
-          .map((m) => m[1])
-          .filter((n) =>
-            onlineNames.some((u) => u.toLowerCase() === n.toLowerCase()),
-          ),
-      ),
-    ];
-    message.mentions = mentions;
-    addMessage(message);
-    const stored = getMessageById(message.id);
-    for (const recipient of io.sockets.sockets.values()) {
-      if (recipient.currentChannel !== destination) continue;
-      const publicMessage = channelMessageFor(stored, recipient.userEmail);
-      if (publicMessage) recipient.emit("message", publicMessage);
-    }
   });
 });
 
@@ -2266,6 +2685,7 @@ httpServer.on("request", async (req, res) => {
     `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host}`,
   );
   attachActionAudit(req, res, url);
+  if (await mcpService.handleHttp(req, res, url)) return;
   // Run before any admin handler, including private report downloads.
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/stats") {
     const sessionId = parseCookies(req).session;
@@ -3679,69 +4099,13 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/admin/hide" && req.method === "POST") {
-    let body = ""
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null;
-        const sessRole = sess ? getRole(sess.email) : 'user';
-        if (!sess || !['owner', 'admin'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: "forbidden" }));
-          return
-        }
-
-        if (typeof targetEmail !== 'string' || !targetEmail.trim()) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        setHidden(normalizeEmail(targetEmail))
-        emitAllUserLists()
-
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-      } catch (e) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => setUserHidden(sess.email, payload.email, true));
+    return;
   }
 
   if (url.pathname === "/admin/unhide" && req.method === "POST") {
-    let body = ""
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null;
-        const sessRole = sess ? getRole(sess.email) : 'user';
-        if (!sess || !['owner', 'admin'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: "forbidden" }));
-          return
-        }
-
-        if (typeof targetEmail !== 'string' || !targetEmail.trim()) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        removeHidden(normalizeEmail(targetEmail))
-        emitAllUserLists()
-
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-      } catch (e) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => setUserHidden(sess.email, payload.email, false));
+    return;
   }
 
   if (url.pathname === "/admin/user/color" && req.method === "POST") {
@@ -4038,262 +4402,35 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/admin/user/ban" && req.method === "POST") {
-    let body = ''
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail, reason } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
-        const sessRole = sess ? getRole(sess.email) : 'user'
-
-        if (!sess || !["admin", 'owner'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'forbidden' }));
-          return
-        }
-
-        if (!targetEmail) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        if (targetEmail === sess.email) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'cannot ban urself' }));
-          return
-        }
-
-        const targetRole = getRole(targetEmail)
-        const roleValues = { user: 0, mod: 1, admin: 2, owner: 3 };
-        const sessRoleValue = roleValues[sessRole] || 0
-        const targetRoleValue = roleValues[targetRole] || 0
-
-        if (targetRoleValue >= sessRoleValue) {
-          res.writeHead(403, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "cannot ban user with equal or higher role" }));
-          return;
-        }
-
-        const banReason = reason || 'no reason given'
-        req.actionAuditDetails = { reason: banReason };
-
-        const bannedIp = banIpFor(targetEmail)
-        addBan(targetEmail, banReason, bannedIp)
-        addIpBan(bannedIp)
-
-        for (const [, s] of io.sockets.sockets) {
-          if (s.userEmail === targetEmail) {
-            s.emit('banned', banReason)
-            s.skipLeaveMessage = true
-            s.disconnect()
-          }
-        }
-
-        // Emit to admin users for auto-refresh
-        for (const [, s] of io.sockets.sockets) {
-          if (['admin', 'owner'].includes(s.userRole)) {
-            s.emit('userBanned', targetEmail);
-          }
-        }
-
-        emitAllUserLists()
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-      } catch (e) {
-        console.error('ban endpoint error: ', e)
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => {
+      const result = banUser(sess.email, payload.email, payload.reason);
+      req.actionAuditDetails = { reason: result.reason };
+      return {};
+    });
+    return;
   }
 
   if (url.pathname === "/admin/user/kick" && req.method === "POST") {
-    let body = ''
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail, reason } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
-        const sessRole = sess ? getRole(sess.email) : 'user'
-
-        if (!sess || !['mod', "admin", 'owner'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'forbidden' }));
-          return
-        }
-
-        if (!targetEmail) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        if (targetEmail === sess.email) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'cannot kick urself' }));
-          return
-        }
-
-        const targetRole = getRole(targetEmail)
-        const roleValues = { user: 0, mod: 1, admin: 2, owner: 3 };
-        const sessRoleValue = roleValues[sessRole] || 0
-        const targetRoleValue = roleValues[targetRole] || 0
-
-        if (targetRoleValue >= sessRoleValue) {
-          res.writeHead(403, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "cannot kick user with equal or higher role" }));
-          return;
-        }
-
-        const kickReason = reason || 'no reason given'
-        req.actionAuditDetails = { reason: kickReason };
-
-        let kicked = false
-        for (const [, s] of io.sockets.sockets) {
-          if (s.userEmail === targetEmail) {
-            s.emit('kicked', kickReason)
-            s.skipLeaveMessage = true
-            s.disconnect()
-            kicked = true;
-          }
-        }
-
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true, kicked }));
-      } catch (e) {
-        console.error('kick endpoint error: ', e)
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => {
+      const result = kickUser(sess.email, payload.email, payload.reason);
+      req.actionAuditDetails = { reason: result.reason };
+      return { kicked: result.kicked };
+    });
+    return;
   }
 
   if (url.pathname === "/admin/user/mute" && req.method === "POST") {
-    let body = ''
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail, duration, reason } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
-        const sessRole = sess ? getRole(sess.email) : 'user'
-
-        if (!sess || !['mod', "admin", 'owner'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'forbidden' }));
-          return
-        }
-
-        if (!targetEmail) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        if (targetEmail === sess.email) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'cannot mute urself' }));
-          return
-        }
-
-        const targetRole = getRole(targetEmail)
-        const roleValues = { user: 0, mod: 1, admin: 2, owner: 3 };
-        const sessRoleValue = roleValues[sessRole] || 0
-        const targetRoleValue = roleValues[targetRole] || 0
-
-        if (targetRoleValue >= sessRoleValue) {
-          res.writeHead(403, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "cannot mute user with equal or higher role" }));
-          return;
-        }
-
-        const muteReason = reason || 'no reason given'
-        req.actionAuditDetails = { reason: muteReason, duration: duration ?? "indefinite" };
-
-        let until = null
-        if (duration !== null && duration !== undefined) {
-          const durationNum = parseInt(duration)
-          if (isNaN(durationNum) || durationNum < 0) {
-            res.writeHead(400, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ error: 'invalid duration' }));
-            return
-          }
-          until = Date.now() + (durationNum * 60 * 1000)
-        }
-
-        setMute(targetEmail, muteReason, until);
-
-        forEachUserSocket(targetEmail, (s) => {
-          s.emit('muted', { reason: muteReason, until });
-        });
-
-        // Emit to admin users for auto-refresh
-        for (const [, s] of io.sockets.sockets) {
-          if (['admin', 'owner'].includes(s.userRole)) {
-            s.emit('userMuted', targetEmail);
-          }
-        }
-
-        emitAllUserLists()
-
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true, muteReason, until }));
-      } catch (e) {
-        console.error('mute endpoint error: ', e)
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => {
+      const result = muteUser(sess.email, payload.email, payload.duration, payload.reason);
+      req.actionAuditDetails = { reason: result.muteReason, duration: payload.duration ?? "indefinite" };
+      return result;
+    });
+    return;
   }
 
   if (url.pathname === "/admin/user/unmute" && req.method === "POST") {
-    let body = ''
-    req.on('data', (d) => { body += d });
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
-        const sessRole = sess ? getRole(sess.email) : 'user'
-
-        if (!sess || !['mod', "admin", 'owner'].includes(sessRole)) {
-          res.writeHead(403, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'forbidden' }));
-          return
-        }
-
-        if (!targetEmail) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'email required' }));
-          return
-        }
-
-        deleteMute(targetEmail)
-
-        forEachUserSocket(targetEmail, (s) => {
-          s.emit('unmuted')
-        });
-
-        // Emit to admin users for auto-refresh
-        for (const [, s] of io.sockets.sockets) {
-          if (['admin', 'owner'].includes(s.userRole)) {
-            s.emit('userUnmuted', targetEmail);
-          }
-        }
-
-        emitAllUserLists()
-
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-      } catch (e) {
-        console.error('unmute endpoint error: ', e)
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'invalid request' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => unmuteUser(sess.email, payload.email));
+    return;
   }
 
   if (url.pathname === "/admin/user/role" && req.method === "POST") {
@@ -4646,46 +4783,8 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/admin/user/unban" && req.method === "POST") {
-    let body = ''
-    req.on('data', (d) => {body += d})
-    req.on('end', async () => {
-      try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body)
-        const sess = sessionId ? getSession(sessionId) : null
-        const sessRole = sess ? getRole(sess.email) : 'user'
-
-        if (!sess || !['admin', 'owner'].includes(sessRole)) {
-          res.writeHead(403, {'content-type': 'application/json'})
-          res.end(JSON.stringify({error: 'forbidden'}))
-          return
-        }
-
-        if (!targetEmail) {
-          res.writeHead(400, {'content-type': 'application/json'})
-          res.end(JSON.stringify({error: 'email required'}))
-          return
-        }
-
-        removeIpBan(getBanIp(targetEmail))
-        removeBan(targetEmail)
-
-        for (const [,s] of io.sockets.sockets) {
-          if (['admin', 'owner'].includes(s.userRole)) {
-            s.emit('userUnbanned', targetEmail)
-          }
-        }
-
-        emitAllUserLists()
-
-        res.writeHead(200, {'content-type': 'application/json'})
-        res.end(JSON.stringify({success: true}))
-      } catch (e) {
-        console.error('unban endpoint error:', e);
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'internal server error' }));
-      }
-    })
-    return
+    await adminAction(req, res, (sess, payload) => unbanUser(sess.email, payload.email));
+    return;
   }
 
   if (url.pathname === "/admin/user/clerk-status" && req.method === "GET") {

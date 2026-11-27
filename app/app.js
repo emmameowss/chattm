@@ -1610,6 +1610,100 @@ if (session) {
     }
   }
 
+  const mcpSwitch = document.querySelector("#setting-mcp-enabled");
+  const mcpUrlInput = document.querySelector("#settings-mcp-url");
+  const mcpApps = document.querySelector("#settings-mcp-apps");
+
+  function appName(app) {
+    if (app.name) return app.name;
+    try {
+      return new URL(app.clientId).hostname;
+    } catch {
+      return "unnamed app";
+    }
+  }
+
+  function renderMcpSettings(state) {
+    mcpSwitch.checked = state.enabled;
+    mcpUrlInput.value = state.url;
+    if (!state.apps.length) {
+      const empty = document.createElement("p");
+      empty.className = "settings-empty";
+      empty.textContent = state.enabled ? "no apps have connected yet." : "turn on MCP access, then connect an app.";
+      mcpApps.replaceChildren(empty);
+      return;
+    }
+    mcpApps.replaceChildren(...state.apps.map((app) => {
+      const row = document.createElement("div");
+      row.className = "settings-session-row";
+      const icon = document.createElement("i");
+      icon.className = "ti ti-plug-connected";
+      icon.setAttribute("aria-hidden", "true");
+      const info = document.createElement("div");
+      info.className = "settings-session-info";
+      const title = document.createElement("strong");
+      title.textContent = appName(app);
+      if (app.revoked) {
+        const badge = document.createElement("span");
+        badge.className = "settings-badge";
+        badge.textContent = "disconnected";
+        title.append(" ", badge);
+      }
+      const meta = document.createElement("span");
+      meta.textContent = `last used ${relativeTime(app.lastUsedAt)} · connected ${new Date(app.firstUsedAt).toLocaleDateString()}`;
+      info.append(title, meta);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = app.revoked ? "allow again" : "disconnect";
+      if (!app.revoked) toggle.className = "settings-danger";
+      toggle.setAttribute("aria-label", `${app.revoked ? "allow" : "disconnect"} ${title.firstChild.textContent}`);
+      toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
+        try {
+          renderMcpSettings(await accountRequest("setMcpAppRevoked", { clientId: app.clientId, revoked: !app.revoked }));
+        } catch (error) {
+          showToast(error.message, "error");
+          toggle.disabled = false;
+        }
+      });
+      row.append(icon, info, toggle);
+      return row;
+    }));
+  }
+
+  async function loadMcpSettings() {
+    const guest = isGuestAccount();
+    document.querySelector("#settings-apps-guest").hidden = !guest;
+    document.querySelector("#settings-apps-controls").hidden = guest;
+    if (guest) return;
+    try {
+      renderMcpSettings(await accountRequest("getMcpSettings"));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  mcpSwitch.addEventListener("change", async () => {
+    const enabled = mcpSwitch.checked;
+    mcpSwitch.disabled = true;
+    try {
+      renderMcpSettings(await accountRequest("setMcpEnabled", { enabled }));
+    } catch (error) {
+      mcpSwitch.checked = !enabled;
+      showToast(error.message, "error");
+    }
+    mcpSwitch.disabled = false;
+  });
+
+  document.querySelector("#settings-mcp-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(mcpUrlInput.value);
+      showToast("server URL copied", "success");
+    } catch {
+      mcpUrlInput.select();
+    }
+  });
+
   document.querySelector("#settings-block-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = document.querySelector("#settings-block-input");
@@ -1638,6 +1732,7 @@ if (session) {
       renderAccountExtras();
     }
     if (e.detail === "privacy") loadPrivacySettings();
+    if (e.detail === "apps") loadMcpSettings();
     if (e.detail === "notifications") renderMutedChannels();
     if (e.detail === "reactions") renderQuickReactionSettings();
     if (e.detail === "about") loadVersionStatus();
@@ -2476,6 +2571,14 @@ if (session) {
     return btn;
   }
 
+  function makeViaLabel() {
+    const label = document.createElement("span");
+    label.className = "msg-via";
+    label.textContent = "sent through MCP";
+    label.title = "sent by an app connected to this account through MCP";
+    return label;
+  }
+
   function makeReactButton(data) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -2792,9 +2895,11 @@ if (session) {
       lastMsgMeta &&
       lastMsgMeta.username === ausername &&
       data.time - lastMsgMeta.time < 5 * 60 * 1000 &&
-      !data.replyTo;
+      !data.replyTo &&
+      !data.via &&
+      !lastMsgMeta.via;
 
-    lastMsgMeta = { username: ausername, time: data.time };
+    lastMsgMeta = { username: ausername, time: data.time, via: data.via || null };
 
     if (isContinuation) {
       const li = document.createElement("li");
@@ -2891,6 +2996,7 @@ if (session) {
     timespan.className = "msg-time";
     timespan.textContent = formatMessageTime(data.time);
     header.appendChild(timespan);
+    if (data.via === "mcp") header.appendChild(makeViaLabel());
     if (!data.system) header.appendChild(makeReplyButton(data));
     if (canReact(data)) header.appendChild(makeReactButton(data));
     body.appendChild(header);
@@ -2977,7 +3083,7 @@ socket.on("messageDeleted", (messageId) => {
       const lastVisibleId = lastVisibleLi.dataset.id;
       const lastVisibleMsg = renderedHistory.find(m => m.id === lastVisibleId);
       if (lastVisibleMsg) {
-        lastMsgMeta = { username: lastVisibleMsg.username, time: lastVisibleMsg.time };
+        lastMsgMeta = { username: lastVisibleMsg.username, time: lastVisibleMsg.time, via: lastVisibleMsg.via || null };
       } else {
         lastMsgMeta = null;
       }
@@ -3002,7 +3108,9 @@ socket.on("messageDeleted", (messageId) => {
         const shouldStillBeContinuation = prevLi && prevMsg &&
           prevMsg.username === currentMsg.username &&
           currentMsg.time - prevMsg.time < 5 * 60 * 1000 &&
-          !currentMsg.replyTo;
+          !currentMsg.replyTo &&
+          !currentMsg.via &&
+          !prevMsg.via;
         
         if (!shouldStillBeContinuation) {
           const nextSibling = currentLi.nextElementSibling;
@@ -3079,6 +3187,7 @@ socket.on("messageDeleted", (messageId) => {
           timespan.className = "msg-time";
           timespan.textContent = formatMessageTime(currentMsg.time);
           header.appendChild(timespan);
+          if (currentMsg.via === "mcp") header.appendChild(makeViaLabel());
           if (!currentMsg.system) header.appendChild(makeReplyButton(currentMsg));
           if (canReact(currentMsg)) header.appendChild(makeReactButton(currentMsg));
           body.appendChild(header);
