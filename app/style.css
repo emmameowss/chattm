@@ -1501,6 +1501,41 @@ button:active {
     text-align: left;
 }
 
+.settings-quick-reactions {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.settings-label {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+}
+
+#quick-reactions-slots {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+}
+
+#settings-panel #quick-reactions-slots .quick-reaction-slot {
+    width: 100%;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    display: flex;
+    align-items: center;
+}
+
+.quick-reaction-slot .reaction-emoji {
+    font-size: 16px;
+}
+
+.quick-reaction-slot .reaction-emoji-img {
+    width: 18px;
+    height: 18px;
+}
+
 #profile-panel {
     position: fixed;
     top: 50%;
@@ -2188,7 +2223,7 @@ li:hover .reaction-add,
 
 #reaction-picker {
     position: fixed;
-    z-index: 320;
+    z-index: 1100;
     width: 320px;
     max-width: calc(100vw - 16px);
     max-height: 320px;

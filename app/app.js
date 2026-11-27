@@ -91,6 +91,7 @@ document.addEventListener("click", (e) => {
   if (
     settingsPanel.style.display !== "none" &&
     !settingsPanel.contains(e.target) &&
+    !e.target.closest?.("#reaction-picker") &&
     e.target !== settingsBtn
   ) {
     closeSettings();
@@ -1801,7 +1802,7 @@ if (session) {
     btn.innerHTML = '<i class="ti ti-mood-plus"></i>';
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      openReactionPicker(data.id, btn);
+      openReactionPicker(btn, (emoji) => reactTo(data.id, emoji));
     });
     return btn;
   }
@@ -1857,25 +1858,46 @@ if (session) {
       add.innerHTML = '<i class="ti ti-mood-plus"></i>';
       add.addEventListener("click", (e) => {
         e.stopPropagation();
-        openReactionPicker(data.id, add);
+        openReactionPicker(add, (emoji) => reactTo(data.id, emoji));
       });
       bar.appendChild(add);
     }
     return bar;
   }
 
-  const quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🔥", "🎉", "👀"];
+  const defaultQuickReactions = ["👍", "❤️", "😂", "😮", "😢", "🔥", "🎉", "👀"];
+
+  function loadQuickReactions() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("quickReactions"));
+      if (Array.isArray(saved) && saved.length === defaultQuickReactions.length &&
+        saved.every((emoji) => typeof emoji === "string" && emoji.length <= 32)) return saved;
+    } catch {}
+    return [...defaultQuickReactions];
+  }
+
+  let quickReactions = loadQuickReactions();
+
+  function currentQuickReactions() {
+    return quickReactions.map((emoji, index) =>
+      /^:[a-z0-9_]+:$/i.test(emoji) && !Object.hasOwn(customEmoji, emoji) ? defaultQuickReactions[index] : emoji);
+  }
+
+  function reactTo(messageId, emoji) {
+    socket.emit("toggleReaction", { messageId, emoji });
+  }
   const reactionPicker = document.createElement("div");
   reactionPicker.id = "reaction-picker";
   reactionPicker.setAttribute("role", "dialog");
   reactionPicker.setAttribute("aria-label", "add reaction");
   reactionPicker.hidden = true;
   document.body.appendChild(reactionPicker);
-  let reactionTarget = null;
+  let reactionCallback = null;
 
   function pickReaction(emoji) {
-    if (reactionTarget) socket.emit("toggleReaction", { messageId: reactionTarget, emoji });
+    const callback = reactionCallback;
     closeReactionPicker();
+    if (callback) callback(emoji);
   }
 
   function reactionPickerButton(emoji, label) {
@@ -1891,12 +1913,12 @@ if (session) {
     return btn;
   }
 
-  function openReactionPicker(messageId, anchor) {
-    reactionTarget = messageId;
+  function openReactionPicker(anchor, onPick) {
+    reactionCallback = onPick;
     reactionPicker.replaceChildren();
     const quick = document.createElement("div");
     quick.className = "reaction-picker-quick";
-    for (const emoji of quickReactions) quick.appendChild(reactionPickerButton(emoji, emoji));
+    for (const emoji of currentQuickReactions()) quick.appendChild(reactionPickerButton(emoji, emoji));
     reactionPicker.appendChild(quick);
     const entries = Object.keys(customEmoji);
     let search = null;
@@ -1940,7 +1962,7 @@ if (session) {
 
   function closeReactionPicker() {
     reactionPicker.hidden = true;
-    reactionTarget = null;
+    reactionCallback = null;
   }
 
   document.addEventListener("click", (e) => {
@@ -1954,6 +1976,49 @@ if (session) {
       if (!reactionPicker.hidden) closeReactionPicker();
     }, { passive: true });
   }
+
+  const quickReactionSlots = document.querySelector("#quick-reactions-slots");
+
+  function saveQuickReactions() {
+    if (quickReactions.every((emoji, index) => emoji === defaultQuickReactions[index])) localStorage.removeItem("quickReactions");
+    else localStorage.setItem("quickReactions", JSON.stringify(quickReactions));
+  }
+
+  function renderQuickReactionSettings() {
+    quickReactionSlots.replaceChildren();
+    currentQuickReactions().forEach((emoji, index) => {
+      const slot = document.createElement("button");
+      slot.type = "button";
+      slot.className = "quick-reaction-slot";
+      slot.title = `change ${emoji}`;
+      slot.setAttribute("aria-label", `quick reaction ${index + 1}: ${emoji}. change`);
+      slot.appendChild(makeReactionEmoji(emoji));
+      slot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openReactionPicker(slot, (picked) => {
+          const current = currentQuickReactions();
+          const existing = current.indexOf(picked);
+          if (existing !== -1 && existing !== index) current[existing] = current[index];
+          current[index] = picked;
+          quickReactions = current;
+          saveQuickReactions();
+          renderQuickReactionSettings();
+          quickReactionSlots.children[index]?.focus();
+        });
+      });
+      quickReactionSlots.appendChild(slot);
+    });
+  }
+
+  document.querySelector("#quick-reactions-reset").addEventListener("click", () => {
+    quickReactions = [...defaultQuickReactions];
+    saveQuickReactions();
+    renderQuickReactionSettings();
+  });
+
+  renderQuickReactionSettings();
+  socket.on("emoji", renderQuickReactionSettings);
+  socket.on("emojiUpdate", renderQuickReactionSettings);
 
   socket.on("reactionUpdate", ({ messageId, reactions }) => {
     if (currentDm || switchingDm) return;
@@ -2156,7 +2221,7 @@ if (session) {
     reactBtn.onclick = (e) => {
       e.stopPropagation();
       menu.classList.remove("open");
-      openReactionPicker(message.id, li);
+      openReactionPicker(li, (emoji) => reactTo(message.id, emoji));
     };
 
     const reportBtn = document.querySelector("#ctx-report-btn");
