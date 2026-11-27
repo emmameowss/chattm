@@ -5,6 +5,7 @@ import { z } from "zod";
 const STAFF = ["mod", "admin", "owner"];
 const ADMINS = ["admin", "owner"];
 const MAX_BODY = 1024 * 1024;
+const SCOPES = ["profile", "email"];
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
@@ -75,7 +76,7 @@ export function createMcpService(deps) {
   }
 
   function challenge(req, res, error, description) {
-    const parts = [`resource_metadata="${metadataUrl(req)}"`];
+    const parts = [`resource_metadata="${metadataUrl(req)}"`, `scope="${SCOPES.join(" ")}"`];
     if (error) parts.push(`error="${error}"`, `error_description="${description}"`);
     rpcError(res, 401, description || "authentication required", { "www-authenticate": `Bearer ${parts.join(", ")}` });
   }
@@ -515,7 +516,7 @@ export function createMcpService(deps) {
         resource_name: "chat™",
         authorization_servers: [authServer],
         bearer_methods_supported: ["header"],
-        scopes_supported: ["profile", "email"],
+        scopes_supported: SCOPES,
       });
       return true;
     }
