@@ -976,7 +976,10 @@ if (session) {
     document.querySelector("#settings-avatar-remove").hidden = guest || !url;
   }
 
+  let accountFormLoaded = false;
+
   function accountDirty() {
+    if (!accountFormLoaded) return false;
     return pendingAvatar !== undefined ||
       (!isGuestAccount() && (accountFields.username.value.trim() !== username ||
         accountFields.pronouns.value.trim() !== myPronouns ||
@@ -1004,6 +1007,7 @@ if (session) {
     document.querySelector(".settings-save-row").hidden = guest;
     document.querySelector(".settings-avatar-actions").hidden = guest;
     document.querySelector("#settings-manage-account").hidden = guest || !window.Clerk?.user;
+    accountFormLoaded = true;
     renderAccountAvatar();
     updateAccountDirty();
   }
@@ -1187,6 +1191,7 @@ if (session) {
     if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
     pendingAvatar = undefined;
     pendingAvatarUrl = null;
+    accountFormLoaded = false;
     accountState.textContent = "";
   });
 
