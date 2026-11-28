@@ -217,6 +217,9 @@ try {
   db.exec("ALTER TABLE user_settings ADD COLUMN mcp_enabled INTEGER NOT NULL DEFAULT 0");
 } catch {}
 try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN badge_display TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN avatar_url TEXT");
 } catch {}
 try {
@@ -249,6 +252,18 @@ try {
   db.exec("ALTER TABLE profiles ADD COLUMN last_seen INTEGER");
 } catch {}
 
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'red_verified_color_migrated'").get()) {
+  db.transaction(() => {
+    db.exec(`
+      INSERT OR IGNORE INTO colors (email, color)
+        SELECT email, 'red-verified' FROM red_verified_users;
+      UPDATE messages SET color = 'red-verified'
+        WHERE color IS NULL AND owner_email IN (SELECT email FROM red_verified_users);
+      INSERT INTO settings (key, value) VALUES ('red_verified_color_migrated', '1');
+    `);
+  })();
+}
+
 // ─── Messages ────────────────────────────────────────────────────────────────
 
 const stmts = {
@@ -261,11 +276,14 @@ const stmts = {
            r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
-           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified
+           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
     FROM (SELECT * FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100) m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
+    LEFT JOIN user_settings us ON us.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
+    LEFT JOIN user_settings us2 ON us2.email = r.owner_email
     ORDER BY m.time ASC
   `),
   getAllMessages: db.prepare(`
@@ -273,11 +291,14 @@ const stmts = {
            r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
-           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified
+           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
     FROM messages m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
+    LEFT JOIN user_settings us ON us.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
+    LEFT JOIN user_settings us2 ON us2.email = r.owner_email
     ORDER BY m.time ASC
   `),
   getMessageById: db.prepare(`
@@ -285,11 +306,14 @@ const stmts = {
            r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
-           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified
+           CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
     FROM messages m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
+    LEFT JOIN user_settings us ON us.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
+    LEFT JOIN user_settings us2 ON us2.email = r.owner_email
     WHERE m.id = ?
   `),
   deleteMessage: db.prepare(`DELETE FROM messages WHERE id = ?`),
@@ -516,7 +540,18 @@ const insertActionLogTransaction = db.transaction((record) => {
 
 // ─── Message API ─────────────────────────────────────────────────────────────
 
+export const BADGE_DISPLAY_VALUES = ["none", "verified", "red", "owner"];
+
+export function applyBadgeDisplay({ owner, verified, redVerified }, display) {
+  const has = { owner: !!owner, verified: !!verified, red: !!redVerified };
+  if (display === "none") return { owner: false, verified: false, redVerified: false };
+  if (display && has[display]) return { owner: display === "owner", verified: display === "verified", redVerified: display === "red" };
+  return { owner: has.owner, verified: has.verified, redVerified: has.red };
+}
+
 function mapMessageRow(row) {
+  const badges = applyBadgeDisplay({ owner: row.is_token, verified: row.is_verified, redVerified: row.red_verified }, row.badge_display);
+  const replyBadges = applyBadgeDisplay({ owner: row.reply_is_token, verified: row.reply_is_verified, redVerified: row.reply_red_verified }, row.reply_badge_display);
   return {
     id: row.id,
     username: row.username,
@@ -524,15 +559,15 @@ function mapMessageRow(row) {
     image: row.image,
     ownerEmail: row.owner_email,
     time: row.time,
-    isToken: !!row.is_token,
+    isToken: badges.owner,
     isGuest: !!row.is_guest,
     color: row.color,
     system: !!row.system,
     channel: row.channel ?? "main",
     mentions: JSON.parse(row.mentions || "[]"),
     avatar: row.avatar_url ?? null,
-    verified: !!row.is_verified,
-    redVerified: !!row.red_verified,
+    verified: badges.verified,
+    redVerified: badges.redVerified,
     via: row.via ?? null,
     replyTo: row.reply_to
       ? {
@@ -542,9 +577,9 @@ function mapMessageRow(row) {
           image: row.reply_image ?? null,
           color: row.reply_color ?? null,
           avatar: row.reply_avatar ?? null,
-          isToken: !!row.reply_is_token,
-          verified: !!row.reply_is_verified,
-          redVerified: !!row.reply_red_verified,
+          isToken: replyBadges.owner,
+          verified: replyBadges.verified,
+          redVerified: replyBadges.redVerified,
           deleted: row.reply_username == null,
         }
       : null,
@@ -1505,12 +1540,18 @@ export function dismissVerificationNotification(email, id) {
 }
 
 export function getUserSettings(email) {
-  const row = db.prepare("SELECT dm_privacy, show_last_seen, mcp_enabled FROM user_settings WHERE email = ?").get(email);
+  const row = db.prepare("SELECT dm_privacy, show_last_seen, mcp_enabled, badge_display FROM user_settings WHERE email = ?").get(email);
   return {
     dmPrivacy: row?.dm_privacy ?? "everyone",
     showLastSeen: row ? !!row.show_last_seen : true,
     mcpEnabled: !!row?.mcp_enabled,
+    badgeDisplay: row?.badge_display ?? null,
   };
+}
+
+export function setBadgeDisplay(email, display) {
+  db.prepare(`INSERT INTO user_settings (email, badge_display) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET badge_display = excluded.badge_display`).run(email, display);
 }
 
 export function setUserSettings(email, { dmPrivacy, showLastSeen, mcpEnabled }) {

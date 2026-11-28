@@ -6,7 +6,7 @@ written at 5am because I was bored
 
 ### Public
 * `/nick [name]` - an easier way to change your username
-* `/color [color (hex, rgb)|pride|trans|bi|lesbian|nb|gay]` - changes your name color
+* `/color [color (hex, rgb)|pride|trans|bi|lesbian|nb|gay]` - changes your name color (red verified users can also use `red-verified`)
 
 ---
 

@@ -1825,6 +1825,10 @@ button:active {
     width: fit-content;
 }
 
+.settings-color-preview-name {
+    display: block;
+}
+
 .settings-color-preview small {
     font-size: 11px;
     font-weight: 400;
@@ -1873,6 +1877,29 @@ button:active {
 
 .settings-color-more .settings-chip-list + .settings-field-label {
     margin-top: 6px;
+}
+
+.settings-badge-demo {
+    list-style: none;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.settings-badge-demo li.msg {
+    padding: 0;
+}
+
+.settings-chip-badge {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.settings-chip-lock {
+    font-size: 12px;
+    color: var(--muted);
 }
 
 .settings-inline-form {

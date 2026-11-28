@@ -232,13 +232,21 @@ function lightbox(src) {
 
 let customEmoji = {};
 
-const flags = Object.fromEntries((window.NAME_COLORS || []).map((color) => [color.value, color.gradient]));
+const RED_VERIFIED_COLOR = "red-verified";
 
-function applyRedVerifiedColor(el) {
-  el.style.color = "transparent";
-  el.style.backgroundImage = "linear-gradient(135deg, #3d0a0f, #5a151c)";
-  el.style.backgroundClip = "text";
-  el.style.webkitBackgroundClip = "text";
+const flags = {
+  ...Object.fromEntries((window.NAME_COLORS || []).map((color) => [color.value, color.gradient])),
+  [RED_VERIFIED_COLOR]: "linear-gradient(135deg, #3d0a0f, #5a151c)",
+};
+
+const BADGE_IMAGES = {
+  owner: "https://cdn.chattm.app/verified_owner.png",
+  red: "https://cdn.chattm.app/verified_red.png",
+  verified: "https://cdn.chattm.app/verified.png",
+};
+
+function nameColorFor(color, name) {
+  return color || getNameColor(name);
 }
 
 function applyFlagColor(el, color) {
@@ -352,6 +360,7 @@ if (session) {
   let myVerified = false;
   let myRedVerified = false;
   let myColor = null;
+  let myBadgeDisplay = null;
   let role = "user";
 
   function updateProfileBtn() {
@@ -370,18 +379,18 @@ if (session) {
     }
     const nameSpan = document.createElement("span");
     nameSpan.textContent = username;
-    if (myRedVerified) applyRedVerifiedColor(nameSpan);
-    else applyFlagColor(nameSpan, myColor || getNameColor(username));
+    applyFlagColor(nameSpan, nameColorFor(myColor, username));
     btn.appendChild(nameSpan);
-    if (role === "owner") {
+    const shownBadge = myShownBadge();
+    if (shownBadge === "owner") {
       const badge = document.createElement("img");
       badge.src = "https://cdn.chattm.app/verified_owner.png";
       badge.style.cssText =
         "width:13px;height:13px;vertical-align:middle;margin-left:3px";
       btn.appendChild(badge);
-    } else if (myRedVerified) {
+    } else if (shownBadge === "red") {
       btn.appendChild(makeRedCheckBadge(13));
-    } else if (myVerified) {
+    } else if (shownBadge === "verified") {
       const badge = document.createElement("img");
       badge.src = "https://cdn.chattm.app/verified.png";
       badge.style.cssText =
@@ -780,8 +789,7 @@ if (session) {
     name.className = "dm-name";
     name.textContent = peer.blockedByMe ? "blocked" : peer.username;
     if (peer.blockedByMe) name.classList.add("blocked-name");
-    else if (peer.redVerified) applyRedVerifiedColor(name);
-    else applyFlagColor(name, peer.color || getNameColor(peer.username));
+    else applyFlagColor(name, nameColorFor(peer.color, peer.username));
     container.appendChild(name);
     if (peer.blockedByMe) return;
     if (peer.isOwner) {
@@ -1318,14 +1326,13 @@ if (session) {
     const preview = document.querySelector("#settings-color-preview");
     const name = document.createElement("span");
     name.textContent = username;
-    if (myRedVerified) applyRedVerifiedColor(name);
-    else applyFlagColor(name, pendingColor() || getNameColor(username));
-    preview.replaceChildren(name);
-    if (myRedVerified) {
-      const note = document.createElement("small");
-      note.textContent = "your red verification sets your name color";
-      preview.appendChild(note);
-    }
+    applyFlagColor(name, nameColorFor(pendingColor(), username));
+    const row = document.createElement("span");
+    row.className = "settings-color-preview-name";
+    row.appendChild(name);
+    const badge = makeVerificationBadge(myShownBadge(), 14);
+    if (badge) row.appendChild(badge);
+    preview.replaceChildren(row);
     const typed = !pendingChip && colorInput.value.trim();
     renderColorMoreButton();
     for (const chip of document.querySelectorAll("#settings-color-options .settings-chip[role='radio'], #settings-color-more .settings-chip")) {
@@ -1344,6 +1351,7 @@ if (session) {
     const options = document.querySelector("#settings-color-options");
     options.replaceChildren(
       colorChip(null, "default"),
+      ...(myRedVerified || ["admin", "owner"].includes(role) ? [colorChip(RED_VERIFIED_COLOR, "red")] : []),
       ...nameColors.filter((color) => color.group === "main").map((color) => colorChip(color.value, color.label)),
       colorMoreButton,
     );
@@ -1373,6 +1381,127 @@ if (session) {
     myColor = color || null;
     updateProfileBtn();
     renderColorSettings();
+    renderBadgeSettings();
+  });
+
+  const badgeOptions = [
+    { value: "none", label: "default", how: "no badge next to your name." },
+    { value: "verified", label: "verified", how: "given to mods and other cool people" },
+    { value: "red", label: "red verified", how: "given to my wife and like 2 other people you can't get it" },
+    { value: "owner", label: "owner", how: "only the owner of chat™ has this badge. you can get it if you self host it." },
+  ];
+  const badgeDemo = document.querySelector("#settings-badge-demo");
+  const badgeHow = document.querySelector("#settings-badge-how");
+  const badgeApply = document.querySelector("#settings-badge-apply");
+  let pendingBadge = "none";
+
+  function unlockedBadges() {
+    const unlocked = { owner: role === "owner", red: myRedVerified, verified: myVerified };
+    unlocked.none = unlocked.owner || unlocked.red || unlocked.verified;
+    return unlocked;
+  }
+
+  function badgeChip(option) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.setAttribute("role", "radio");
+    chip.className = "settings-chip";
+    chip.dataset.value = option.value;
+    if (option.value === "none") {
+      const icon = document.createElement("i");
+      icon.className = "ti ti-circle-off";
+      icon.setAttribute("aria-hidden", "true");
+      chip.appendChild(icon);
+    } else {
+      const img = document.createElement("img");
+      img.src = BADGE_IMAGES[option.value];
+      img.alt = "";
+      img.className = "settings-chip-badge";
+      chip.appendChild(img);
+    }
+    chip.appendChild(document.createTextNode(option.label));
+    if (option.value !== "none" && !unlockedBadges()[option.value]) {
+      const lock = document.createElement("i");
+      lock.className = "ti ti-lock settings-chip-lock";
+      lock.setAttribute("aria-label", "locked");
+      chip.appendChild(lock);
+    }
+    chip.addEventListener("click", () => {
+      pendingBadge = option.value;
+      renderBadgePreview();
+    });
+    return chip;
+  }
+
+  function renderBadgePreview() {
+    const li = document.createElement("li");
+    li.className = "msg";
+    const avatarCol = document.createElement("div");
+    avatarCol.className = "msg-avatar";
+    if (myAvatar) {
+      const av = document.createElement("img");
+      av.src = myAvatar;
+      av.className = "avatar";
+      av.alt = "";
+      avatarCol.appendChild(av);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "avatar-placeholder";
+      placeholder.textContent = (username || "?")[0];
+      placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
+      avatarCol.appendChild(placeholder);
+    }
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    const header = document.createElement("div");
+    header.className = "msg-header";
+    const namespan = document.createElement("span");
+    namespan.className = "msg-username";
+    const nametext = document.createElement("span");
+    const color = nameColorFor(myColor, username);
+    applyFlagColor(nametext, color);
+    nametext.textContent = username;
+    namespan.appendChild(nametext);
+    const badge = makeVerificationBadge(pendingBadge, 14);
+    if (badge) namespan.appendChild(badge);
+    const time = document.createElement("span");
+    time.className = "msg-time";
+    time.textContent = formatMessageTime(Date.now());
+    header.append(namespan, time);
+    const content = document.createElement("div");
+    content.className = "msg-content";
+    content.textContent = "mraow mrrp meow";
+    body.append(header, content);
+    li.append(avatarCol, body);
+    badgeDemo.replaceChildren(li);
+
+    const unlocked = unlockedBadges();
+    const option = badgeOptions.find((o) => o.value === pendingBadge);
+    badgeHow.textContent = option.how;
+    for (const chip of document.querySelectorAll("#settings-badge-options .settings-chip")) {
+      const selected = chip.dataset.value === pendingBadge;
+      chip.classList.toggle("active", selected);
+      chip.setAttribute("aria-checked", String(selected));
+    }
+    badgeApply.disabled = !unlocked[pendingBadge] || pendingBadge === (myShownBadge() ?? "none");
+  }
+
+  function renderBadgeSettings() {
+    pendingBadge = myShownBadge() ?? "none";
+    document.querySelector("#settings-badge-options").replaceChildren(...badgeOptions.map(badgeChip));
+    renderBadgePreview();
+  }
+
+  document.querySelector("#settings-badge-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (badgeApply.disabled) return;
+    socket.emit("setBadgeDisplay", pendingBadge);
+  });
+  socket.on("badgeDisplayChanged", (display) => {
+    myBadgeDisplay = display ?? null;
+    updateProfileBtn();
+    renderColorPreview();
+    renderBadgeSettings();
   });
 
   document.querySelector("#settings-signout").addEventListener("click", () => {
@@ -1729,6 +1858,7 @@ if (session) {
     if (e.detail === "account") {
       if (!accountDirty()) resetAccountForm();
       renderColorSettings();
+      renderBadgeSettings();
       renderAccountExtras();
     }
     if (e.detail === "privacy") loadPrivacySettings();
@@ -1933,6 +2063,8 @@ if (session) {
     myRedVerified = !!data.redVerified;
     isOwner = role === "owner";
     updateProfileBtn();
+    renderColorSettings();
+    renderBadgeSettings();
     const adminButton = document.querySelector("#admin-btn");
     adminButton.style.display = ["mod", "admin", "owner"].includes(role) ? "" : "none";
     adminButton.innerHTML = role === "mod" ? '<i class="ti ti-flag"></i> reports' : '<i class="ti ti-shield-lock"></i> admin';
@@ -1973,7 +2105,7 @@ if (session) {
       updateProfileBlockButton();
       return;
     }
-    const color = data.color || getNameColor(data.username);
+    const color = nameColorFor(data.color, data.username);
 
     // avatar (static initially; becomes editable when edit section opens)
     renderProfileAvatarWrap(data.avatar);
@@ -1982,8 +2114,7 @@ if (session) {
     const nameRow = document.querySelector("#profile-name-row");
     nameRow.innerHTML = "";
     const nameEl = document.createElement("span");
-    if (data.redVerified) applyRedVerifiedColor(nameEl);
-    else applyFlagColor(nameEl, color);
+    applyFlagColor(nameEl, color);
     nameEl.textContent = data.username;
     nameRow.appendChild(nameEl);
     if (data.isOwner)
@@ -2515,8 +2646,7 @@ if (session) {
       const name = document.createElement("span");
       name.className = "reply-ref-username";
       if (rt.authorBlocked) name.classList.add("blocked-name");
-      else if (rt.redVerified) applyRedVerifiedColor(name);
-      else applyFlagColor(name, rt.color || getNameColor(rt.username));
+      else applyFlagColor(name, nameColorFor(rt.color, rt.username));
       name.textContent = rt.username;
       ref.appendChild(name);
 
@@ -2826,6 +2956,20 @@ if (session) {
     return makeBadge("https://cdn.chattm.app/verified_red.png", size, tooltip);
   }
 
+  function myShownBadge() {
+    const unlocked = { owner: role === "owner", red: myRedVerified, verified: myVerified };
+    if (myBadgeDisplay === "none") return null;
+    if (myBadgeDisplay && unlocked[myBadgeDisplay]) return myBadgeDisplay;
+    return ["owner", "red", "verified"].find((kind) => unlocked[kind]) ?? null;
+  }
+
+  function makeVerificationBadge(kind, size) {
+    if (kind === "owner") return makeBadge(BADGE_IMAGES.owner, size, "this user is verified to be the owner of chat™");
+    if (kind === "red") return makeRedCheckBadge(size);
+    if (kind === "verified") return makeBadge(BADGE_IMAGES.verified, size, "this user has been verified");
+    return null;
+  }
+
   function makeBadge(src, size, tooltip) {
     const wrap = document.createElement("span");
     wrap.className = "badge-wrap";
@@ -2888,7 +3032,7 @@ if (session) {
   function renderMessage(data) {
     const profileUsername = data.profileUsername || data.username;
     const ausername = data.authorBlocked ? "blocked" : data.username;
-    const color = data.authorBlocked ? "var(--muted)" : data.color || getNameColor(ausername);
+    const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername);
 
     const isContinuation =
       displayPrefs.density !== "separate" &&
@@ -2964,7 +3108,6 @@ if (session) {
     namespan.className = "msg-username";
     const nametext = document.createElement("span");
     if (data.authorBlocked) nametext.classList.add("blocked-name");
-    else if (data.redVerified) applyRedVerifiedColor(nametext);
     else applyFlagColor(nametext, color);
     nametext.textContent = ausername;
     namespan.appendChild(nametext);
@@ -3114,7 +3257,7 @@ socket.on("messageDeleted", (messageId) => {
         
         if (!shouldStillBeContinuation) {
           const nextSibling = currentLi.nextElementSibling;
-          const color = currentMsg.color || getNameColor(currentMsg.username);
+          const color = nameColorFor(currentMsg.color, currentMsg.username);
           
           const newLi = document.createElement("li");
           newLi.className = "msg";
@@ -3155,8 +3298,7 @@ socket.on("messageDeleted", (messageId) => {
           const namespan = document.createElement("span");
           namespan.className = "msg-username";
           const nametext = document.createElement("span");
-          if (currentMsg.redVerified) applyRedVerifiedColor(nametext);
-          else applyFlagColor(nametext, color);
+          applyFlagColor(nametext, color);
           nametext.textContent = currentMsg.username;
           namespan.appendChild(nametext);
           if (currentMsg.isToken)
@@ -3525,8 +3667,7 @@ socket.on("messageDeleted", (messageId) => {
     info.className = "ul-info";
     const nameEl = document.createElement("span");
     nameEl.className = "ul-name";
-    if (u.redVerified) applyRedVerifiedColor(nameEl);
-    else applyFlagColor(nameEl, u.color || getNameColor(u.username));
+    applyFlagColor(nameEl, nameColorFor(u.color, u.username));
     nameEl.textContent = u.username;
     info.appendChild(nameEl);
     if (u.isOwner)
@@ -3777,6 +3918,7 @@ socket.on("messageDeleted", (messageId) => {
       dmAvailable: canDm,
       isOwner: owner,
       role: r,
+      badgeDisplay,
       chatMuted: muted,
       color,
       uMuted,
@@ -3784,6 +3926,7 @@ socket.on("messageDeleted", (messageId) => {
     }) => {
       myVerified = !!verifiedBadge;
       myRedVerified = !!redBadge;
+      myBadgeDisplay = badgeDisplay ?? null;
       dmAvailable = !!canDm;
       accountMuted = !!uMuted;
       publicChatMuted = !!muted;

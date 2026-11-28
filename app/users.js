@@ -535,7 +535,7 @@ function renderDetail(user) {
   const colorSection = section('name color', colorPermitted
     ? 'the color this user\'s name shows in chat. users can also change their own with /color.'
     : 'name colors can be changed for users with a lower role than yours.');
-  const namedColor = namedColors.find(color => color.value === user.color);
+  const namedColor = [...namedColors, redVerifiedColor].find(color => color.value === user.color);
   const colorValue = element('span', 'admin-color-value');
   if (user.color) {
     const swatch = element('span', 'admin-color-swatch');
@@ -716,8 +716,10 @@ async function moderateUser(user, action, btn) {
 }
 
 const namedColors = window.NAME_COLORS || [];
+const redVerifiedColor = { value: 'red-verified', label: 'red verified', gradient: 'linear-gradient(135deg, #3d0a0f, #5a151c)' };
 
 function namedColorLabel(color) {
+  if (color === redVerifiedColor) return 'red verified gradient';
   return color.value.startsWith('flag:') ? `${color.label} flag` : `${color.label} gradient`;
 }
 

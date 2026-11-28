@@ -95,6 +95,9 @@ import {
   isRedVerified,
   setRedVerified,
   removeRedVerified,
+  applyBadgeDisplay,
+  setBadgeDisplay,
+  BADGE_DISPLAY_VALUES,
   getProfileData,
   setProfileBio,
   setProfileStatus,
@@ -570,6 +573,17 @@ const commands = {
         nonbinary: "flag:nb",
         enby: "flag:nb",
       };
+      if (["red-verified", "redverified"].includes(colorinput)) {
+        if (!canUseRedColor(socket.userEmail)) {
+          socket.emit("commandError", "only red verified users, admins and owners can use the red verified color", 'error');
+          return;
+        }
+        setColor(socket.userEmail, RED_VERIFIED_COLOR);
+        socket.cachedColor = RED_VERIFIED_COLOR;
+        socket.emit("colorChanged", RED_VERIFIED_COLOR);
+        emitAllUserLists();
+        return;
+      }
       const color = prideFlags[colorinput] ??
         [`flag:${colorinput}`, `gradient:${colorinput}`].find(key => NAME_FLAG_COLORS.has(key)) ??
         colorinput;
@@ -812,10 +826,21 @@ const NAME_FLAG_COLORS = new Set([
     "neon", "rainbow"].map(name => `gradient:${name}`),
 ]);
 
-function normalizeNameColor(input) {
+const RED_VERIFIED_COLOR = "red-verified";
+
+function canUseRedColor(email) {
+  return isRedVerified(email) || ["admin", "owner"].includes(getRole(email));
+}
+
+function dropRedColorIfIneligible(email) {
+  if (getColor(email) === RED_VERIFIED_COLOR && !canUseRedColor(email)) setUserColorEverywhere(email, null);
+}
+
+function normalizeNameColor(input, allowRedVerified = false) {
   if (input === null) return null;
   if (typeof input !== "string") return undefined;
   const color = input.trim().toLowerCase();
+  if (color === RED_VERIFIED_COLOR) return allowRedVerified ? color : undefined;
   if (NAME_FLAG_COLORS.has(color) || /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/.test(color)) return color;
   return undefined;
 }
@@ -983,7 +1008,23 @@ function emitAllUserLists() {
   refreshDmProfiles();
 }
 
+function shownBadges(email, flags) {
+  const badges = applyBadgeDisplay(flags, getUserSettings(email).badgeDisplay);
+  return { isOwner: badges.owner, verified: badges.verified, redVerified: badges.redVerified };
+}
+
+function badgeSettingsFor(email) {
+  const role = getRole(email);
+  return {
+    display: getUserSettings(email).badgeDisplay,
+    unlocked: { verified: isVerified(email), red: isRedVerified(email), owner: role === "owner" },
+  };
+}
+
 function buildUserList(channel = "main", includeHidden = false) {
+  const publicBadges = (email, flags) => includeHidden
+    ? { isOwner: !!flags.owner, verified: !!flags.verified, redVerified: !!flags.redVerified }
+    : shownBadges(email, flags);
   const onlineEmails = new Set();
   const onlineUsers = new Map();
 
@@ -998,10 +1039,8 @@ function buildUserList(channel = "main", includeHidden = false) {
         color: s.cachedColor ?? null,
         avatar: s.cachedAvatar ?? null,
         guest: s.userEmail.endsWith("@guest"),
-        isOwner: s.userRole === "owner",
         role: s.userRole ?? "user",
-        verified: s.cachedVerified ?? false,
-        redVerified: s.cachedRedVerified ?? false,
+        ...publicBadges(s.userEmail, { owner: s.userRole === "owner", verified: s.cachedVerified, redVerified: s.cachedRedVerified }),
         status: !includeHidden && isInvisible(s.userEmail) ? "offline" : s.cachedStatus ?? "online",
         online: includeHidden || !isInvisible(s.userEmail),
       });
@@ -1019,10 +1058,8 @@ function buildUserList(channel = "main", includeHidden = false) {
       color: row.color ?? null,
       avatar: row.avatar ?? null,
       guest: false,
-      isOwner: row.role === "owner",
       role: row.role ?? "user",
-      verified: !!row.verified,
-      redVerified: !!row.red_verified,
+      ...publicBadges(row.email, { owner: row.role === "owner", verified: row.verified, redVerified: row.red_verified }),
       status: !includeHidden && ["invisible", "offline"].includes(row.status) ? "offline" : row.status ?? "online",
       online: false,
     });
@@ -1390,7 +1427,7 @@ function applyStatus(email, status) {
 
 function applyNameColor(email, input) {
   if (!checkRateLimit(email, "set-color", 20, 60_000)) throw actionError("you're changing colors too fast, slow down", 429);
-  const color = normalizeNameColor(input);
+  const color = normalizeNameColor(input, canUseRedColor(email));
   if (color === undefined) throw actionError("enter a hex color, a color name or a pride flag");
   if (color && isBlockedColor(color)) throw actionError("that color is too hard to read; choose another");
   if (color) setColor(email, color);
@@ -1660,6 +1697,15 @@ function emitToUser(email, event, ...args) {
   }
 }
 
+function setUserColorEverywhere(email, color) {
+  if (color) setColor(email, color);
+  else deleteColor(email);
+  forEachUserSocket(email, (s) => {
+    s.cachedColor = color;
+    s.emit("colorChanged", color);
+  });
+}
+
 function forEachUserSocket(email, callback) {
   for (const [, s] of io.sockets.sockets) {
     if (s.userEmail === email) callback(s);
@@ -1740,9 +1786,11 @@ const directMessages = createDmService({
     if (dmPrivacy === "verified") return isVerified(from) || isRedVerified(from);
     return false;
   },
-  identity: email => ({ username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
-    color: getColor(email) || null, verified: isVerified(email), redVerified: isRedVerified(email),
-    isToken: getRole(email) === "owner" }),
+  identity: email => {
+    const badges = shownBadges(email, { owner: getRole(email) === "owner", verified: isVerified(email), redVerified: isRedVerified(email) });
+    return { username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
+      color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
+  },
   blockChanged(email) {
     const channels = new Set();
     forEachUserSocket(email, socket => {
@@ -1986,6 +2034,7 @@ io.on("connection", (socket) => {
     dmAvailable: !socket.userEmail.endsWith("@guest"),
     isOwner: ["owner"].includes(socket.userRole),
     role: socket.userRole ?? 'user',
+    badgeDisplay: getUserSettings(socket.userEmail).badgeDisplay,
     chatMuted,
     currentChannel: socket.currentChannel,
     uMuted: isMuted(socket.userEmail) ? getMute(socket.userEmail) : null,
@@ -2053,6 +2102,19 @@ io.on("connection", (socket) => {
     const b = String(bio ?? "").slice(0, 300);
     setProfileBio(socket.userEmail, b);
     socket.emit("savedProfile", getProfileData(socket.userEmail));
+  });
+
+  socket.on("setBadgeDisplay", (input) => {
+    try {
+      if (!checkRateLimit(socket.userEmail, "set-badge", 20, 60_000)) throw actionError("you're changing badges too fast, slow down", 429);
+      if (input !== null && !BADGE_DISPLAY_VALUES.includes(input)) throw actionError("pick one of the listed badges");
+      if (input && input !== "none" && !badgeSettingsFor(socket.userEmail).unlocked[input]) throw actionError("you don't have that badge yet");
+      setBadgeDisplay(socket.userEmail, input);
+      forEachUserSocket(socket.userEmail, (s) => s.emit("badgeDisplayChanged", input));
+      emitAllUserLists();
+    } catch (error) {
+      socket.emit("commandError", error.message, "error");
+    }
   });
 
   socket.on("setColor", (input) => {
@@ -2229,10 +2291,8 @@ io.on("connection", (socket) => {
         pronouns: email.endsWith("@guest") ? "" : (profile.pronouns ?? ""),
         color: getColor(email),
         avatar: getAvatar(email),
-        verified: isVerified(email),
-        redVerified: isRedVerified(email),
         role,
-        isOwner: role === "owner",
+        ...shownBadges(email, { owner: role === "owner", verified: isVerified(email), redVerified: isRedVerified(email) }),
         isGuest: email.endsWith("@guest"),
         online: isOnline,
         lastSeen: isOnline || invisible || (!isOwnProfile && !getUserSettings(email).showLastSeen) ? null : (profile.lastSeen ?? null),
@@ -2780,6 +2840,7 @@ httpServer.on("request", async (req, res) => {
         const email = normalizeEmail(primaryEmail);
         const role = user.publicMetadata?.role ?? "user"
         setRole(email, role)
+        dropRedColorIfIneligible(email)
 
         // Clerk is the source of truth for profile pictures. Reconcile the
         // in-app avatar with the user's Clerk image on every sign-in.
@@ -4075,8 +4136,14 @@ httpServer.on("request", async (req, res) => {
         }
         if (url.pathname === '/admin/verify') setVerified(targetEmail);
         if (url.pathname === '/admin/unverify') removeVerified(targetEmail);
-        if (url.pathname === '/admin/redverify') setRedVerified(targetEmail);
-        if (url.pathname === '/admin/unredverify') removeRedVerified(targetEmail);
+        if (url.pathname === '/admin/redverify') {
+          setRedVerified(targetEmail);
+          if (!getColor(targetEmail)) setUserColorEverywhere(targetEmail, RED_VERIFIED_COLOR);
+        }
+        if (url.pathname === '/admin/unredverify') {
+          removeRedVerified(targetEmail);
+          dropRedColorIfIneligible(targetEmail);
+        }
 
         const verified = isVerified(targetEmail);
         const redVerified = isRedVerified(targetEmail);
@@ -4132,7 +4199,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, 403, { error: "you can only change colors for users with a lower role" });
       return;
     }
-    const color = normalizeNameColor(payload.color);
+    const color = normalizeNameColor(payload.color, canUseRedColor(targetEmail));
     if (color === undefined) {
       sendJson(res, 400, { error: "enter a hex color, a color name or a pride flag" });
       return;
@@ -4489,6 +4556,7 @@ httpServer.on("request", async (req, res) => {
         }
 
         setRole(targetEmail, newRole)
+        dropRedColorIfIneligible(targetEmail)
 
         try {
           const list = await clerk.users.getUserList({
