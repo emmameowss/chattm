@@ -1,3 +1,4 @@
+import { renderProfile } from "./profile.js";
 let unread = 0;
 let activity = false;
 let username = localStorage.getItem("username") || 'pending'
@@ -403,7 +404,7 @@ if (session) {
   document.querySelector("#profile-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     closeQuickStatus();
-    openProfile(username);
+    openProfileCard(username, e.currentTarget);
   });
 
   function storedFlag(key, fallback) {
@@ -831,16 +832,6 @@ if (session) {
     button.append(details);
     button.setAttribute("aria-label", `view ${peer.username}'s profile${peer.pronouns ? `, ${peer.pronouns}` : ""}, ${statusText}`);
   }
-  function updateProfileBlockButton() {
-    const button = document.querySelector("#profile-block-btn");
-    const targetUsername = button.dataset.targetUsername;
-    const conversation = dmConversations.find(c => c.peer.username.toLowerCase() === targetUsername?.toLowerCase());
-    const blocked = !!conversation?.blockedByMe;
-    const icon = document.createElement("i");
-    icon.className = blocked ? "ti ti-lock-open" : "ti ti-ban";
-    icon.setAttribute("aria-hidden", "true");
-    button.replaceChildren(icon, document.createTextNode(blocked ? " unblock" : " block"));
-  }
   function renderDmList() {
     document.querySelector("#direct-messages").hidden = !dmAvailable;
     document.documentElement.classList.toggle("dm-enabled", dmAvailable);
@@ -875,7 +866,6 @@ if (session) {
       document.querySelector("#dm-block-status").textContent = conversation.blocked ? "messaging is blocked" : "";
       onlineUsernames = conversation.blockedByMe ? [] : [conversation.peer.username];
     }
-    updateProfileBlockButton();
     updateTabTitle();
     renderBlockedUsers();
     updateComposer();
@@ -954,7 +944,7 @@ if (session) {
   socket.on("blockStateChanged", () => {
     typingUsers.clear();
     updateTypingIndicator();
-    if (profilePanel.style.display !== "none") socket.emit("getProfile", profilePanel.dataset.profileUsername);
+    refreshProfileView();
   });
   socket.on("dmMessage", message => {
     if (message.conversationId === currentDm && !switchingDm) {
@@ -1000,7 +990,7 @@ if (session) {
     event.stopPropagation();
     if (activeDm()) openProfile(activeDm().peer.username);
   });
-  function confirmBlock(targetUsername, returnFocus = profileMoreActions.querySelector("summary")) {
+  function confirmBlock(targetUsername, returnFocus = null) {
     const dialog = document.querySelector("#block-dialog");
     const form = document.querySelector("#block-confirm-form");
     const cancel = document.querySelector("#block-dialog-cancel");
@@ -1026,34 +1016,6 @@ if (session) {
       cancel.focus();
     });
   }
-  document.querySelector("#profile-block-btn").addEventListener("click", async event => {
-    event.stopPropagation();
-    const button = event.currentTarget;
-    const targetUsername = button.dataset.targetUsername;
-    if (!targetUsername) return;
-    document.querySelector("#profile-more-actions").open = false;
-    button.disabled = true;
-    try {
-      let conversation = dmConversations.find(c => c.peer.username.toLowerCase() === targetUsername.toLowerCase());
-      const blocked = !conversation?.blockedByMe;
-      if (blocked && !await confirmBlock(targetUsername)) return;
-      if (!conversation) ({ conversation } = await dmRequest("dmOpen", { username: targetUsername }));
-      await dmRequest("dmBlock", { conversationId: conversation.id, blocked });
-    } catch (error) { showToast(error.message, "error"); }
-    finally { button.disabled = false; }
-  });
-  document.querySelector("#profile-dm-btn").addEventListener("click", async () => {
-    const button = document.querySelector("#profile-dm-btn");
-    const targetUsername = button.dataset.targetUsername;
-    button.disabled = true;
-    try {
-      const result = await dmRequest("dmOpen", { username: targetUsername });
-      closeProfile();
-      await switchDm(result.conversation.id);
-    } catch (error) { showToast(error.message, "error"); }
-    finally { button.disabled = false; }
-  });
-
 
   const tooltipsSwitch = document.querySelector("#setting-tooltips");
   let tooltipsHidden = localStorage.getItem("tooltipsHidden") === "true";
@@ -1117,14 +1079,7 @@ if (session) {
   socket.on("savedAvatar", (url) => {
     myAvatar = url;
     updateProfileBtn();
-    // refresh avatar wrap in panel if open and showing own profile
-    if (
-      profilePanel &&
-      profilePanel.style.display !== "none" &&
-      profilePanel.dataset.profileUsername === username
-    ) {
-      renderProfileAvatarWrap(url);
-    }
+    if (isProfileOpenFor(username)) refreshProfileView();
     refreshAccountSettings();
   });
 
@@ -1981,81 +1936,171 @@ if (session) {
     myStatus = data.status === "offline" ? "invisible" : data.status ?? "online";
     updateQuickStatus();
     myPronouns = data.pronouns ?? "";
-    // refresh panel if showing own profile
-    const panel = document.querySelector("#profile-panel");
-    if (
-      panel.style.display !== "none" &&
-      panel.dataset.profileUsername === username
-    ) {
-      renderStatusDisplay(myStatus);
-      document.querySelector("#profile-bio-display").textContent = myBio;
-    }
+    if (isProfileOpenFor(username)) refreshProfileView();
     refreshAccountSettings();
   });
 
-  // profile panel
-  const profilePanel = document.querySelector("#profile-panel");
-  const profileMoreActions = document.querySelector("#profile-more-actions");
-  profileMoreActions.addEventListener("keydown", event => {
-    if (event.key === "Escape" && profileMoreActions.open) {
-      event.preventDefault();
-      event.stopPropagation();
-      profileMoreActions.open = false;
-      profileMoreActions.querySelector("summary").focus();
-    }
-  });
+  const profileCard = document.querySelector("#profile-card");
+  const profileFull = document.querySelector("#profile-full");
+  const profileFullBody = document.querySelector("#profile-full-body");
+  const profileBackdrop = document.querySelector("#profile-backdrop");
+  const PROFILE_BADGE_LABELS = { owner: "chat™ owner", red: "red verified", verified: "verified" };
+  let profileView = null;
 
-  function openProfile(targetUsername) {
-    profileMoreActions.open = false;
-    profileMoreActions.hidden = true;
-    document.querySelector("#profile-primary-actions").hidden = true;
-    profilePanel.style.display = "block";
-    document.querySelector("#profile-backdrop").style.display = "block";
-    profilePanel.dataset.profileUsername = targetUsername;
-    const reportButton = document.querySelector("#profile-report-btn");
-    document.querySelector("#profile-dm-btn").hidden = true;
-    document.querySelector("#profile-block-btn").hidden = true;
-    document.querySelector("#profile-block-btn").dataset.targetUsername = "";
-    reportButton.hidden = true;
-    reportButton.dataset.targetUsername = "";
-    // clear previous content
-    document.querySelector("#profile-avatar-wrap").innerHTML = "";
-    document.querySelector("#profile-name-row").innerHTML = "";
-    document.querySelector("#profile-pronouns-display").textContent = "";
-    document.querySelector("#profile-status-display").textContent = "...";
-    document.querySelector("#profile-bio-display").textContent = "";
-    document.querySelector("#profile-edit-btn").style.display = "none";
+  function profileRoot() {
+    if (!profileView) return null;
+    return profileView.mode === "card" ? profileCard : profileFullBody;
+  }
+
+  function profileContainer() {
+    if (!profileView) return null;
+    return profileView.mode === "card" ? profileCard : profileFull;
+  }
+
+  function isProfileOpenFor(targetUsername) {
+    return !!profileView && profileView.username.toLowerCase() === String(targetUsername ?? "").toLowerCase();
+  }
+
+  function refreshProfileView(targetUsername) {
+    if (!profileView) return;
+    if (targetUsername !== undefined && !isProfileOpenFor(targetUsername)) return;
+    socket.emit("getProfile", profileView.username);
+  }
+
+  function profileBadge(data) {
+    const kind = data.isOwner ? "owner" : data.redVerified ? "red" : data.verified ? "verified" : null;
+    if (!kind) return null;
+    const wrap = document.createElement("span");
+    wrap.className = "profile-badge";
+    wrap.appendChild(makeVerificationBadge(kind, 16));
+    const label = document.createElement("span");
+    label.className = "profile-badge-label";
+    label.textContent = PROFILE_BADGE_LABELS[kind];
+    wrap.appendChild(label);
+    return wrap;
+  }
+
+  async function messageFromProfile(data) {
+    try {
+      const result = await dmRequest("dmOpen", { username: data.username });
+      closeProfile(false);
+      await switchDm(result.conversation.id);
+    } catch (error) { showToast(error.message, "error"); }
+  }
+
+  async function blockFromProfile(data) {
+    const toggle = profileContainer()?.querySelector(".profile-more-toggle");
+    try {
+      let conversation = dmConversations.find(c => c.peer.username.toLowerCase() === data.username.toLowerCase());
+      const blocked = !(data.blockedByMe || conversation?.blockedByMe);
+      if (blocked && !await confirmBlock(data.username, toggle)) return;
+      if (!conversation) ({ conversation } = await dmRequest("dmOpen", { username: data.username }));
+      await dmRequest("dmBlock", { conversationId: conversation.id, blocked });
+    } catch (error) { showToast(error.message, "error"); }
+  }
+
+  function profileHandlers(data) {
+    const mode = profileView?.mode;
+    const returnFocus = profileView?.returnFocus;
+    return {
+      self: username,
+      presets: window.NAME_COLORS,
+      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
+      renderBadges: profileBadge,
+      onMessage: dmAvailable ? messageFromProfile : undefined,
+      onBlock: dmAvailable || data.blockedByMe ? blockFromProfile : undefined,
+      onReport: (profile) => {
+        closeProfile(false);
+        openReportForm({ targetUsername: profile.username });
+      },
+      onEdit: () => {
+        closeProfile(false);
+        openSettings("account");
+      },
+      onSetStatus: () => {
+        closeProfile(false);
+        openSettings("account");
+      },
+      onViewFull: mode === "card" ? (profile) => openProfileFull(profile.username, returnFocus) : undefined,
+    };
+  }
+
+  function renderProfileLoading(root, mode) {
+    root.className = `profile profile-${mode} profile-loading`;
+    root.style.background = "";
+    const loading = document.createElement("div");
+    loading.className = "profile-loading-text";
+    loading.textContent = "loading…";
+    root.replaceChildren(loading);
+  }
+
+  function positionProfileCard() {
+    if (!profileView || profileView.mode !== "card") return;
+    const margin = 8;
+    const gap = 8;
+    const width = profileCard.offsetWidth;
+    const height = profileCard.offsetHeight;
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = window.innerHeight;
+    const anchor = profileView.anchor?.isConnected ? profileView.anchor.getBoundingClientRect() : null;
+    let left = (viewportWidth - width) / 2;
+    let top = (viewportHeight - height) / 2;
+    if (anchor) {
+      top = anchor.top;
+      left = anchor.right + gap;
+      if (left + width > viewportWidth - margin) left = anchor.left - gap - width;
+      if (left < margin) {
+        left = anchor.left;
+        top = anchor.bottom + gap;
+        if (top + height > viewportHeight - margin) top = anchor.top - gap - height;
+      }
+    }
+    left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+    top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+    profileCard.style.left = `${Math.round(left)}px`;
+    profileCard.style.top = `${Math.round(top)}px`;
+  }
+
+  function openProfileCard(targetUsername, anchor) {
+    if (!targetUsername) return;
+    if (profileView?.mode === "card" && anchor && profileView.anchor === anchor) {
+      closeProfile();
+      return;
+    }
+    closeProfile(false);
+    profileView = { username: targetUsername, mode: "card", anchor: anchor || null, returnFocus: anchor || document.activeElement };
+    renderProfileLoading(profileCard, "card");
+    profileCard.hidden = false;
+    positionProfileCard();
+    profileCard.focus({ preventScroll: true });
     socket.emit("getProfile", targetUsername);
   }
 
-  function renderProfileAvatarWrap(avatarUrl) {
-    const avWrap = document.querySelector("#profile-avatar-wrap");
-    const inner = document.createElement("div");
-    inner.className = "avatar-inner";
-    inner.style.cssText =
-      "position:relative;display:inline-block;overflow:hidden;border-radius:10px";
-    if (avatarUrl) {
-      const img = document.createElement("img");
-      img.src = avatarUrl;
-      img.className = "profile-avatar";
-      inner.appendChild(img);
-    } else {
-      const pl = document.createElement("div");
-      pl.className = "profile-avatar-placeholder";
-      const name = profilePanel.dataset.profileUsername || username;
-      pl.textContent = (name || "?")[0];
-      pl.style.backgroundColor = `hsl(${nameHash(name) % 360}, 55%, 38%)`;
-      inner.appendChild(pl);
-    }
-    avWrap.replaceChildren(inner);
+  function openProfileFull(targetUsername, returnFocus = document.activeElement) {
+    if (!targetUsername) return;
+    closeProfile(false);
+    profileView = { username: targetUsername, mode: "full", anchor: null, returnFocus };
+    renderProfileLoading(profileFullBody, "full");
+    profileFull.hidden = false;
+    profileBackdrop.hidden = false;
+    profileFull.focus({ preventScroll: true });
+    socket.emit("getProfile", targetUsername);
   }
 
-  function renderStatusDisplay(currentStatus) {
-    const sd = document.querySelector("#profile-status-display");
-    sd.replaceChildren(
-      statusDot(currentStatus || "online"),
-      document.createTextNode(statusLabel(currentStatus || "online")),
-    );
+  function openProfile(targetUsername) {
+    openProfileFull(targetUsername);
+  }
+
+  function closeProfile(restoreFocus = true) {
+    if (!profileView) return;
+    const target = profileView.returnFocus;
+    profileView = null;
+    profileCard.hidden = true;
+    profileFull.hidden = true;
+    profileBackdrop.hidden = true;
+    profileCard.replaceChildren();
+    profileFullBody.replaceChildren();
+    if (restoreFocus && target?.isConnected) target.focus({ preventScroll: true });
   }
 
   socket.on("verificationChanged", data => {
@@ -2070,163 +2115,63 @@ if (session) {
     const adminButton = document.querySelector("#admin-btn");
     adminButton.style.display = ["mod", "admin", "owner"].includes(role) ? "" : "none";
     adminButton.innerHTML = role === "mod" ? '<i class="ti ti-flag"></i> reports' : '<i class="ti ti-shield-lock"></i> admin';
-    if (profilePanel.style.display !== "none" && profilePanel.dataset.profileUsername === username) {
-      socket.emit("getProfile", username);
-    }
+    if (isProfileOpenFor(username)) refreshProfileView();
   });
-  socket.on("profilePresenceChanged", targetUsername => {
-    if (profilePanel.style.display !== "none" &&
-        profilePanel.dataset.profileUsername?.toLowerCase() === targetUsername?.toLowerCase()) {
-      socket.emit("getProfile", profilePanel.dataset.profileUsername);
-    }
-  });
+  socket.on("profilePresenceChanged", targetUsername => refreshProfileView(targetUsername));
+  socket.on("profileUpdated", targetUsername => refreshProfileView(targetUsername));
   socket.on("profileData", (data) => {
-    if (!data) {
-      document.querySelector("#profile-status-display").textContent =
-        "profile not found";
-      return;
-    }
-    const panel = profilePanel;
-    if (data.blockedByMe) {
-      document.querySelector("#profile-avatar-wrap").replaceChildren(makeBlockedAvatar("profile-avatar-placeholder"));
-      const name = document.createElement("span");
-      name.className = "blocked-name";
-      name.textContent = "blocked";
-      document.querySelector("#profile-name-row").replaceChildren(name);
-      for (const id of ["profile-pronouns-display", "profile-status-display", "profile-bio-display"]) {
-        document.getElementById(id).replaceChildren();
-      }
-      document.querySelector("#profile-dm-btn").hidden = true;
-      document.querySelector("#profile-block-btn").hidden = false;
-      document.querySelector("#profile-block-btn").dataset.targetUsername = data.username;
-      document.querySelector("#profile-report-btn").hidden = false;
-      document.querySelector("#profile-report-btn").dataset.targetUsername = data.username;
-      document.querySelector("#profile-primary-actions").hidden = false;
-      document.querySelector("#profile-edit-btn").style.display = "none";
-      profileMoreActions.hidden = false;
-      updateProfileBlockButton();
-      return;
-    }
-    const color = nameColorFor(data.color, data.username);
-
-    // avatar (static initially; becomes editable when edit section opens)
-    renderProfileAvatarWrap(data.avatar);
-
-    // name row
-    const nameRow = document.querySelector("#profile-name-row");
-    nameRow.innerHTML = "";
-    const nameEl = document.createElement("span");
-    applyFlagColor(nameEl, color);
-    nameEl.textContent = data.username;
-    nameRow.appendChild(nameEl);
-    if (data.isOwner)
-      nameRow.appendChild(
-        makeBadge(
-          "https://cdn.chattm.app/verified_owner.png",
-          14,
-          "this user is verified to be the owner of chat™",
-        ),
-      );
-    else if (data.redVerified) nameRow.appendChild(makeRedCheckBadge(14));
-    else if (data.verified)
-      nameRow.appendChild(
-        makeBadge(
-          "https://cdn.chattm.app/verified.png",
-          14,
-          "this user has been verified",
-        ),
-      );
-
-    document.querySelector("#profile-pronouns-display").textContent =
-      data.pronouns || "";
-
-    // status display
-    const isOwnProfile = data.username?.toLowerCase() === username?.toLowerCase();
-    const reportButton = document.querySelector("#profile-report-btn");
-    const dmButton = document.querySelector("#profile-dm-btn");
-    dmButton.hidden = isOwnProfile || data.isGuest || !dmAvailable;
-    dmButton.dataset.targetUsername = data.username;
-    const blockButton = document.querySelector("#profile-block-btn");
-    blockButton.hidden = dmButton.hidden;
-    blockButton.dataset.targetUsername = data.username;
-    updateProfileBlockButton();
-    reportButton.hidden = isOwnProfile;
-    document.querySelector("#profile-primary-actions").hidden = isOwnProfile;
-    profileMoreActions.hidden = reportButton.hidden && blockButton.hidden;
-    reportButton.dataset.targetUsername = data.username;
-    if (isOwnProfile) {
-      myVerified = data.verified;
-      myRedVerified = data.redVerified ?? false;
-      role = data.role ?? 'user';
+    if (!profileView) return;
+    if (data && !isProfileOpenFor(data.username)) return;
+    const payload = data || { username: profileView.username, unavailable: true };
+    const isOwnProfile = payload.username.toLowerCase() === username?.toLowerCase();
+    if (isOwnProfile && !payload.unavailable && !payload.blockedByMe) {
+      myVerified = payload.verified;
+      myRedVerified = payload.redVerified ?? false;
+      role = payload.role ?? "user";
       updateProfileBtn();
     }
-
-    if (!data.online && !isOwnProfile) {
-      const sd = document.querySelector("#profile-status-display");
-      sd.innerHTML = "";
-      sd.appendChild(statusDot("offline"));
-      const offlineText = document.createElement("span");
-      if (data.lastSeen) {
-        const diff = Date.now() - data.lastSeen;
-        let rel;
-        if (diff < 60000) rel = "just now";
-        else if (diff < 3600000) rel = `${Math.floor(diff / 60000)}m ago`;
-        else if (diff < 86400000) rel = `${Math.floor(diff / 3600000)}h ago`;
-        else if (diff < 2592000000) rel = `${Math.floor(diff / 86400000)}d ago`;
-        else rel = new Date(data.lastSeen).toLocaleDateString();
-        offlineText.textContent = `last seen ${rel}`;
-      } else {
-        offlineText.textContent = "Offline";
-      }
-      sd.appendChild(offlineText);
-    } else {
-      renderStatusDisplay(data.status || "online");
+    const container = profileContainer();
+    const root = profileRoot();
+    const hadFocus = container.contains(document.activeElement);
+    renderProfile(root, payload, profileView.mode, profileHandlers(payload));
+    if (profileView.mode === "full") {
+      const fields = root.querySelector(".profile-fields");
+      if (fields) fields.id = "profile-fields";
     }
-
-    // bio
-    document.querySelector("#profile-bio-display").textContent = data.bio || "";
-    document.querySelector("#profile-edit-btn").style.display = isOwnProfile ? "" : "none";
+    positionProfileCard();
+    if (hadFocus && !container.contains(document.activeElement)) container.focus({ preventScroll: true });
   });
 
-  document.querySelector("#profile-edit-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeProfile();
-    openSettings("account");
-  });
-
-  function closeProfile() {
-    profileMoreActions.open = false;
-    profileMoreActions.hidden = true;
-    document.querySelector("#profile-primary-actions").hidden = true;
-    profilePanel.style.display = "none";
-    document.querySelector("#profile-backdrop").style.display = "none";
-    document.querySelector("#profile-edit-btn").style.display = "none";
-    document.querySelector("#profile-avatar-wrap").innerHTML = "";
-    document.querySelector("#profile-block-btn").hidden = true;
-    document.querySelector("#profile-report-btn").hidden = true;
-  }
-
-  document.querySelector("#profile-report-btn").addEventListener("click", (event) => {
+  document.querySelector("#profile-full-close").addEventListener("click", (event) => {
     event.stopPropagation();
-    const targetUsername = event.currentTarget.dataset.targetUsername;
-    profileMoreActions.open = false;
-    if (targetUsername) openReportForm({ targetUsername });
+    closeProfile();
   });
 
-  document
-    .querySelector("#profile-close")
-    .addEventListener("click", closeProfile);
+  window.addEventListener("resize", positionProfileCard);
 
-  document.addEventListener("click", (e) => {
-    if (!profileMoreActions.contains(e.target)) profileMoreActions.open = false;
-    if (document.querySelector("#block-dialog").contains(e.target)) return;
-    if (
-      profilePanel.style.display !== "none" &&
-      !profilePanel.contains(e.target) &&
-      e.target !== document.querySelector("#profile-btn")
-    ) {
-      closeProfile();
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !profileView) return;
+    if (document.querySelector("dialog[open]") || document.querySelector("#modal-overlay")?.style.display === "flex") return;
+    const openMenu = profileContainer().querySelector(".profile-more[open]");
+    event.preventDefault();
+    if (openMenu) {
+      openMenu.open = false;
+      openMenu.querySelector("summary").focus();
+      return;
     }
+    closeProfile();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!profileView) return;
+    const container = profileContainer();
+    for (const menu of container.querySelectorAll(".profile-more[open]")) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+    if (!event.target.isConnected || container.contains(event.target)) return;
+    if (event.target.closest("dialog, #modal-overlay")) return;
+    if (profileView.anchor?.contains(event.target)) return;
+    closeProfile(false);
   });
 
   // custom emoji picker
@@ -3615,7 +3560,7 @@ if (session) {
     avatarCol.style.cursor = "pointer";
     avatarCol.addEventListener("click", (e) => {
       e.stopPropagation();
-      openProfile(profileUsername);
+      openProfileCard(profileUsername, e.currentTarget);
     });
     li.appendChild(avatarCol);
 
@@ -3657,7 +3602,7 @@ if (session) {
     namespan.style.cursor = "pointer";
     namespan.addEventListener("click", (e) => {
       e.stopPropagation();
-      openProfile(profileUsername);
+      openProfileCard(profileUsername, e.currentTarget);
     });
     header.appendChild(namespan);
 
@@ -3826,7 +3771,7 @@ socket.on("messageDeleted", (messageId) => {
           avatarCol.style.cursor = "pointer";
           avatarCol.addEventListener("click", (e) => {
             e.stopPropagation();
-            openProfile(currentMsg.username);
+            openProfileCard(currentMsg.username, e.currentTarget);
           });
           newLi.appendChild(avatarCol);
           
@@ -3867,7 +3812,7 @@ socket.on("messageDeleted", (messageId) => {
           namespan.style.cursor = "pointer";
           namespan.addEventListener("click", (e) => {
             e.stopPropagation();
-            openProfile(currentMsg.username);
+            openProfileCard(currentMsg.username, e.currentTarget);
           });
           header.appendChild(namespan);
           
@@ -4184,7 +4129,7 @@ socket.on("messageDeleted", (messageId) => {
       name.className = "ul-name blocked-name";
       name.textContent = "blocked";
       div.appendChild(name);
-      div.addEventListener("click", event => { event.stopPropagation(); openProfile(u.username); });
+      div.addEventListener("click", event => { event.stopPropagation(); openProfileCard(u.username, event.currentTarget); });
       return div;
     }
 
@@ -4237,7 +4182,7 @@ socket.on("messageDeleted", (messageId) => {
 
     div.addEventListener("click", (e) => {
       e.stopPropagation();
-      openProfile(u.username);
+      openProfileCard(u.username, e.currentTarget);
     });
     return div;
   }

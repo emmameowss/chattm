@@ -1,4 +1,4 @@
-const LIGHT_THRESHOLD = 0.5;
+const LIGHT_THRESHOLD = 0.18;
 
 function nameHash(name) {
   let hash = 0;

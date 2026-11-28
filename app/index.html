@@ -386,35 +386,17 @@
             <p id="username-setup-error" style="display: none"></p>
             <button id="username-setup-submit">enter chat</button>
         </div>
-        <div id="profile-backdrop" style="display: none"></div>
+        <div id="profile-backdrop" hidden></div>
         <input
             type="file"
             id="avatar-input"
             accept="image/*"
             style="display: none"
         />
-        <div id="profile-panel" style="display: none">
-            <button type="button" id="profile-close">&times;</button>
-            <div id="profile-avatar-wrap"></div>
-            <div id="profile-name-row"></div>
-            <div id="profile-pronouns-display"></div>
-            <div id="profile-status-display"></div>
-            <div id="profile-bio-display"></div>
-            <div id="profile-actions">
-                <div id="profile-primary-actions" hidden>
-                    <button type="button" id="profile-dm-btn" hidden><i class="ti ti-message"></i> message</button>
-                    <details id="profile-more-actions" hidden>
-                        <summary><i class="ti ti-dots" aria-hidden="true"></i> more</summary>
-                        <div id="profile-more-menu">
-                            <button type="button" id="profile-block-btn" hidden><i class="ti ti-ban" aria-hidden="true"></i> block</button>
-                            <button type="button" id="profile-report-btn" hidden><i class="ti ti-flag" aria-hidden="true"></i> report account</button>
-                        </div>
-                    </details>
-                </div>
-                <button type="button" id="profile-edit-btn" style="display: none">
-                    <i class="ti ti-pencil"></i> edit profile
-                </button>
-            </div>
+        <div id="profile-card" role="dialog" aria-label="profile" tabindex="-1" hidden></div>
+        <div id="profile-full" role="dialog" aria-modal="true" aria-label="profile" tabindex="-1" hidden>
+            <button type="button" id="profile-full-close" aria-label="close profile">&times;</button>
+            <div id="profile-full-body"></div>
         </div>
         <div id="userlist"></div>
         <div id="bottom-hints">
