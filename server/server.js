@@ -2685,7 +2685,7 @@ httpServer.on("request", async (req, res) => {
     `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host}`,
   );
   attachActionAudit(req, res, url);
-  if (await mcpService.handleHttp(req, res, url)) return;
+  if (mcpService.handles(url) && await mcpService.handleHttp(req, res, url)) return;
   // Run before any admin handler, including private report downloads.
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/stats") {
     const sessionId = parseCookies(req).session;

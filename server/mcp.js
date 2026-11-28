@@ -496,11 +496,17 @@ export function createMcpService(deps) {
     return server;
   }
 
+  const HTTP_PATHS = new Set(["/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server"]);
+
+  function handles(url) {
+    return HTTP_PATHS.has(url.pathname);
+  }
+
   async function handleHttp(req, res, url) {
     const path = url.pathname;
     const isMetadata = path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp";
     const isAuthMetadata = path === "/.well-known/oauth-authorization-server";
-    if (path !== "/mcp" && !isMetadata && !isAuthMetadata) return false;
+    if (!handles(url)) return false;
     if (req.method === "OPTIONS") {
       res.writeHead(204, CORS_HEADERS);
       res.end();
@@ -543,5 +549,5 @@ export function createMcpService(deps) {
     return true;
   }
 
-  return { handleHttp };
+  return { handles, handleHttp };
 }
