@@ -277,13 +277,16 @@ const stmts = {
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
-           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display,
+           ro.role AS owner_role, ro2.role AS reply_owner_role
     FROM (SELECT * FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100) m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
     LEFT JOIN user_settings us ON us.email = m.owner_email
+    LEFT JOIN roles ro ON ro.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
     LEFT JOIN user_settings us2 ON us2.email = r.owner_email
+    LEFT JOIN roles ro2 ON ro2.email = r.owner_email
     ORDER BY m.time ASC
   `),
   getAllMessages: db.prepare(`
@@ -292,13 +295,16 @@ const stmts = {
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
-           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display,
+           ro.role AS owner_role, ro2.role AS reply_owner_role
     FROM messages m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
     LEFT JOIN user_settings us ON us.email = m.owner_email
+    LEFT JOIN roles ro ON ro.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
     LEFT JOIN user_settings us2 ON us2.email = r.owner_email
+    LEFT JOIN roles ro2 ON ro2.email = r.owner_email
     ORDER BY m.time ASC
   `),
   getMessageById: db.prepare(`
@@ -307,13 +313,16 @@ const stmts = {
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
-           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display
+           us.badge_display AS badge_display, us2.badge_display AS reply_badge_display,
+           ro.role AS owner_role, ro2.role AS reply_owner_role
     FROM messages m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
     LEFT JOIN user_settings us ON us.email = m.owner_email
+    LEFT JOIN roles ro ON ro.email = m.owner_email
     LEFT JOIN messages r ON r.id = m.reply_to
     LEFT JOIN red_verified_users rv2 ON rv2.email = r.owner_email
     LEFT JOIN user_settings us2 ON us2.email = r.owner_email
+    LEFT JOIN roles ro2 ON ro2.email = r.owner_email
     WHERE m.id = ?
   `),
   deleteMessage: db.prepare(`DELETE FROM messages WHERE id = ?`),
@@ -542,16 +551,17 @@ const insertActionLogTransaction = db.transaction((record) => {
 
 export const BADGE_DISPLAY_VALUES = ["none", "verified", "red", "owner"];
 
-export function applyBadgeDisplay({ owner, verified, redVerified }, display) {
+export function applyBadgeDisplay({ owner, verified, redVerified }, display, role = "user") {
   const has = { owner: !!owner, verified: !!verified, red: !!redVerified };
+  const allUnlocked = ["admin", "owner"].includes(role);
   if (display === "none") return { owner: false, verified: false, redVerified: false };
-  if (display && has[display]) return { owner: display === "owner", verified: display === "verified", redVerified: display === "red" };
+  if (display && (allUnlocked || has[display])) return { owner: display === "owner", verified: display === "verified", redVerified: display === "red" };
   return { owner: has.owner, verified: has.verified, redVerified: has.red };
 }
 
 function mapMessageRow(row) {
-  const badges = applyBadgeDisplay({ owner: row.is_token, verified: row.is_verified, redVerified: row.red_verified }, row.badge_display);
-  const replyBadges = applyBadgeDisplay({ owner: row.reply_is_token, verified: row.reply_is_verified, redVerified: row.reply_red_verified }, row.reply_badge_display);
+  const badges = applyBadgeDisplay({ owner: row.is_token, verified: row.is_verified, redVerified: row.red_verified }, row.badge_display, row.owner_role);
+  const replyBadges = applyBadgeDisplay({ owner: row.reply_is_token, verified: row.reply_is_verified, redVerified: row.reply_red_verified }, row.reply_badge_display, row.reply_owner_role);
   return {
     id: row.id,
     username: row.username,

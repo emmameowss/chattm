@@ -1813,28 +1813,6 @@ button:active {
     background: var(--pink-dim);
 }
 
-.settings-color-preview {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 15px;
-    font-weight: 500;
-}
-
-.settings-color-preview span {
-    width: fit-content;
-}
-
-.settings-color-preview-name {
-    display: block;
-}
-
-.settings-color-preview small {
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--muted);
-}
-
 .settings-chip-list {
     display: flex;
     flex-wrap: wrap;
@@ -1879,7 +1857,7 @@ button:active {
     margin-top: 6px;
 }
 
-.settings-badge-demo {
+.settings-demo {
     list-style: none;
     margin: 0;
     padding: 8px 12px;
@@ -1887,7 +1865,7 @@ button:active {
     border-radius: var(--radius);
 }
 
-.settings-badge-demo li.msg {
+.settings-demo li.msg {
     padding: 0;
 }
 

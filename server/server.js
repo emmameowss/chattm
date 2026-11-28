@@ -1009,7 +1009,7 @@ function emitAllUserLists() {
 }
 
 function shownBadges(email, flags) {
-  const badges = applyBadgeDisplay(flags, getUserSettings(email).badgeDisplay);
+  const badges = applyBadgeDisplay(flags, getUserSettings(email).badgeDisplay, getRole(email));
   return { isOwner: badges.owner, verified: badges.verified, redVerified: badges.redVerified };
 }
 
@@ -1017,7 +1017,9 @@ function badgeSettingsFor(email) {
   const role = getRole(email);
   return {
     display: getUserSettings(email).badgeDisplay,
-    unlocked: { verified: isVerified(email), red: isRedVerified(email), owner: role === "owner" },
+    unlocked: ["admin", "owner"].includes(role)
+      ? { verified: true, red: true, owner: true }
+      : { verified: isVerified(email), red: isRedVerified(email), owner: role === "owner" },
   };
 }
 

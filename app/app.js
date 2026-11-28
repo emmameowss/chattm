@@ -1322,17 +1322,51 @@ if (session) {
     return typed || null;
   }
 
+  function buildDemoMessage(color, badgeKind) {
+    const li = document.createElement("li");
+    li.className = "msg";
+    const avatarCol = document.createElement("div");
+    avatarCol.className = "msg-avatar";
+    if (myAvatar) {
+      const av = document.createElement("img");
+      av.src = myAvatar;
+      av.className = "avatar";
+      av.alt = "";
+      avatarCol.appendChild(av);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "avatar-placeholder";
+      placeholder.textContent = (username || "?")[0];
+      placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
+      avatarCol.appendChild(placeholder);
+    }
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    const header = document.createElement("div");
+    header.className = "msg-header";
+    const namespan = document.createElement("span");
+    namespan.className = "msg-username";
+    const nametext = document.createElement("span");
+    applyFlagColor(nametext, color);
+    nametext.textContent = username;
+    namespan.appendChild(nametext);
+    const badge = makeVerificationBadge(badgeKind, 14);
+    if (badge) namespan.appendChild(badge);
+    const time = document.createElement("span");
+    time.className = "msg-time";
+    time.textContent = formatMessageTime(Date.now());
+    header.append(namespan, time);
+    const content = document.createElement("div");
+    content.className = "msg-content";
+    content.textContent = "mraow mrrp meow";
+    body.append(header, content);
+    li.append(avatarCol, body);
+    return li;
+  }
+
   function renderColorPreview() {
-    const preview = document.querySelector("#settings-color-preview");
-    const name = document.createElement("span");
-    name.textContent = username;
-    applyFlagColor(name, nameColorFor(pendingColor(), username));
-    const row = document.createElement("span");
-    row.className = "settings-color-preview-name";
-    row.appendChild(name);
-    const badge = makeVerificationBadge(myShownBadge(), 14);
-    if (badge) row.appendChild(badge);
-    preview.replaceChildren(row);
+    document.querySelector("#settings-color-preview").replaceChildren(
+      buildDemoMessage(nameColorFor(pendingColor(), username), myShownBadge()));
     const typed = !pendingChip && colorInput.value.trim();
     renderColorMoreButton();
     for (const chip of document.querySelectorAll("#settings-color-options .settings-chip[role='radio'], #settings-color-more .settings-chip")) {
@@ -1396,7 +1430,8 @@ if (session) {
   let pendingBadge = "none";
 
   function unlockedBadges() {
-    const unlocked = { owner: role === "owner", red: myRedVerified, verified: myVerified };
+    const all = ["admin", "owner"].includes(role);
+    const unlocked = { owner: all || role === "owner", red: all || myRedVerified, verified: all || myVerified };
     unlocked.none = unlocked.owner || unlocked.red || unlocked.verified;
     return unlocked;
   }
@@ -1434,46 +1469,7 @@ if (session) {
   }
 
   function renderBadgePreview() {
-    const li = document.createElement("li");
-    li.className = "msg";
-    const avatarCol = document.createElement("div");
-    avatarCol.className = "msg-avatar";
-    if (myAvatar) {
-      const av = document.createElement("img");
-      av.src = myAvatar;
-      av.className = "avatar";
-      av.alt = "";
-      avatarCol.appendChild(av);
-    } else {
-      const placeholder = document.createElement("div");
-      placeholder.className = "avatar-placeholder";
-      placeholder.textContent = (username || "?")[0];
-      placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
-      avatarCol.appendChild(placeholder);
-    }
-    const body = document.createElement("div");
-    body.className = "msg-body";
-    const header = document.createElement("div");
-    header.className = "msg-header";
-    const namespan = document.createElement("span");
-    namespan.className = "msg-username";
-    const nametext = document.createElement("span");
-    const color = nameColorFor(myColor, username);
-    applyFlagColor(nametext, color);
-    nametext.textContent = username;
-    namespan.appendChild(nametext);
-    const badge = makeVerificationBadge(pendingBadge, 14);
-    if (badge) namespan.appendChild(badge);
-    const time = document.createElement("span");
-    time.className = "msg-time";
-    time.textContent = formatMessageTime(Date.now());
-    header.append(namespan, time);
-    const content = document.createElement("div");
-    content.className = "msg-content";
-    content.textContent = "mraow mrrp meow";
-    body.append(header, content);
-    li.append(avatarCol, body);
-    badgeDemo.replaceChildren(li);
+    badgeDemo.replaceChildren(buildDemoMessage(nameColorFor(myColor, username), pendingBadge));
 
     const unlocked = unlockedBadges();
     const option = badgeOptions.find((o) => o.value === pendingBadge);
@@ -2957,10 +2953,10 @@ if (session) {
   }
 
   function myShownBadge() {
-    const unlocked = { owner: role === "owner", red: myRedVerified, verified: myVerified };
+    const has = { owner: role === "owner", red: myRedVerified, verified: myVerified };
     if (myBadgeDisplay === "none") return null;
-    if (myBadgeDisplay && unlocked[myBadgeDisplay]) return myBadgeDisplay;
-    return ["owner", "red", "verified"].find((kind) => unlocked[kind]) ?? null;
+    if (myBadgeDisplay && (["admin", "owner"].includes(role) || has[myBadgeDisplay])) return myBadgeDisplay;
+    return ["owner", "red", "verified"].find((kind) => has[kind]) ?? null;
   }
 
   function makeVerificationBadge(kind, size) {
