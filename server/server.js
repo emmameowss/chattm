@@ -106,6 +106,10 @@ import {
   setProfileBio,
   setProfileStatus,
   setProfilePronouns,
+  setProfileBanner,
+  clearProfileBanner,
+  setProfileBannerFocus,
+  setProfileTheme,
   setLastSeen,
   getRecentUsers,
   getDbStats,
@@ -119,8 +123,10 @@ import {
 } from "./db.js";
 import { createDmService } from "./dm.js";
 import { createMcpService } from "./mcp.js";
-import { imageTypeOf } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
+
+const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
 
 const httpServer = createServer();
 const io = new Server(httpServer, {
@@ -1637,8 +1643,9 @@ function emitUserList() {
   for (const socket of io.sockets.sockets.values()) {
     if (!socket.currentChannel) continue;
     socket.emit("userlist", users.map(({ email, ...user }) => {
-      if (!dmStore.hasBlock(socket.userEmail, email)) return user;
-      return { username: user.username, blockedByMe: true, online: user.online };
+      if (canViewProfile(socket.userEmail, email, dmStore.hasBlock)) return user;
+      if (dmStore.hasBlock(socket.userEmail, email)) return { username: user.username, blockedByMe: true, online: user.online };
+      return { username: user.username, unavailable: true, online: user.online };
     }));
   }
 
@@ -1652,6 +1659,25 @@ function emitUserList() {
       s.emit('uRole', getRole(s.userEmail))
     }
   }
+}
+
+function announceProfileChange(email) {
+  const profile = getProfileData(email);
+  forEachUserSocket(email, (s) => s.emit("savedProfile", profile));
+  const ownerInvisible = isInvisible(email);
+  if (ownerInvisible) return;
+  const username = getStoredUsername(email) || [...io.sockets.sockets.values()].find((s) => s.userEmail === email && s.username)?.username;
+  const viewers = [...io.sockets.sockets.values()].filter((s) => s.userEmail).map((s) => ({ email: s.userEmail, socket: s }));
+  for (const viewer of profileUpdateRecipients(email, viewers, { ownerInvisible, hasBlock: dmStore.hasBlock })) {
+    viewer.socket.emit("profileUpdated", username);
+  }
+  emitUserList();
+}
+
+function deleteBannerObject(key) {
+  if (!key || !key.startsWith("banners/") || !process.env.AWS_S3_BUCKET) return Promise.resolve();
+  return s3.send(new DeleteObjectCommand({ Bucket: process.env.AWS_S3_BUCKET, Key: key }))
+    .catch((error) => console.error("failed to delete banner:", key, error));
 }
 
 // Clerk is the source of truth for session lifetime. Our SQLite session lives
@@ -2160,7 +2186,31 @@ io.on("connection", (socket) => {
     if (socket.userEmail.endsWith("@guest")) return;
     const b = String(bio ?? "").slice(0, 300);
     setProfileBio(socket.userEmail, b);
-    socket.emit("savedProfile", getProfileData(socket.userEmail));
+    announceProfileChange(socket.userEmail);
+  });
+
+  socket.on("setProfileAppearance", (payload) => {
+    try {
+      if (socket.userEmail.endsWith("@guest")) throw actionError("guests can't change their profile appearance");
+      if (!checkRateLimit(socket.userEmail, "set-appearance", 30, 60_000)) throw actionError("you're changing your profile too fast, slow down", 429);
+      const input = payload && typeof payload === "object" ? payload : {};
+      const theme = input.theme === undefined ? undefined : validateTheme(input.theme, themePresetIds);
+      const bannerFocus = input.bannerFocus && typeof input.bannerFocus === "object"
+        ? validateFocus(input.bannerFocus.x, input.bannerFocus.y)
+        : undefined;
+      if (theme) setProfileTheme(socket.userEmail, theme);
+      if (bannerFocus) setProfileBannerFocus(socket.userEmail, bannerFocus.x, bannerFocus.y);
+      announceProfileChange(socket.userEmail);
+    } catch (error) {
+      socket.emit("commandError", error.message, "error");
+    }
+  });
+
+  socket.on("removeBanner", async () => {
+    if (socket.userEmail.endsWith("@guest")) return;
+    const removedKey = clearProfileBanner(socket.userEmail);
+    await deleteBannerObject(removedKey);
+    announceProfileChange(socket.userEmail);
   });
 
   socket.on("setBadgeDisplay", (input) => {
@@ -2281,7 +2331,7 @@ io.on("connection", (socket) => {
     const p = String(pronouns ?? "").slice(0, 40);
     setProfilePronouns(socket.userEmail, p);
     refreshDmProfiles();
-    socket.emit("savedProfile", getProfileData(socket.userEmail));
+    announceProfileChange(socket.userEmail);
   });
 
   socket.on("getAdminUsers", async (request = {}) => {
@@ -2329,9 +2379,13 @@ io.on("connection", (socket) => {
         socket.emit("profileData", null);
         return;
       }
-      if (dmStore.hasBlock(socket.userEmail, email)) {
-        socket.emit("profileData", { username: getStoredUsername(email) || reqUsername,
-          blockedByMe: true, isGuest: email.endsWith("@guest") });
+      if (!canViewProfile(socket.userEmail, email, dmStore.hasBlock)) {
+        if (dmStore.hasBlock(socket.userEmail, email)) {
+          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername,
+            blockedByMe: true, isGuest: email.endsWith("@guest") });
+        } else {
+          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername, unavailable: true });
+        }
         return;
       }
       const profile = getProfileData(email);
@@ -2355,6 +2409,8 @@ io.on("connection", (socket) => {
         isGuest: email.endsWith("@guest"),
         online: isOnline,
         lastSeen: isOnline || invisible || (!isOwnProfile && !getUserSettings(email).showLastSeen) ? null : (profile.lastSeen ?? null),
+        banner: profile.bannerUrl ? { url: profile.bannerUrl, focusX: profile.bannerFocusX, focusY: profile.bannerFocusY } : null,
+        theme: profile.themePreset || profile.themeTop ? { top: profile.themeTop, bottom: profile.themeBottom, preset: profile.themePreset } : null,
       });
     } catch (e) {
       console.error("getProfile error:", e);
@@ -3143,7 +3199,9 @@ httpServer.on("request", async (req, res) => {
     } catch (error) {
       console.error("failed to record account deletion:", error);
     }
+    const bannerKey = getProfileData(email).bannerKey;
     deleteUserData(email);
+    deleteBannerObject(bannerKey);
     forEachUserSocket(email, s => {
       s.emit("kicked", "your account was deleted");
       s.skipLeaveMessage = true;
@@ -3228,6 +3286,12 @@ httpServer.on("request", async (req, res) => {
       res.end(JSON.stringify({ error: "you are muted" }));
       return;
     }
+    const isBanner = url.searchParams.get("banner") === "1";
+    if (isBanner && uploadSession.email.endsWith("@guest")) {
+      res.writeHead(403);
+      res.end(JSON.stringify({ error: "guests can't set a banner" }));
+      return;
+    }
 
     const form = formidable({ maxFileSize: 50 * 1024 * 1024 });
     form.parse(req, async (err, fields, files) => {
@@ -3244,6 +3308,37 @@ httpServer.on("request", async (req, res) => {
         }
 
         const file = files.file[0];
+        if (isBanner) {
+          if (file.size > 5 * 1024 * 1024) {
+            res.writeHead(413);
+            res.end(JSON.stringify({ error: "banner must be 5 MB or smaller" }));
+            return;
+          }
+          const bannerBuffer = await readFile(file.filepath);
+          const bannerType = imageTypeOf(bannerBuffer);
+          if (!bannerType) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ error: "banner must be a PNG, JPEG, WebP or GIF" }));
+            return;
+          }
+          const bannerKey = `banners/${Date.now()}-${randomBytes(6).toString("hex")}${bannerType.ext}`;
+          await s3.send(
+            new PutObjectCommand({
+              Bucket: process.env.AWS_S3_BUCKET,
+              Key: bannerKey,
+              Body: bannerBuffer,
+              ContentType: bannerType.mime,
+              ACL: "public-read",
+            }),
+          );
+          const bannerUrl = `${process.env.AWS_S3_PUBLIC_URL}/${bannerKey}`;
+          const previousKey = setProfileBanner(uploadSession.email, { url: bannerUrl, key: bannerKey });
+          await deleteBannerObject(previousKey);
+          announceProfileChange(uploadSession.email);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ url: bannerUrl }));
+          return;
+        }
         const isAvatar = url.searchParams.get("avatar") === "1";
         const imageTypes = [
           "image/jpeg",

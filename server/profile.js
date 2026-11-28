@@ -50,3 +50,8 @@ export function imageTypeOf(buffer) {
   }
   return null;
 }
+
+export function profileUpdateRecipients(ownerEmail, viewers, { ownerInvisible, hasBlock }) {
+  if (ownerInvisible) return [];
+  return viewers.filter(viewer => viewer.email !== ownerEmail && canViewProfile(viewer.email, ownerEmail, hasBlock));
+}

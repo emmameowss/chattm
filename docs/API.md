@@ -50,6 +50,23 @@ refuses banned users, and refuses muted users for everything except avatars
 
 **rate limit:** 50/hour per IP
 
+### `POST /upload?banner=1`
+uploads a profile banner and saves it on the caller's profile. the previous banner object is deleted
+
+multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB max. refuses guests (`403`), banned and muted users
+
+**errors:** `403 "guests can't set a banner"`, `413 "banner must be 5 MB or smaller"`, `400 "banner must be a PNG, JPEG, WebP or GIF"`
+
+**response:** `{ url: "<public s3 url>" }`
+
+### socket events
+
+* `setProfileAppearance({ theme, bannerFocus })` - `theme` is `{ preset }` (an id from `app/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. either field can be left out. refuses guests; errors come back as `commandError`
+* `removeBanner()` - clears the caller's banner and deletes the object
+* `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload)
+* `profileUpdated(username)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
+* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null` and `theme: { top, bottom, preset } | null`. if the viewer blocked the owner: `{ username, blockedByMe: true, isGuest }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+
 ---
 
 ## Emoji

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseThemePresetIds, validateTheme, validateFocus, canViewProfile, imageTypeOf } from "./profile.js";
+import { parseThemePresetIds, validateTheme, validateFocus, canViewProfile, imageTypeOf, profileUpdateRecipients } from "./profile.js";
 
 const ids = parseThemePresetIds('{ value: "flag:trans", x }, { value: "gradient:ice" }');
 
@@ -48,4 +48,19 @@ test("imageTypeOf detects image headers", () => {
   assert.equal(imageTypeOf(Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), pad])).mime, "image/webp");
   assert.equal(imageTypeOf(Buffer.concat([Buffer.from([255, 216, 255]), pad])).mime, "image/jpeg");
   assert.equal(imageTypeOf(Buffer.from("hello")), null);
+});
+
+test("profileUpdateRecipients is empty for an invisible owner", () => {
+  const viewers = [{ email: "a" }, { email: "b" }];
+  assert.deepEqual(profileUpdateRecipients("owner", viewers, { ownerInvisible: true, hasBlock: () => false }), []);
+});
+
+test("profileUpdateRecipients skips the owner and blocked viewers in both directions", () => {
+  const owner = { email: "owner" };
+  const blockedByOwner = { email: "blocked" };
+  const blockedOwner = { email: "blocker" };
+  const unrelated = { email: "friend" };
+  const hasBlock = (a, b) => (a === "owner" && b === "blocked") || (a === "blocker" && b === "owner");
+  const recipients = profileUpdateRecipients("owner", [owner, blockedByOwner, blockedOwner, unrelated], { ownerInvisible: false, hasBlock });
+  assert.deepEqual(recipients, [unrelated]);
 });
