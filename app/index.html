@@ -137,6 +137,12 @@
                                         <span class="settings-field-label">bio</span>
                                         <textarea id="settings-bio" maxlength="300" placeholder="bio (optional)"></textarea>
                                     </label>
+                                    <h4 class="settings-subheading">custom status</h4>
+                                    <p id="settings-custom-status-current" class="settings-custom-status">no custom status</p>
+                                    <div class="settings-button-row">
+                                        <button type="button" id="settings-custom-status-edit"><i class="ti ti-mood-smile" aria-hidden="true"></i> set status</button>
+                                        <button type="button" id="settings-custom-status-clear" class="settings-quiet" hidden>clear</button>
+                                    </div>
                                     <h4 class="settings-subheading">banner</h4>
                                     <div id="settings-banner-picker" class="settings-banner-picker" role="slider" tabindex="0" aria-label="banner focus point" aria-valuemin="0" aria-valuemax="100" aria-describedby="settings-banner-hint" hidden>
                                         <img id="settings-banner-image" alt="" draggable="false" />
@@ -161,7 +167,7 @@
                                         </label>
                                     </div>
                                     <div id="settings-theme-presets" class="settings-theme-presets" role="radiogroup" aria-label="profile theme"></div>
-                                    <p id="settings-guest-note" class="settings-hint" hidden>guests can't change their username, picture, pronouns, bio, banner or theme.</p>
+                                    <p id="settings-guest-note" class="settings-hint" hidden>guests can't change their username, picture, pronouns, bio, status, banner or theme.</p>
                                     <div class="settings-save-row">
                                         <span id="settings-profile-state" class="settings-hint" aria-live="polite"></span>
                                         <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>
@@ -513,6 +519,32 @@
                 </header>
                 <p id="block-dialog-description">their public messages will be hidden and you won't be able to DM each other.</p>
                 <div class="report-dialog-footer"><span>you can unblock them from their profile.</span><div><button type="button" id="block-dialog-cancel">cancel</button><button type="submit" id="block-confirm">block</button></div></div>
+            </form>
+        </dialog>
+        <dialog id="status-dialog" class="report-dialog" aria-labelledby="status-dialog-title" aria-describedby="status-dialog-description">
+            <form id="status-form">
+                <header class="report-dialog-header">
+                    <div><h2 id="status-dialog-title">set a custom status</h2><p id="status-dialog-description">shown on your profile and in the user list.</p></div>
+                    <button type="button" id="status-dialog-close" aria-label="close status editor"><i class="ti ti-x" aria-hidden="true"></i></button>
+                </header>
+                <label for="status-text">status</label>
+                <div class="status-input-row">
+                    <button type="button" id="status-emoji-btn" aria-label="choose status emoji" aria-haspopup="dialog"></button>
+                    <input type="text" id="status-text" maxlength="100" placeholder="what's happening?" autocomplete="off" aria-describedby="status-text-count" />
+                    <button type="button" id="status-emoji-remove" aria-label="remove status emoji" hidden><i class="ti ti-mood-off" aria-hidden="true"></i></button>
+                </div>
+                <span id="status-text-count" class="status-text-count">0/100</span>
+                <label for="status-clear-after">clear after</label>
+                <select id="status-clear-after">
+                    <option value="never">don't clear</option>
+                    <option value="30m">30 minutes</option>
+                    <option value="1h">1 hour</option>
+                    <option value="4h">4 hours</option>
+                    <option value="today">today</option>
+                    <option value="week">this week</option>
+                </select>
+                <p id="status-error" class="status-error" role="alert" hidden></p>
+                <div class="report-dialog-footer"><button type="button" id="status-clear">clear status</button><div><button type="button" id="status-cancel">cancel</button><button type="submit" id="status-save">save</button></div></div>
             </form>
         </dialog>
         <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-dialog-title">

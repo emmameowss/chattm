@@ -72,3 +72,28 @@ test("deleteUserData removes appearance", () => {
   assert.equal(profile.bannerUrl, null);
   assert.equal(profile.themeTop, null);
 });
+
+test("setCustomStatus and clearCustomStatus round-trip", () => {
+  const email = "status@example.com";
+  db.setCustomStatus(email, { emoji: "🎧", text: "vibing", expiresAt: 5000 });
+  let profile = db.getProfileData(email);
+  assert.equal(profile.customStatusEmoji, "🎧");
+  assert.equal(profile.customStatusText, "vibing");
+  assert.equal(profile.customStatusExpires, 5000);
+  db.clearCustomStatus(email);
+  profile = db.getProfileData(email);
+  assert.equal(profile.customStatusEmoji, null);
+  assert.equal(profile.customStatusText, null);
+  assert.equal(profile.customStatusExpires, null);
+});
+
+test("clearExpiredCustomStatuses clears only expired rows", () => {
+  db.setCustomStatus("expired@example.com", { emoji: "", text: "old", expiresAt: 999 });
+  db.setCustomStatus("later@example.com", { emoji: "", text: "soon", expiresAt: 1001 });
+  db.setCustomStatus("forever@example.com", { emoji: "", text: "always", expiresAt: null });
+  const cleared = db.clearExpiredCustomStatuses(1000);
+  assert.deepEqual(cleared, ["expired@example.com"]);
+  assert.equal(db.getProfileData("expired@example.com").customStatusText, null);
+  assert.equal(db.getProfileData("later@example.com").customStatusText, "soon");
+  assert.equal(db.getProfileData("forever@example.com").customStatusText, "always");
+});

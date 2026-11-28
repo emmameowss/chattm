@@ -55,3 +55,33 @@ export function profileUpdateRecipients(ownerEmail, viewers, { ownerInvisible, h
   if (ownerInvisible) return [];
   return viewers.filter(viewer => viewer.email !== ownerEmail && canViewProfile(viewer.email, ownerEmail, hasBlock));
 }
+
+const CUSTOM_STATUS_MAX_TEXT = 100;
+const CUSTOM_STATUS_MAX_AHEAD = 7 * 24 * 60 * 60 * 1000;
+
+export function validateCustomStatus(input, { now, isValidEmoji }) {
+  const status = input && typeof input === "object" ? input : {};
+  const rawEmoji = status.emoji ?? "";
+  const rawText = status.text ?? "";
+  if (typeof rawEmoji !== "string" || typeof rawText !== "string") throw new Error("invalid custom status");
+  const emoji = rawEmoji.trim();
+  const text = rawText.trim();
+  if (text.length > CUSTOM_STATUS_MAX_TEXT) throw new Error(`status text must be at most ${CUSTOM_STATUS_MAX_TEXT} characters`);
+  if (emoji && !isValidEmoji(emoji)) throw new Error("use a single emoji or an existing :custom: emoji");
+  const expiresAt = status.expiresAt ?? null;
+  if (expiresAt !== null && (!Number.isInteger(expiresAt) || expiresAt <= now || expiresAt > now + CUSTOM_STATUS_MAX_AHEAD)) {
+    throw new Error("a status can clear at most 7 days from now");
+  }
+  if (!emoji && !text) return null;
+  return { emoji, text, expiresAt };
+}
+
+export function activeCustomStatus(profile, now) {
+  if (!profile) return null;
+  const emoji = profile.customStatusEmoji || "";
+  const text = profile.customStatusText || "";
+  if (!emoji && !text) return null;
+  const expiresAt = profile.customStatusExpires ?? null;
+  if (expiresAt !== null && expiresAt <= now) return null;
+  return { emoji, text, expiresAt };
+}

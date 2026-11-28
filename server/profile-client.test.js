@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { themeBackground, themeIsLight, bannerFallback } from "../app/profile.js";
+import { themeBackground, themeIsLight, bannerFallback, statusExpiry } from "../app/profile.js";
 
 const presets = [
   { value: "flag:trans", gradient: "linear-gradient(90deg,#55cdfc,#f7a8b8,#fff,#f7a8b8,#55cdfc)" },
@@ -55,4 +55,15 @@ test("bannerFallback darkens a plain colour", () => {
 test("bannerFallback hashes the username without a colour", () => {
   assert.match(bannerFallback(null, "abc", presets), /^hsl\(-?\d+, 45%, 30%\)$/);
   assert.equal(bannerFallback("", "abc", presets), bannerFallback(undefined, "abc", presets));
+});
+
+test("statusExpiry maps clear-after choices to absolute times", () => {
+  const now = new Date(2026, 10, 28, 15, 30).getTime();
+  assert.equal(statusExpiry("never", now), null);
+  assert.equal(statusExpiry("30m", now), now + 30 * 60 * 1000);
+  assert.equal(statusExpiry("1h", now), now + 60 * 60 * 1000);
+  assert.equal(statusExpiry("4h", now), now + 4 * 60 * 60 * 1000);
+  assert.equal(statusExpiry("today", now), new Date(2026, 10, 29, 0, 0).getTime());
+  const week = statusExpiry("week", now);
+  assert.ok(week > now + 6 * 24 * 60 * 60 * 1000 && week <= now + 7 * 24 * 60 * 60 * 1000);
 });

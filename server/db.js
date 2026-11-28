@@ -565,6 +565,18 @@ const stmts = {
     `INSERT INTO profiles (email, banner_focus_x, banner_focus_y) VALUES (?, ?, ?)
      ON CONFLICT(email) DO UPDATE SET banner_focus_x = excluded.banner_focus_x, banner_focus_y = excluded.banner_focus_y`,
   ),
+  setCustomStatus: db.prepare(
+    `INSERT INTO profiles (email, custom_status_emoji, custom_status_text, custom_status_expires) VALUES (?, ?, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET custom_status_emoji = excluded.custom_status_emoji,
+       custom_status_text = excluded.custom_status_text, custom_status_expires = excluded.custom_status_expires`,
+  ),
+  clearCustomStatus: db.prepare(
+    `UPDATE profiles SET custom_status_emoji = NULL, custom_status_text = NULL, custom_status_expires = NULL WHERE email = ?`,
+  ),
+  clearExpiredCustomStatuses: db.prepare(
+    `UPDATE profiles SET custom_status_emoji = NULL, custom_status_text = NULL, custom_status_expires = NULL
+     WHERE custom_status_expires IS NOT NULL AND custom_status_expires <= ? RETURNING email`,
+  ),
   setProfileTheme: db.prepare(
     `INSERT INTO profiles (email, theme_top, theme_bottom, theme_preset) VALUES (?, ?, ?, ?)
      ON CONFLICT(email) DO UPDATE SET theme_top = excluded.theme_top, theme_bottom = excluded.theme_bottom,
@@ -1056,6 +1068,18 @@ export function setProfileBannerFocus(email, x, y) {
 
 export function setProfileTheme(email, { top = null, bottom = null, preset = null }) {
   stmts.setProfileTheme.run(email, top, bottom, preset);
+}
+
+export function setCustomStatus(email, { emoji = "", text = "", expiresAt = null }) {
+  stmts.setCustomStatus.run(email, emoji || null, text || null, expiresAt);
+}
+
+export function clearCustomStatus(email) {
+  stmts.clearCustomStatus.run(email);
+}
+
+export function clearExpiredCustomStatuses(now) {
+  return stmts.clearExpiredCustomStatuses.all(now).map(row => row.email);
 }
 
 export function setProfileBio(email, bio) {

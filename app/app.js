@@ -1,4 +1,4 @@
-import { renderProfile, themeBackground } from "./profile.js";
+import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
 let unread = 0;
 let activity = false;
 let username = localStorage.getItem("username") || 'pending'
@@ -162,7 +162,7 @@ document.addEventListener("click", (e) => {
     !e.target.closest?.("#reaction-picker") &&
     !reactionPickerOpen() &&
     e.target.id !== "avatar-input" &&
-    !e.target.closest?.("#modal-overlay, #block-dialog") &&
+    !e.target.closest?.("#modal-overlay, #block-dialog, #status-dialog") &&
     e.target !== settingsBtn
   ) {
     closeSettings();
@@ -362,6 +362,7 @@ if (session) {
   let myBio = "";
   let myStatus = "";
   let myPronouns = "";
+  let myCustomStatus = null;
   let myAvatar = null;
   let myBanner = null;
   let myTheme = null;
@@ -1415,6 +1416,7 @@ if (session) {
     renderAccountAvatar();
     renderBannerControls();
     renderThemeControls();
+    renderCustomStatusSettings();
     profileFormChanged();
   }
 
@@ -1719,6 +1721,7 @@ if (session) {
       verified: kind === "verified",
       banner: !guest && myBanner ? { url: myBanner.url, focusX: pendingFocus.x, focusY: pendingFocus.y } : null,
       theme: guest ? null : pendingTheme,
+      customStatus: guest ? null : myCustomStatus,
     };
   }
 
@@ -1729,6 +1732,7 @@ if (session) {
       presets: nameColors,
       decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
       renderBadges: profileBadge,
+      renderEmoji: makeReactionEmoji,
     });
   }
 
@@ -2159,6 +2163,22 @@ if (session) {
     quickStatusMenu.appendChild(button);
     return button;
   });
+  const quickCustomStatus = document.createElement("button");
+  quickCustomStatus.type = "button";
+  quickCustomStatus.className = "status-option quick-custom-status";
+  quickCustomStatus.setAttribute("role", "menuitem");
+  quickCustomStatus.tabIndex = -1;
+  const quickCustomIcon = document.createElement("i");
+  quickCustomIcon.className = "ti ti-mood-smile";
+  quickCustomIcon.setAttribute("aria-hidden", "true");
+  quickCustomStatus.append(quickCustomIcon, document.createTextNode("set custom status"));
+  quickCustomStatus.addEventListener("click", event => {
+    event.stopPropagation();
+    closeQuickStatus();
+    openStatusEditor(quickStatusButton);
+  });
+  quickStatusMenu.appendChild(quickCustomStatus);
+  const quickStatusItems = () => [...quickStatusOptions, quickCustomStatus].filter(item => !item.hidden);
   function updateQuickStatus() {
     const label = statusLabel(myStatus || "online");
     const text = document.createElement("span");
@@ -2183,9 +2203,10 @@ if (session) {
     if (restoreFocus) quickStatusButton.focus();
   }
   function openQuickStatus(index) {
+    quickCustomStatus.hidden = isGuestAccount();
     quickStatusMenu.hidden = false;
     quickStatusButton.setAttribute("aria-expanded", "true");
-    quickStatusOptions[index ?? Math.max(0, STATUS_OPTIONS.findIndex(option => option.value === myStatus))].focus();
+    quickStatusItems()[index ?? Math.max(0, STATUS_OPTIONS.findIndex(option => option.value === myStatus))].focus();
   }
   quickStatusButton.addEventListener("click", event => {
     event.stopPropagation();
@@ -2195,18 +2216,19 @@ if (session) {
   quickStatusButton.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      openQuickStatus(event.key === "ArrowUp" ? quickStatusOptions.length - 1 : 0);
+      openQuickStatus(event.key === "ArrowUp" ? quickStatusItems().length - 1 : 0);
     }
   });
   quickStatusMenu.addEventListener("keydown", event => {
-    const index = quickStatusOptions.indexOf(document.activeElement);
+    const items = quickStatusItems();
+    const index = items.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeQuickStatus(true); }
     else if (event.key === "Tab") closeQuickStatus();
     else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
-      const next = event.key === "Home" ? 0 : event.key === "End" ? quickStatusOptions.length - 1
-        : (index + (event.key === "ArrowDown" ? 1 : -1) + quickStatusOptions.length) % quickStatusOptions.length;
-      quickStatusOptions[next].focus();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
     }
   });
   document.addEventListener("click", event => {
@@ -2232,8 +2254,163 @@ if (session) {
     myTheme = data.themePreset || data.themeTop
       ? { top: data.themeTop ?? null, bottom: data.themeBottom ?? null, preset: data.themePreset ?? null }
       : null;
+    const statusExpired = data.customStatusExpires !== null && data.customStatusExpires !== undefined && data.customStatusExpires <= Date.now();
+    myCustomStatus = !statusExpired && (data.customStatusEmoji || data.customStatusText)
+      ? { emoji: data.customStatusEmoji || "", text: data.customStatusText || "", expiresAt: data.customStatusExpires ?? null }
+      : null;
+    renderCustomStatusSettings();
     if (isProfileOpenFor(username)) refreshProfileView();
     refreshAccountSettings();
+  });
+
+  const statusDialog = document.querySelector("#status-dialog");
+  const statusForm = document.querySelector("#status-form");
+  const statusEmojiButton = document.querySelector("#status-emoji-btn");
+  const statusEmojiRemove = document.querySelector("#status-emoji-remove");
+  const statusTextInput = document.querySelector("#status-text");
+  const statusTextCount = document.querySelector("#status-text-count");
+  const statusClearAfter = document.querySelector("#status-clear-after");
+  const statusError = document.querySelector("#status-error");
+  const statusSave = document.querySelector("#status-save");
+  const statusClear = document.querySelector("#status-clear");
+  const settingsCustomStatusCurrent = document.querySelector("#settings-custom-status-current");
+  const settingsCustomStatusEdit = document.querySelector("#settings-custom-status-edit");
+  const settingsCustomStatusClear = document.querySelector("#settings-custom-status-clear");
+  let statusEmoji = "";
+  let statusReturnFocus = null;
+
+  function customStatusSummary(status) {
+    if (!status) return "no custom status";
+    const parts = [status.emoji, status.text].filter(Boolean).join(" ");
+    if (!status.expiresAt) return parts;
+    const when = new Date(status.expiresAt);
+    const sameDay = when.toDateString() === new Date().toDateString();
+    const label = sameDay
+      ? when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    return `${parts} · clears ${label}`;
+  }
+
+  function renderCustomStatusSettings() {
+    const guest = isGuestAccount();
+    settingsCustomStatusCurrent.textContent = guest ? "guests can't set a custom status" : customStatusSummary(myCustomStatus);
+    settingsCustomStatusEdit.disabled = guest;
+    settingsCustomStatusClear.hidden = guest || !myCustomStatus;
+    renderProfilePreview();
+  }
+
+  function renderStatusEmojiButton() {
+    if (statusEmoji) {
+      statusEmojiButton.replaceChildren(makeReactionEmoji(statusEmoji));
+      statusEmojiButton.setAttribute("aria-label", `status emoji ${statusEmoji}, change`);
+    } else {
+      const icon = document.createElement("i");
+      icon.className = "ti ti-mood-smile";
+      icon.setAttribute("aria-hidden", "true");
+      statusEmojiButton.replaceChildren(icon);
+      statusEmojiButton.setAttribute("aria-label", "choose status emoji");
+    }
+    statusEmojiRemove.hidden = !statusEmoji;
+  }
+
+  function renderStatusCount() {
+    statusTextCount.textContent = `${statusTextInput.value.length}/100`;
+  }
+
+  function showStatusError(message) {
+    statusError.textContent = message || "";
+    statusError.hidden = !message;
+  }
+
+  function closeStatusEditor() {
+    if (!reactionPicker.hidden) closeReactionPicker();
+    document.body.appendChild(reactionPicker);
+    if (statusDialog.open) statusDialog.close();
+    const target = statusReturnFocus;
+    statusReturnFocus = null;
+    if (target?.isConnected) target.focus();
+  }
+
+  function openStatusEditor(returnFocus = null) {
+    if (isGuestAccount()) {
+      showToast("guests can't set a custom status", "error");
+      return;
+    }
+    statusReturnFocus = returnFocus || document.activeElement;
+    statusEmoji = myCustomStatus?.emoji || "";
+    statusTextInput.value = myCustomStatus?.text || "";
+    statusClearAfter.value = "never";
+    statusClear.hidden = !myCustomStatus;
+    statusSave.disabled = false;
+    showStatusError("");
+    renderStatusEmojiButton();
+    renderStatusCount();
+    statusDialog.showModal();
+    statusTextInput.focus();
+  }
+
+  statusEmojiButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!reactionPicker.hidden) {
+      closeReactionPicker();
+      return;
+    }
+    statusDialog.appendChild(reactionPicker);
+    openReactionPicker(statusEmojiButton, (emoji) => {
+      statusEmoji = emoji;
+      renderStatusEmojiButton();
+      statusEmojiButton.focus();
+    });
+  });
+  statusEmojiRemove.addEventListener("click", () => {
+    statusEmoji = "";
+    renderStatusEmojiButton();
+    statusEmojiButton.focus();
+  });
+  statusTextInput.addEventListener("input", () => {
+    renderStatusCount();
+    showStatusError("");
+  });
+  statusDialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !reactionPicker.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeReactionPicker();
+      statusEmojiButton.focus();
+    }
+  });
+  statusDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeStatusEditor();
+  });
+  statusDialog.addEventListener("click", (event) => {
+    if (event.target === statusDialog) closeStatusEditor();
+  });
+  document.querySelector("#status-dialog-close").addEventListener("click", closeStatusEditor);
+  document.querySelector("#status-cancel").addEventListener("click", closeStatusEditor);
+  statusForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = statusTextInput.value.trim();
+    if (!text && !statusEmoji) {
+      socket.emit("clearCustomStatus");
+      closeStatusEditor();
+      return;
+    }
+    statusSave.disabled = true;
+    socket.emit("setCustomStatus", { emoji: statusEmoji, text, expiresAt: statusExpiry(statusClearAfter.value) }, (result) => {
+      statusSave.disabled = false;
+      if (result?.success) closeStatusEditor();
+      else showStatusError(result?.error || "couldn't save your status");
+    });
+  });
+  statusClear.addEventListener("click", () => {
+    socket.emit("clearCustomStatus");
+    closeStatusEditor();
+  });
+  settingsCustomStatusEdit.addEventListener("click", () => openStatusEditor(settingsCustomStatusEdit));
+  settingsCustomStatusClear.addEventListener("click", () => {
+    socket.emit("clearCustomStatus");
+    settingsCustomStatusEdit.focus();
   });
 
   const profileCard = document.querySelector("#profile-card");
@@ -2313,10 +2490,11 @@ if (session) {
         closeProfile(false);
         openSettings("profile");
       },
-      onSetStatus: () => {
+      onSetStatus: isGuestAccount() ? undefined : () => {
         closeProfile(false);
-        openSettings("profile");
+        openStatusEditor(document.querySelector("#profile-btn"));
       },
+      renderEmoji: makeReactionEmoji,
       onViewFull: mode === "card" ? (profile) => openProfileFull(profile.username, returnFocus) : undefined,
     };
   }
@@ -4474,7 +4652,24 @@ socket.on("messageDeleted", (messageId) => {
           "this user has been verified",
         ),
       );
-    div.appendChild(info);
+    const text = document.createElement("div");
+    text.className = "ul-text";
+    text.appendChild(info);
+    const custom = u.customStatus;
+    if (custom && (custom.emoji || custom.text)) {
+      const line = document.createElement("div");
+      line.className = "ul-custom-status";
+      if (custom.emoji) line.appendChild(makeReactionEmoji(custom.emoji));
+      if (custom.text) {
+        const statusText = document.createElement("span");
+        statusText.className = "ul-custom-status-text";
+        statusText.textContent = custom.text;
+        line.appendChild(statusText);
+      }
+      line.title = [custom.emoji, custom.text].filter(Boolean).join(" ");
+      text.appendChild(line);
+    }
+    div.appendChild(text);
 
     div.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -4734,6 +4929,7 @@ socket.on("messageDeleted", (messageId) => {
       addChannelBtn.style.display = isOwner ? "" : "none";
       renderChannels();
       updateProfileBtn();
+      renderCustomStatusSettings();
       if (muted && !isOwner) {
         showStatus("chat has been muted", "pink");
         document.querySelector("#message-input").disabled = true;

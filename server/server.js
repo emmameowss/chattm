@@ -110,6 +110,9 @@ import {
   clearProfileBanner,
   setProfileBannerFocus,
   setProfileTheme,
+  setCustomStatus,
+  clearCustomStatus,
+  clearExpiredCustomStatuses,
   setLastSeen,
   getRecentUsers,
   getDbStats,
@@ -123,7 +126,7 @@ import {
 } from "./db.js";
 import { createDmService } from "./dm.js";
 import { createMcpService } from "./mcp.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
@@ -987,6 +990,10 @@ setInterval(() => {
 
 const roomOf = (ch) => "channel:" + ch;
 
+setInterval(() => {
+  for (const email of clearExpiredCustomStatuses(Date.now())) announceProfileChange(email);
+}, 60_000);
+
 function isInvisible(email) {
   return ["invisible", "offline"].includes(getProfileData(email).status);
 }
@@ -1045,6 +1052,7 @@ function buildUserList(channel = "main", includeHidden = false) {
         ...publicBadges(s.userEmail, { owner: s.userRole === "owner", verified: s.cachedVerified, redVerified: s.cachedRedVerified }),
         status: !includeHidden && isInvisible(s.userEmail) ? "offline" : s.cachedStatus ?? "online",
         online: includeHidden || !isInvisible(s.userEmail),
+        customStatus: customStatusFor(s.userEmail, { includeHidden }),
       });
     }
   }
@@ -1064,6 +1072,7 @@ function buildUserList(channel = "main", includeHidden = false) {
       ...publicBadges(row.email, { owner: row.role === "owner", verified: row.verified, redVerified: row.red_verified }),
       status: !includeHidden && ["invisible", "offline"].includes(row.status) ? "offline" : row.status ?? "online",
       online: false,
+      customStatus: customStatusFor(row.email, { includeHidden }),
     });
   }
 
@@ -1674,6 +1683,44 @@ function announceProfileChange(email) {
   emitUserList();
 }
 
+function setCustomStatusFor(email, payload) {
+  if (!email || email.endsWith("@guest")) throw actionError("guests can't set a custom status", 403);
+  if (!checkRateLimit(email, "custom-status", 20, 60_000)) throw actionError("you're changing your status too fast, slow down", 429);
+  const input = payload && typeof payload === "object" ? payload : {};
+  let status;
+  try {
+    status = validateCustomStatus(
+      { emoji: input.emoji, text: input.text, expiresAt: input.expiresAt },
+      { now: Date.now(), isValidEmoji: isValidReactionEmoji },
+    );
+  } catch (error) {
+    throw actionError(error.message);
+  }
+  if (status && isMuted(email) && getRole(email) !== "owner") throw actionError("you can't set a custom status while muted", 403);
+  if (status && containsBlockedLink(status.text)) throw actionError("media links from that site aren't allowed in a status");
+  if (status) setCustomStatus(email, status);
+  else clearCustomStatus(email);
+  announceProfileChange(email);
+  return { customStatus: status };
+}
+
+function clearCustomStatusFor(email) {
+  clearCustomStatus(email);
+  announceProfileChange(email);
+  return { customStatus: null };
+}
+
+function clearUserCustomStatus(actorEmail, targetEmail) {
+  moderationTarget(actorEmail, targetEmail, "clear the status of", ["mod", "admin", "owner"]);
+  return clearCustomStatusFor(targetEmail);
+}
+
+function customStatusFor(email, { includeHidden = false } = {}) {
+  if (!email || email.endsWith("@guest")) return null;
+  if (!includeHidden && isInvisible(email)) return null;
+  return activeCustomStatus(getProfileData(email), Date.now());
+}
+
 function deleteBannerObject(key) {
   if (!key || !key.startsWith("banners/") || !process.env.AWS_S3_BUCKET) return Promise.resolve();
   return s3.send(new DeleteObjectCommand({ Bucket: process.env.AWS_S3_BUCKET, Key: key }))
@@ -2207,6 +2254,28 @@ io.on("connection", (socket) => {
     }
   });
 
+  socket.on("setCustomStatus", (payload, acknowledge) => {
+    const reply = typeof acknowledge === "function" ? acknowledge : null;
+    try {
+      setCustomStatusFor(socket.userEmail, payload);
+      if (reply) reply({ success: true });
+    } catch (error) {
+      const message = error.expose ? error.message : "couldn't save your status";
+      if (!error.expose) console.error("setCustomStatus failed:", error);
+      if (reply) reply({ success: false, error: message });
+      else socket.emit("commandError", message, "error");
+    }
+  });
+
+  socket.on("clearCustomStatus", () => {
+    if (socket.userEmail.endsWith("@guest")) return;
+    if (!checkRateLimit(socket.userEmail, "custom-status", 20, 60_000)) {
+      socket.emit("commandError", "you're changing your status too fast, slow down", "error");
+      return;
+    }
+    clearCustomStatusFor(socket.userEmail);
+  });
+
   socket.on("removeBanner", async () => {
     if (socket.userEmail.endsWith("@guest")) return;
     const removedKey = clearProfileBanner(socket.userEmail);
@@ -2412,6 +2481,7 @@ io.on("connection", (socket) => {
         lastSeen: isOnline || invisible || (!isOwnProfile && !getUserSettings(email).showLastSeen) ? null : (profile.lastSeen ?? null),
         banner: profile.bannerUrl ? { url: profile.bannerUrl, focusX: profile.bannerFocusX, focusY: profile.bannerFocusY } : null,
         theme: profile.themePreset || profile.themeTop ? { top: profile.themeTop, bottom: profile.themeBottom, preset: profile.themePreset } : null,
+        customStatus: customStatusFor(email, { includeHidden: isOwnProfile }),
       });
     } catch (e) {
       console.error("getProfile error:", e);
@@ -2825,6 +2895,7 @@ const HTTP_ACTIONS = {
   "/admin/user/kick": { action: "user.kick", category: "moderation", targetField: "email", detailFields: ["reason"] },
   "/admin/user/mute": { action: "user.mute", category: "moderation", targetField: "email", detailFields: ["reason", "duration"] },
   "/admin/user/unmute": { action: "user.unmute", category: "moderation", targetField: "email" },
+  "/admin/user/custom-status/clear": { action: "user.custom_status_clear", category: "accounts", targetField: "email" },
   "/admin/user/role": { action: "user.role_change", category: "accounts", targetField: "email", detailFields: ["role"] },
   "/admin/user/revoke-session": { action: "user.session_revoke", category: "accounts", target: "account session", targetField: "email" },
   "/admin/user/revoke-all-sessions": { action: "user.sessions_revoke_all", category: "accounts", targetField: "email" },
@@ -4583,6 +4654,7 @@ httpServer.on("request", async (req, res) => {
           pronouns: targetEmail.endsWith('@guest') ? '' : (profileData.pronouns || ''),
           status: profileData.status || '',
           lastSeen: online ? null : profileData.lastSeen,
+          customStatus: customStatusFor(targetEmail, { includeHidden: true }),
         },
         moderationHistory: db.prepare(`SELECT id, occurred_at, actor_username, actor_role, action, outcome, details_json
           FROM action_logs WHERE target = ? COLLATE NOCASE AND category IN ('moderation', 'verification', 'accounts')
@@ -4729,6 +4801,11 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/user/unmute" && req.method === "POST") {
     await adminAction(req, res, (sess, payload) => unmuteUser(sess.email, payload.email));
+    return;
+  }
+
+  if (url.pathname === "/admin/user/custom-status/clear" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => clearUserCustomStatus(sess.email, typeof payload.email === "string" ? payload.email : null));
     return;
   }
 

@@ -213,6 +213,40 @@ function renderPlaceholder(root, data, mode, handlers) {
   root.replaceChildren(banner, head);
 }
 
+const STATUS_DURATIONS = {
+  "30m": 30 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "4h": 4 * 60 * 60 * 1000,
+  week: 7 * 24 * 60 * 60 * 1000 - 5 * 60 * 1000,
+};
+
+export function statusExpiry(choice, now = Date.now()) {
+  if (choice === "today") {
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    return midnight.getTime();
+  }
+  return STATUS_DURATIONS[choice] ? now + STATUS_DURATIONS[choice] : null;
+}
+
+function buildStatus(data, handlers) {
+  const status = el("div", "profile-status");
+  const custom = data.isGuest ? null : data.customStatus;
+  if (!custom || (!custom.emoji && !custom.text)) {
+    status.hidden = true;
+    return status;
+  }
+  if (custom.emoji) {
+    const emoji = el("span", "profile-status-emoji");
+    const node = handlers.renderEmoji ? handlers.renderEmoji(custom.emoji) : null;
+    if (node) emoji.appendChild(node);
+    else emoji.textContent = custom.emoji;
+    status.appendChild(emoji);
+  }
+  if (custom.text) status.appendChild(el("span", "profile-status-text", custom.text));
+  return status;
+}
+
 export function renderProfile(root, data, mode, handlers = {}) {
   const presets = typeof window !== "undefined" ? window.NAME_COLORS : undefined;
   const list = handlers.presets || presets || [];
@@ -239,8 +273,7 @@ export function renderProfile(root, data, mode, handlers = {}) {
   head.appendChild(identity);
   if (mode === "full") head.appendChild(buildActions(data, mode, handlers, isSelf));
 
-  const status = el("div", "profile-status");
-  status.hidden = true;
+  const status = buildStatus(data, handlers);
 
   const children = [banner, head, status];
 

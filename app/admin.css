@@ -3431,3 +3431,11 @@ body.admin-page input {
 .admin-user-timeline-entry a {
     color: var(--pink);
 }
+
+.admin-custom-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+}

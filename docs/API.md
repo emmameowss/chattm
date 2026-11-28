@@ -63,9 +63,11 @@ multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB ma
 
 * `setProfileAppearance({ theme, bannerFocus })` - `theme` is `{ preset }` (an id from `app/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. either field can be left out. refuses guests; errors come back as `commandError`
 * `removeBanner()` - clears the caller's banner and deletes the object
-* `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload)
+* `setCustomStatus({ emoji, text, expiresAt }, ack?)` - `emoji` is `""`, a unicode emoji or an existing `:custom:` shortcode; `text` is trimmed, at most 100 characters, and refused if it embeds media from a host outside the allowed list; `expiresAt` is `null` (never) or a ms epoch after now and at most 7 days ahead. both empty clears the status. refuses guests and muted users. `ack` gets `{ success, error? }`; without one, errors come back as `commandError`
+* `clearCustomStatus()` - clears the caller's custom status. expired statuses are also cleared by a sweep every minute
+* `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload, custom status changes and expiry)
 * `profileUpdated(username)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
-* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null` and `theme: { top, bottom, preset } | null`. if the viewer blocked the owner: `{ username, blockedByMe: true, isGuest }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for guests, expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, blockedByMe: true, isGuest }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
 
 ---
 
@@ -242,6 +244,13 @@ lifts the ban and the IP ban that came with it
 duration is in minutes, omit it for a permanent mute
 
 **body:** `{ "session": string, "email": string, "duration"?: number, "reason"?: string }`
+
+**requires:** mod/admin/owner
+
+### `POST /admin/user/custom-status/clear`
+clears a user's custom status. refuses equal-or-higher targets
+
+**body:** `{ "session": string, "email": string }`
 
 **requires:** mod/admin/owner
 

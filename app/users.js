@@ -437,6 +437,20 @@ function renderDetail(user) {
   bio.append(element('span', 'admin-detail-field-label', 'bio'),
     element('p', 'admin-profile-bio', user.profile?.bio || 'no bio yet.'));
   profile.append(bio);
+  const customStatus = user.profile?.customStatus;
+  const statusValue = element('div', 'admin-custom-status');
+  statusValue.append(element('span', '', customStatus
+    ? [customStatus.emoji, customStatus.text].filter(Boolean).join(' ') +
+      (customStatus.expiresAt ? ` · clears ${formatDate(customStatus.expiresAt, true)}` : '')
+    : 'not set'));
+  if (customStatus) {
+    const clearStatus = button('clear custom status', 'mood-off', btn => performAction('/admin/user/custom-status/clear',
+      { email: user.email }, btn, 'custom status cleared', user), 'moderate');
+    clearStatus.id = 'admin-clear-custom-status';
+    clearStatus.disabled = !canModerate(user);
+    statusValue.append(clearStatus);
+  }
+  field(profile, 'custom status', statusValue);
   if (user.guest) profile.append(element('p', '', 'guest accounts do not have a saved bio or pronouns.'));
   panels.profile.append(profile);
 
