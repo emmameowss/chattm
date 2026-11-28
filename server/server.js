@@ -1987,12 +1987,13 @@ const mcpService = createMcpService({
       return { query, results: visibleChannelMessages(searchMessages(query, { channel: channel ?? null, limit, viewerEmail: email }), email) };
     },
     onlineUsers: (email) => buildUserList(null)
-      .filter((user) => user.online && !dmStore.hasBlock(email, user.email))
+      .filter((user) => user.online && canViewProfile(email, user.email, dmStore.hasBlock))
       .map((user) => ({ username: user.username, status: user.status, role: user.role, guest: user.guest })),
     userProfile(email, name) {
       const target = getEmailByUsername(name);
       if (!target) throw actionError(`no user called ${name}`, 404);
       if (dmStore.hasBlock(email, target)) return { username: getStoredUsername(target), blocked_by_you: true };
+      if (!canViewProfile(email, target, dmStore.hasBlock)) return { username: getStoredUsername(target), unavailable: true };
       const profile = getProfileData(target);
       const invisible = isInvisible(target);
       const online = !invisible && [...io.sockets.sockets.values()].some((s) => s.userEmail === target && s.username);
@@ -3278,15 +3279,15 @@ httpServer.on("request", async (req, res) => {
       res.end(JSON.stringify({ error: "banned" }));
       return;
     }
+    const isBanner = url.searchParams.get("banner") === "1";
     if (
-      url.searchParams.get("avatar") !== "1" &&
+      (url.searchParams.get("avatar") !== "1" || isBanner) &&
       isMuted(uploadSession.email)
     ) {
       res.writeHead(403);
       res.end(JSON.stringify({ error: "you are muted" }));
       return;
     }
-    const isBanner = url.searchParams.get("banner") === "1";
     if (isBanner && uploadSession.email.endsWith("@guest")) {
       res.writeHead(403);
       res.end(JSON.stringify({ error: "guests can't set a banner" }));
