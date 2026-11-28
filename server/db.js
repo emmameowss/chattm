@@ -273,6 +273,36 @@ try {
 try {
   db.exec("ALTER TABLE profiles ADD COLUMN last_seen INTEGER");
 } catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN banner_url TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN banner_key TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN banner_focus_x INTEGER");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN banner_focus_y INTEGER");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN theme_top TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN theme_bottom TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN theme_preset TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN custom_status_emoji TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN custom_status_text TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE profiles ADD COLUMN custom_status_expires INTEGER");
+} catch {}
 
 if (!db.prepare("SELECT 1 FROM settings WHERE key = 'red_verified_color_migrated'").get()) {
   db.transaction(() => {
@@ -517,7 +547,28 @@ const stmts = {
 
   // Profiles
   getProfileData: db.prepare(
-    `SELECT bio, status, pronouns, last_seen FROM profiles WHERE email = ?`,
+    `SELECT bio, status, pronouns, last_seen, banner_url, banner_key, banner_focus_x, banner_focus_y,
+            theme_top, theme_bottom, theme_preset,
+            custom_status_emoji, custom_status_text, custom_status_expires
+     FROM profiles WHERE email = ?`,
+  ),
+  getProfileBannerKey: db.prepare(`SELECT banner_key FROM profiles WHERE email = ?`),
+  setProfileBanner: db.prepare(
+    `INSERT INTO profiles (email, banner_url, banner_key, banner_focus_x, banner_focus_y) VALUES (?, ?, ?, 50, 50)
+     ON CONFLICT(email) DO UPDATE SET banner_url = excluded.banner_url, banner_key = excluded.banner_key,
+       banner_focus_x = 50, banner_focus_y = 50`,
+  ),
+  clearProfileBanner: db.prepare(
+    `UPDATE profiles SET banner_url = NULL, banner_key = NULL, banner_focus_x = NULL, banner_focus_y = NULL WHERE email = ?`,
+  ),
+  setProfileBannerFocus: db.prepare(
+    `INSERT INTO profiles (email, banner_focus_x, banner_focus_y) VALUES (?, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET banner_focus_x = excluded.banner_focus_x, banner_focus_y = excluded.banner_focus_y`,
+  ),
+  setProfileTheme: db.prepare(
+    `INSERT INTO profiles (email, theme_top, theme_bottom, theme_preset) VALUES (?, ?, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET theme_top = excluded.theme_top, theme_bottom = excluded.theme_bottom,
+       theme_preset = excluded.theme_preset`,
   ),
   setProfileBio: db.prepare(
     `INSERT INTO profiles (email, bio) VALUES (?, ?) ON CONFLICT(email) DO UPDATE SET bio = excluded.bio`,
@@ -974,7 +1025,37 @@ export function getProfileData(email) {
     status: row?.status ?? null,
     pronouns: row?.pronouns ?? null,
     lastSeen: row?.last_seen ?? null,
+    bannerUrl: row?.banner_url ?? null,
+    bannerKey: row?.banner_key ?? null,
+    bannerFocusX: row?.banner_focus_x ?? 50,
+    bannerFocusY: row?.banner_focus_y ?? 50,
+    themeTop: row?.theme_top ?? null,
+    themeBottom: row?.theme_bottom ?? null,
+    themePreset: row?.theme_preset ?? null,
+    customStatusEmoji: row?.custom_status_emoji ?? null,
+    customStatusText: row?.custom_status_text ?? null,
+    customStatusExpires: row?.custom_status_expires ?? null,
   };
+}
+
+export const setProfileBanner = db.transaction((email, { url, key }) => {
+  const previous = stmts.getProfileBannerKey.get(email)?.banner_key ?? null;
+  stmts.setProfileBanner.run(email, url, key);
+  return previous;
+});
+
+export const clearProfileBanner = db.transaction(email => {
+  const previous = stmts.getProfileBannerKey.get(email)?.banner_key ?? null;
+  stmts.clearProfileBanner.run(email);
+  return previous;
+});
+
+export function setProfileBannerFocus(email, x, y) {
+  stmts.setProfileBannerFocus.run(email, x, y);
+}
+
+export function setProfileTheme(email, { top = null, bottom = null, preset = null }) {
+  stmts.setProfileTheme.run(email, top, bottom, preset);
 }
 
 export function setProfileBio(email, bio) {
@@ -1680,7 +1761,7 @@ export function exportUserData(email) {
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const nameOf = other => one("SELECT username FROM usernames WHERE email = ?", other)?.username ?? "deleted user";
-  const profile = one("SELECT bio, status, pronouns, last_seen FROM profiles WHERE email = ?", email) ?? {};
+  const profile = one("SELECT * FROM profiles WHERE email = ?", email) ?? {};
   const conversations = all("SELECT * FROM dm_conversations WHERE participant_a = ? OR participant_b = ? ORDER BY created_at", email, email);
   return {
     exportedAt: new Date().toISOString(),
@@ -1696,6 +1777,21 @@ export function exportUserData(email) {
       pronouns: profile.pronouns ?? "",
       status: profile.status ?? "",
       lastSeen: profile.last_seen ? new Date(profile.last_seen).toISOString() : null,
+      banner: {
+        url: profile.banner_url ?? null,
+        focusX: profile.banner_focus_x ?? null,
+        focusY: profile.banner_focus_y ?? null,
+      },
+      theme: {
+        top: profile.theme_top ?? null,
+        bottom: profile.theme_bottom ?? null,
+        preset: profile.theme_preset ?? null,
+      },
+      customStatus: {
+        emoji: profile.custom_status_emoji ?? null,
+        text: profile.custom_status_text ?? null,
+        expires: profile.custom_status_expires ? new Date(profile.custom_status_expires).toISOString() : null,
+      },
     },
     privacy: getUserSettings(email),
     channelMessages: all(`SELECT id, channel, time, text, image, reply_to FROM messages
