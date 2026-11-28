@@ -890,6 +890,11 @@ if (session) {
     msgList.scrollTop = msgList.scrollHeight;
   }
   function resetConversationUi() {
+    closeEditor();
+    if (searchInput.value.trim()) closeSearch();
+    else collapseSearch();
+    pinnedMessage = null;
+    renderPinnedBar();
     cancelReply();
     clearTimeout(typeTimeout);
     typingUsers.clear();
@@ -2059,6 +2064,7 @@ if (session) {
     myRedVerified = !!data.redVerified;
     isOwner = role === "owner";
     updateProfileBtn();
+    renderChannelHeader();
     renderColorSettings();
     renderBadgeSettings();
     const adminButton = document.querySelector("#admin-btn");
@@ -2227,15 +2233,48 @@ if (session) {
   const emojiPicker = document.querySelector("#emoji-picker");
   const emojiBtn = document.querySelector("#emoji-btn");
 
+  const emojiSearch = document.createElement("input");
+  emojiSearch.type = "text";
+  emojiSearch.autocomplete = "off";
+  emojiSearch.className = "emoji-picker-search";
+  emojiSearch.placeholder = "search emoji";
+  emojiSearch.setAttribute("aria-label", "search custom emoji");
+  const emojiSearchBar = document.createElement("div");
+  emojiSearchBar.className = "emoji-picker-search-bar";
+  emojiSearchBar.appendChild(emojiSearch);
+
+  function filterEmojiPicker() {
+    const query = emojiSearch.value.trim().toLowerCase().replaceAll(":", "");
+    for (const btn of emojiPicker.querySelectorAll("button[data-shortcode]")) {
+      btn.hidden = !!query && !btn.dataset.shortcode.includes(query);
+    }
+  }
+
+  emojiSearch.addEventListener("input", filterEmojiPicker);
+  emojiSearch.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      emojiPicker.style.display = "none";
+      emojiBtn.focus();
+      return;
+    }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    emojiPicker.querySelector("button[data-shortcode]:not([hidden])")?.click();
+  });
+
   function renderEmojiPicker() {
-    emojiPicker.innerHTML = "";
+    const lazy = emojiPicker.style.display === "none";
+    emojiPicker.replaceChildren(emojiSearchBar);
     const entries = Object.entries(customEmoji);
     for (const [shortcode, url] of entries) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.title = shortcode;
+      btn.dataset.shortcode = shortcode.toLowerCase();
       const img = document.createElement("img");
-      img.dataset.src = url; // lazy - only load when picker opens
+      if (lazy) img.dataset.src = url;
+      else img.src = url;
       btn.appendChild(img);
       btn.addEventListener("click", () => {
         const input = document.querySelector("#message-input");
@@ -2249,6 +2288,7 @@ if (session) {
       });
       emojiPicker.appendChild(btn);
     }
+    filterEmojiPicker();
   }
 
   socket.on("emoji", (map) => {
@@ -2278,6 +2318,10 @@ if (session) {
         img.src = img.dataset.src;
         delete img.dataset.src;
       });
+      emojiSearch.value = "";
+      filterEmojiPicker();
+      emojiPicker.scrollTop = 0;
+      emojiSearch.focus();
     }
   });
 
@@ -2331,9 +2375,257 @@ if (session) {
   }
 
   // message history
+  let pendingJump = null;
+
   socket.on("history", (messages) => {
     if (currentDm || switchingDm) return;
     renderHistory(messages);
+    socket.emit("getPins");
+    if (pendingJump) {
+      const id = pendingJump;
+      pendingJump = null;
+      if (renderedHistory.some((m) => m.id === id)) requestAnimationFrame(() => jumpToMessage(id));
+      else showToast("that message is too old to jump to", "error");
+    }
+  });
+
+  const searchInput = document.querySelector("#message-search-input");
+  const searchResults = document.querySelector("#message-search-results");
+  const searchList = document.querySelector("#search-results-list");
+  const searchAll = document.querySelector("#search-all-channels");
+  let searchTimer = null;
+  let searchRequest = 0;
+  let lastSearch = null;
+
+  function formatSearchTime(time) {
+    const date = new Date(time);
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) return formatMessageTime(time);
+    return date.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+      ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    });
+  }
+
+  function highlightMatches(text, query) {
+    const fragment = document.createDocumentFragment();
+    const lower = text.toLowerCase();
+    const needle = query.toLowerCase();
+    let index = 0;
+    while (needle && index < text.length) {
+      const found = lower.indexOf(needle, index);
+      if (found === -1) break;
+      if (found > index) fragment.appendChild(document.createTextNode(text.slice(index, found)));
+      const mark = document.createElement("mark");
+      mark.textContent = text.slice(found, found + needle.length);
+      fragment.appendChild(mark);
+      index = found + needle.length;
+    }
+    if (index < text.length) fragment.appendChild(document.createTextNode(text.slice(index)));
+    return fragment;
+  }
+
+  const searchBox = document.querySelector("#message-search");
+  const searchToggle = document.querySelector("#message-search-toggle");
+
+  function closeSearch() {
+    searchResults.hidden = true;
+  }
+
+  function expandSearch() {
+    searchBox.classList.add("open");
+    searchToggle.setAttribute("aria-expanded", "true");
+    searchInput.tabIndex = 0;
+    searchInput.focus();
+  }
+
+  function collapseSearch() {
+    closeSearch();
+    clearTimeout(searchTimer);
+    searchRequest++;
+    searchInput.value = "";
+    lastSearch = null;
+    searchBox.classList.remove("open");
+    searchToggle.setAttribute("aria-expanded", "false");
+    searchInput.tabIndex = -1;
+  }
+
+  searchToggle.addEventListener("click", () => {
+    if (!searchBox.classList.contains("open")) expandSearch();
+    else if (!searchInput.value.trim()) {
+      collapseSearch();
+      searchToggle.focus();
+    } else searchInput.focus();
+  });
+
+  searchInput.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (searchInput.value.trim() || searchBox.contains(document.activeElement)) return;
+      collapseSearch();
+    }, 0);
+  });
+
+  function renderSearchResults({ query, results, error, scopeChannel }) {
+    const title = document.querySelector("#search-results-title");
+    searchResults.hidden = false;
+    if (error) {
+      title.textContent = error;
+      searchList.replaceChildren();
+      return;
+    }
+    const where = scopeChannel ? ` in #${scopeChannel}` : "";
+    title.textContent = results.length
+      ? `${results.length}${results.length === 30 ? "+" : ""} result${results.length === 1 ? "" : "s"}${where}`
+      : `no results${where}`;
+    searchList.replaceChildren(...results.map((message) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "search-result";
+      const header = document.createElement("span");
+      header.className = "search-result-header";
+      const name = document.createElement("span");
+      name.className = "search-result-name";
+      name.textContent = message.username;
+      applyFlagColor(name, nameColorFor(message.color, message.username));
+      header.appendChild(name);
+      const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
+      const badge = makeVerificationBadge(shown, 12);
+      if (badge) header.appendChild(badge);
+      if (!scopeChannel) {
+        const channel = document.createElement("span");
+        channel.className = "search-result-channel";
+        channel.textContent = `#${message.channel}`;
+        header.appendChild(channel);
+      }
+      const time = document.createElement("span");
+      time.className = "msg-time";
+      time.textContent = formatSearchTime(message.time);
+      time.title = new Date(message.time).toLocaleString();
+      header.appendChild(time);
+      const text = document.createElement("span");
+      text.className = "search-result-text";
+      text.appendChild(highlightMatches(message.text ?? "", query));
+      item.append(header, text);
+      item.addEventListener("click", () => jumpToSearchResult(message));
+      return item;
+    }));
+  }
+
+  function runSearch() {
+    const query = searchInput.value.trim();
+    clearTimeout(searchTimer);
+    if (query.length < 2) {
+      lastSearch = null;
+      closeSearch();
+      return;
+    }
+    const scopeChannel = searchAll.checked ? null : currentChannel;
+    const request = ++searchRequest;
+    socket.emit("searchMessages", { query, channel: scopeChannel }, (response) => {
+      if (request !== searchRequest) return;
+      lastSearch = { ...response, query, scopeChannel };
+      renderSearchResults(lastSearch);
+    });
+  }
+
+  function jumpToSearchResult(message) {
+    closeSearch();
+    if (currentDm || switchingDm || message.channel !== currentChannel) {
+      pendingJump = message.id;
+      switchChannel(message.channel);
+      return;
+    }
+    if (renderedHistory.some((m) => m.id === message.id)) jumpToMessage(message.id);
+    else showToast("that message is too old to jump to", "error");
+  }
+
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 250);
+  });
+  searchInput.addEventListener("focus", () => {
+    if (lastSearch && searchInput.value.trim() === lastSearch.query) renderSearchResults(lastSearch);
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!searchResults.hidden) closeSearch();
+      else {
+        collapseSearch();
+        searchToggle.focus();
+      }
+    } else if (e.key === "ArrowDown" && !searchResults.hidden) {
+      e.preventDefault();
+      searchList.querySelector(".search-result")?.focus();
+    }
+  });
+  searchList.addEventListener("keydown", (e) => {
+    if (!["ArrowDown", "ArrowUp", "Escape"].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === "Escape") {
+      closeSearch();
+      searchInput.focus();
+      return;
+    }
+    const items = [...searchList.querySelectorAll(".search-result")];
+    const index = items.indexOf(document.activeElement);
+    const next = e.key === "ArrowDown" ? items[index + 1] : items[index - 1];
+    if (next) next.focus();
+    else if (e.key === "ArrowUp") searchInput.focus();
+  });
+  document.querySelector("#message-search-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runSearch();
+  });
+  searchAll.addEventListener("change", runSearch);
+  document.querySelector("#message-search").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", closeSearch);
+
+  const pinnedBar = document.querySelector("#pinned-bar");
+  const pinnedUnpin = document.querySelector("#pinned-bar-unpin");
+  let pinnedMessage = null;
+
+  function renderPinnedBar() {
+    const message = currentDm ? null : pinnedMessage;
+    pinnedBar.hidden = !message;
+    document.documentElement.classList.toggle("has-pin", !!message);
+    if (!message) return;
+    const name = document.querySelector("#pinned-bar-name");
+    name.textContent = message.username;
+    applyFlagColor(name, nameColorFor(message.color, message.username));
+    name.parentElement.querySelector(":scope > .badge-wrap")?.remove();
+    const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
+    const badge = makeVerificationBadge(shown, 12);
+    if (badge) name.after(badge);
+    const text = message.text ? message.text.replace(/\s+/g, " ").trim() : "sent an attachment";
+    document.querySelector("#pinned-bar-text").textContent = text;
+    document.querySelector("#pinned-bar-jump").title = `${message.username}: ${text}`;
+    pinnedUnpin.hidden = !["mod", "admin", "owner"].includes(role);
+  }
+
+  document.querySelector("#pinned-bar-jump").addEventListener("click", () => {
+    if (!pinnedMessage) return;
+    if (!renderedHistory.some((m) => m.id === pinnedMessage.id)) {
+      showToast("that message is too old to jump to", "error");
+      return;
+    }
+    jumpToMessage(pinnedMessage.id);
+  });
+
+  pinnedUnpin.addEventListener("click", () => {
+    if (pinnedMessage) socket.emit("setPinned", { messageId: pinnedMessage.id, pinned: false });
+  });
+
+  socket.on("pins", ({ channel, messages }) => {
+    if (currentDm || channel !== currentChannel) return;
+    pinnedMessage = messages[0] ?? null;
+    renderPinnedBar();
+  });
+
+  socket.on("pinsChanged", (channel) => {
+    if (!currentDm && channel === currentChannel) socket.emit("getPins");
   });
 
   // ─── Channels ───────────────────────────────────────────────────────────────
@@ -2399,9 +2691,98 @@ if (session) {
     renderChannels();
   });
 
+  const channelTopicEl = document.querySelector("#channel-topic");
+  const channelTopicEdit = document.querySelector("#channel-topic-edit");
+  const channelTopicForm = document.querySelector("#channel-topic-form");
+  const channelTopicInput = document.querySelector("#channel-topic-input");
+  let channelTopics = {};
+
+  function canEditTopic() {
+    return ["mod", "admin", "owner"].includes(role);
+  }
+
+  function renderChannelHeader() {
+    const name = document.querySelector("#channel-header-name");
+    const hash = document.createElement("span");
+    hash.className = "channel-header-hash";
+    hash.textContent = "#";
+    name.replaceChildren(hash, document.createTextNode(currentChannel));
+    const topic = channelTopics[currentChannel] || "";
+    const editable = canEditTopic();
+    channelTopicEl.textContent = topic || (editable ? "add a topic" : "");
+    channelTopicEl.title = topic;
+    channelTopicEl.classList.toggle("empty", !topic);
+    channelTopicEl.classList.toggle("editable", editable);
+    channelTopicEl.hidden = !topic && !editable;
+    if (editable) {
+      channelTopicEl.setAttribute("role", "button");
+      channelTopicEl.tabIndex = 0;
+    } else {
+      channelTopicEl.removeAttribute("role");
+      channelTopicEl.removeAttribute("tabindex");
+    }
+    channelTopicEdit.hidden = !editable || !topic;
+    if (!editable) closeTopicEditor();
+    renderPinnedBar();
+  }
+
+  function openTopicEditor() {
+    if (!canEditTopic()) return;
+    channelTopicInput.value = channelTopics[currentChannel] || "";
+    channelTopicForm.hidden = false;
+    channelTopicEl.hidden = true;
+    channelTopicEdit.hidden = true;
+    channelTopicInput.focus();
+    channelTopicInput.select();
+  }
+
+  function closeTopicEditor() {
+    if (channelTopicForm.hidden) return;
+    channelTopicForm.hidden = true;
+    renderChannelHeader();
+  }
+
+  channelTopicEl.addEventListener("click", () => {
+    if (canEditTopic()) openTopicEditor();
+  });
+  channelTopicEl.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && canEditTopic()) {
+      e.preventDefault();
+      openTopicEditor();
+    }
+  });
+  channelTopicEdit.addEventListener("click", openTopicEditor);
+  channelTopicForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const topic = channelTopicInput.value.replace(/\s+/g, " ").trim();
+    if (topic !== (channelTopics[currentChannel] || "")) {
+      socket.emit("setChannelTopic", { channel: currentChannel, topic: topic || null });
+    }
+    closeTopicEditor();
+  });
+  channelTopicInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTopicEditor();
+    }
+  });
+  channelTopicInput.addEventListener("blur", () => {
+    setTimeout(closeTopicEditor, 0);
+  });
+
+  socket.on("channelTopics", (topics) => {
+    channelTopics = topics && typeof topics === "object" ? topics : {};
+    if (channelTopicForm.hidden) renderChannelHeader();
+  });
+
+  renderChannelHeader();
+
   socket.on("switchedChannel", (name) => {
     if (currentDm || switchingDm) return;
     currentChannel = name;
+    closeTopicEditor();
+    renderChannelHeader();
     renderChannels();
     typingUsers.clear();
     updateTypingIndicator();
@@ -2602,6 +2983,121 @@ if (session) {
     .querySelector("#reply-bar-cancel")
     .addEventListener("click", cancelReply);
 
+  let editing = null;
+
+  function applyMessageUpdate(message) {
+    const li = document.querySelector(`li[data-id="${CSS.escape(message.id)}"]`);
+    if (!li) return;
+    const color = nameColorFor(message.color, message.username);
+    const content = li.querySelector(".msg-content");
+    if (content) {
+      const oldText = content.querySelector(":scope > .msg-text");
+      const newText = message.text ? buildMsgText(message, color) : null;
+      if (oldText && newText) oldText.replaceWith(newText);
+      else if (oldText) oldText.remove();
+      else if (newText) content.prepend(newText);
+    }
+    const header = li.querySelector(".msg-header");
+    if (header) {
+      header.querySelector(".msg-edited")?.remove();
+      header.querySelector(".msg-pin-icon")?.remove();
+      let anchor = header.querySelector(".msg-via") || header.querySelector(".msg-time");
+      if (message.editedAt) {
+        const label = makeEditedLabel(message);
+        anchor.after(label);
+        anchor = label;
+      }
+      if (message.pinned) anchor.after(makePinnedLabel());
+    } else if (content) {
+      placeContentEditedLabel(content, message);
+    }
+    li.classList.toggle("msg-pinned", !!message.pinned);
+  }
+
+  function closeEditor() {
+    editing = null;
+    document.querySelector(".msg-edit")?.remove();
+    document.querySelectorAll("li .msg-content[hidden]").forEach((content) => { content.hidden = false; });
+  }
+
+  function openEditor(id, draft) {
+    const message = renderedHistory.find((m) => m.id === id);
+    const li = document.querySelector(`li[data-id="${CSS.escape(id)}"]`);
+    const content = li?.querySelector(".msg-content");
+    if (!message || !content) { closeEditor(); return; }
+    document.querySelector(".msg-edit")?.remove();
+    editing = id;
+    const form = document.createElement("form");
+    form.className = "msg-edit";
+    const input = document.createElement("textarea");
+    input.className = "msg-edit-input";
+    input.rows = 1;
+    input.maxLength = 2000;
+    input.value = draft ?? message.text ?? "";
+    input.setAttribute("aria-label", "edit message");
+    const hint = document.createElement("span");
+    hint.className = "msg-edit-hint";
+    hint.textContent = "enter to save · esc to cancel";
+    form.append(input, hint);
+    content.hidden = true;
+    content.after(form);
+    const resize = () => {
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight}px`;
+    };
+    input.addEventListener("input", resize);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeEditor();
+        document.querySelector("#message-input").focus();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = input.value;
+      if (text === (message.text ?? "")) {
+        closeEditor();
+        return;
+      }
+      if (!text.trim() && !message.image) {
+        showToast("message is empty", "error");
+        return;
+      }
+      socket.emit("editMessage", { messageId: id, text });
+    });
+    resize();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function canEditMessage(message) {
+    return !currentDm && !message.conversationId && !message.system && !!username &&
+      message.username?.toLowerCase() === username.toLowerCase();
+  }
+
+  socket.on("messageUpdated", (updated) => {
+    if (currentDm || switchingDm || updated.channel !== currentChannel) return;
+    const index = renderedHistory.findIndex((m) => m.id === updated.id);
+    if (index === -1) return;
+    const stick = atBottom;
+    Object.assign(renderedHistory[index], updated);
+    if (editing === updated.id) closeEditor();
+    applyMessageUpdate(renderedHistory[index]);
+    for (const message of renderedHistory) {
+      if (message.replyTo?.id !== updated.id || message.replyTo.hidden) continue;
+      message.replyTo = { ...message.replyTo, text: updated.text, image: updated.image };
+      const ref = document.querySelector(`li[data-id="${CSS.escape(message.id)}"] .reply-ref`);
+      const fresh = buildReplyRef(message);
+      if (ref && fresh) ref.replaceWith(fresh);
+    }
+    if (stick) scrollToBottom();
+  });
+
   function jumpToMessage(id) {
     const li = document.querySelector(`li[data-id="${id}"]`);
     if (!li) return;
@@ -2695,6 +3191,23 @@ if (session) {
       startReply(data.id);
     });
     return btn;
+  }
+
+  function makeEditedLabel(data) {
+    const label = document.createElement("span");
+    label.className = "msg-via msg-edited";
+    label.textContent = "edited";
+    label.title = `edited ${new Date(data.editedAt).toLocaleString()}`;
+    return label;
+  }
+
+  function makePinnedLabel() {
+    const label = document.createElement("span");
+    label.className = "msg-pin-icon";
+    label.title = "pinned";
+    label.innerHTML = '<i class="ti ti-pin" aria-hidden="true"></i>';
+    label.setAttribute("aria-label", "pinned");
+    return label;
   }
 
   function makeViaLabel() {
@@ -2993,13 +3506,26 @@ if (session) {
     return reveal;
   }
 
+  function buildMsgText(data, color) {
+    const text = document.createElement("span");
+    text.className = "msg-text";
+    text.appendChild(functioninglinks(data.text, flags[color] ? null : color));
+    return text;
+  }
+
+  function placeContentEditedLabel(content, data) {
+    content.querySelector(":scope > .msg-edited")?.remove();
+    if (!data.editedAt) return;
+    const label = makeEditedLabel(data);
+    const text = content.querySelector(":scope > .msg-text");
+    if (text) text.after(label);
+    else content.prepend(label);
+  }
+
   function buildMsgContent(data, color) {
     const content = document.createElement("div");
     content.className = "msg-content";
-    if (data.text)
-      content.appendChild(
-        functioninglinks(data.text, flags[color] ? null : color),
-      );
+    if (data.text) content.appendChild(buildMsgText(data, color));
     if (data.image) {
       const videoExtensions = /\.(mp4|mov|avi|webm|mkv|flv|wmv|m4v)(\?.*)?$/i
       const isVideo = videoExtensions.test(data.image)
@@ -3045,7 +3571,10 @@ if (session) {
       const li = document.createElement("li");
       li.className = "msg-cont";
       li.dataset.id = data.id;
-      li.appendChild(buildMsgContent(data, color));
+      li.classList.toggle("msg-pinned", !!data.pinned);
+      const content = buildMsgContent(data, color);
+      placeContentEditedLabel(content, data);
+      li.appendChild(content);
       if (!data.system) {
         const actions = document.createElement("div");
         actions.className = "msg-hover-actions";
@@ -3064,6 +3593,7 @@ if (session) {
     const li = document.createElement("li");
     li.className = "msg";
     li.dataset.id = data.id;
+    li.classList.toggle("msg-pinned", !!data.pinned);
 
     // left: avatar or initial placeholder
     const avatarCol = document.createElement("div");
@@ -3136,6 +3666,8 @@ if (session) {
     timespan.textContent = formatMessageTime(data.time);
     header.appendChild(timespan);
     if (data.via === "mcp") header.appendChild(makeViaLabel());
+    if (data.editedAt) header.appendChild(makeEditedLabel(data));
+    if (data.pinned) header.appendChild(makePinnedLabel());
     if (!data.system) header.appendChild(makeReplyButton(data));
     if (canReact(data)) header.appendChild(makeReactButton(data));
     body.appendChild(header);
@@ -3175,6 +3707,24 @@ if (session) {
     reportBtn.onclick = () => {
       openReportForm({ message });
       menu.classList.remove("open");
+    };
+
+    const editBtn = document.querySelector("#ctx-edit-btn");
+    editBtn.style.display = canEditMessage(message) ? "" : "none";
+    editBtn.onclick = () => {
+      menu.classList.remove("open");
+      openEditor(message.id);
+    };
+
+    const pinBtn = document.querySelector("#ctx-pin-btn");
+    const canPin = !message.conversationId && !message.system && !currentDm && ["mod", "admin", "owner"].includes(role);
+    pinBtn.style.display = canPin ? "" : "none";
+    pinBtn.innerHTML = message.pinned
+      ? '<i class="ti ti-pinned-off"></i> unpin message'
+      : '<i class="ti ti-pin"></i> pin message';
+    pinBtn.onclick = () => {
+      menu.classList.remove("open");
+      socket.emit("setPinned", { messageId: message.id, pinned: !message.pinned });
     };
 
     const deleteBtn = document.querySelector("#ctx-delete-btn");
@@ -3888,6 +4438,13 @@ socket.on("messageDeleted", (messageId) => {
     if (e.key === "Escape" && replyingTo) {
       cancelReply();
     }
+    if (e.key === "ArrowUp" && !e.target.value && !currentDm) {
+      const last = [...renderedHistory].reverse().find(canEditMessage);
+      if (last) {
+        e.preventDefault();
+        openEditor(last.id);
+      }
+    }
   });
 
   socket.on("commandError", (msg, type) => {
@@ -3931,6 +4488,7 @@ socket.on("messageDeleted", (messageId) => {
       document.documentElement.classList.remove("dm-view");
       isOwner = owner;
       role = r ?? 'user';
+      renderChannelHeader();
       if (ch) currentChannel = ch;
       addChannelBtn.style.display = isOwner ? "" : "none";
       renderChannels();

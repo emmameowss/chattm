@@ -40,6 +40,9 @@ import {
   deleteMessage,
   clearMessages,
   getMessageById,
+  editMessageText,
+  setMessagePinned,
+  getPinnedMessages,
   getMessageReactions,
   toggleReaction,
   getUserSettings,
@@ -53,6 +56,7 @@ import {
   getChannelMessages,
   searchMessages,
   listChannels,
+  setChannelTopic,
   channelExists,
   createChannel,
   deleteChannel,
@@ -352,6 +356,9 @@ const STAFF_ACTIONS = {
   createchannel: { action: "channel.create", category: "content" },
   deletechannel: { action: "channel.delete", category: "content" },
   deletemessage: { action: "message.delete", category: "content" },
+  pinmessage: { action: "message.pin", category: "content" },
+  channeltopic: { action: "channel.topic", category: "content" },
+  unpinmessage: { action: "message.unpin", category: "content" },
 };
 
 function recordStaffAction(socket, command, { target = null, outcome = "success", details = {} } = {}) {
@@ -1315,6 +1322,20 @@ function postingError(email, role) {
   return null;
 }
 
+function mentionsFor(text, channel) {
+  const roomIds = io.sockets.adapter.rooms.get(roomOf(channel)) ?? new Set();
+  const onlineNames = [...roomIds]
+    .map((id) => io.sockets.sockets.get(id)?.username)
+    .filter(Boolean);
+  return [
+    ...new Set(
+      [...(text || "").matchAll(/@([a-zA-Z0-9_]+)/g)]
+        .map((m) => m[1])
+        .filter((n) => onlineNames.some((u) => u.toLowerCase() === n.toLowerCase())),
+    ),
+  ];
+}
+
 async function deliverChannelMessage(sender, data, destination, { via = null } = {}) {
   const timestamp = new Date().toISOString();
   const logText = String(data.text || "[image]").replace(/[\r\n]+/g, " ");
@@ -1343,17 +1364,7 @@ async function deliverChannelMessage(sender, data, destination, { via = null } =
     replyTo,
     via,
   };
-  const roomIds = io.sockets.adapter.rooms.get(roomOf(destination)) ?? new Set();
-  const onlineNames = [...roomIds]
-    .map((id) => io.sockets.sockets.get(id)?.username)
-    .filter(Boolean);
-  message.mentions = [
-    ...new Set(
-      [...(data.text || "").matchAll(/@([a-zA-Z0-9_]+)/g)]
-        .map((m) => m[1])
-        .filter((n) => onlineNames.some((u) => u.toLowerCase() === n.toLowerCase())),
-    ),
-  ];
+  message.mentions = mentionsFor(data.text, destination);
   addMessage(message);
   const stored = getMessageById(message.id);
   for (const recipient of io.sockets.sockets.values()) {
@@ -1571,6 +1582,63 @@ function deleteChannelMessageAs(actorEmail, messageId) {
   deleteMessage(message.id);
   io.to(roomOf(message.channel)).emit("messageDeleted", message.id);
   return { message, isAuthor };
+}
+
+const PIN_ROLES = ["mod", "admin", "owner"];
+const MAX_TOPIC_LENGTH = 200;
+
+function channelTopics() {
+  return Object.fromEntries(listChannels().map((c) => [c.name, c.topic]));
+}
+
+function broadcastMessageUpdate(message) {
+  for (const s of io.sockets.sockets.values()) {
+    if (s.currentDm || s.currentChannel !== message.channel) continue;
+    const visible = channelMessageFor(message, s.userEmail);
+    if (visible) s.emit("messageUpdated", visible);
+  }
+}
+
+function editChannelMessageAs(email, messageId, text, { channel = null } = {}) {
+  const message = typeof messageId === "string" ? getMessageById(messageId) : null;
+  if (!message || message.system || (channel && message.channel !== channel)) throw actionError("message not found", 404);
+  if (message.ownerEmail !== email) throw actionError("you can only edit your own messages", 403);
+  const blocked = postingError(email, getRole(email));
+  if (blocked) throw actionError(blocked, 403);
+  if (typeof text !== "string") throw actionError("message must be text");
+  if (!text.trim() && !message.image) throw actionError("message is empty");
+  if (text === (message.text ?? "")) return message;
+  if (!checkRateLimit(email, "edit-message", 20, 60_000)) throw actionError("you're editing too fast, slow down", 429);
+  try {
+    validateMessageContent(text, null);
+  } catch (error) {
+    throw actionError(error.message, error.statusCode || 400);
+  }
+  editMessageText(message.id, text.trim() ? text : null, mentionsFor(text, message.channel), email);
+  appendFile("messages.log",
+    `${new Date().toISOString()}: ${email} (${message.username}) [edit ${message.id}]: ${text.replace(/[\r\n]+/g, " ")}\n`,
+  ).catch((error) => console.error("failed to log message edit:", error));
+  const updated = getMessageById(message.id);
+  broadcastMessageUpdate(updated);
+  return updated;
+}
+
+function setMessagePinnedAs(email, messageId, pinned, { channel = null } = {}) {
+  if (!PIN_ROLES.includes(getRole(email))) throw actionError("only moderators can pin messages", 403);
+  const message = typeof messageId === "string" ? getMessageById(messageId) : null;
+  if (!message || message.system || (channel && message.channel !== channel)) throw actionError("message not found", 404);
+  if (message.pinned === !!pinned) return message;
+  if (pinned) {
+    for (const previous of getPinnedMessages(message.channel)) {
+      setMessagePinned(previous.id, null);
+      broadcastMessageUpdate(getMessageById(previous.id));
+    }
+  }
+  setMessagePinned(message.id, pinned ? email : null);
+  const updated = getMessageById(message.id);
+  broadcastMessageUpdate(updated);
+  io.to(roomOf(message.channel)).emit("pinsChanged", message.channel);
+  return updated;
 }
 
 function channelHistoryFor(channel, email) {
@@ -1829,6 +1897,7 @@ function mcpMessage(message, email) {
     image: message.image ?? null,
     reply_to: (typeof message.reply_to === "string" ? message.reply_to : message.replyTo?.id) ?? null,
     sent_through_mcp: message.via === "mcp",
+    edited: (message.edited_at ?? message.editedAt) != null,
   };
 }
 
@@ -1849,7 +1918,7 @@ const mcpService = createMcpService({
   secretKey: process.env.CLERK_SECRET_KEY,
   checkRateLimit,
   actions: {
-    postChannelMessageAs, reactToMessage, deleteChannelMessageAs, renameUser, updateProfileAs,
+    postChannelMessageAs, reactToMessage, deleteChannelMessageAs, editChannelMessageAs, renameUser, updateProfileAs,
     applyStatus, applyNameColor, muteUser, unmuteUser, kickUser, banUser, unbanUser, setUserHidden,
   },
   data: {
@@ -1893,7 +1962,7 @@ const mcpService = createMcpService({
         show_last_seen: settings.showLastSeen,
       };
     },
-    channels: () => listChannels().map((channel) => channel.name),
+    channels: () => listChannels().map((channel) => ({ name: channel.name, topic: channel.topic })),
     readChannel(email, channel, { limit, before }) {
       if (!channelExists(channel)) throw actionError("channel not found", 404);
       const beforeTime = before ? getMessageById(before)?.time ?? null : null;
@@ -1902,7 +1971,7 @@ const mcpService = createMcpService({
     },
     search(email, query, { channel, limit }) {
       if (channel && !channelExists(channel)) throw actionError("channel not found", 404);
-      return { query, results: visibleChannelMessages(searchMessages(query, { channel: channel ?? null, limit }), email) };
+      return { query, results: visibleChannelMessages(searchMessages(query, { channel: channel ?? null, limit, viewerEmail: email }), email) };
     },
     onlineUsers: (email) => buildUserList(null)
       .filter((user) => user.online && !dmStore.hasBlock(email, user.email))
@@ -2025,6 +2094,7 @@ io.on("connection", (socket) => {
     "channels",
     listChannels().map((c) => c.name),
   );
+  socket.emit("channelTopics", channelTopics());
   // strip ownerEmail before sending history to client
   socket.emit(
     "history",
@@ -2432,6 +2502,60 @@ io.on("connection", (socket) => {
     io.to(roomOf(socket.currentChannel)).emit("messageDeleted", messageId);
   });
 
+  socket.on("editMessage", (payload) => {
+    if (socket.currentDm || !socket.currentChannel || !payload || typeof payload !== "object") return;
+    try {
+      editChannelMessageAs(socket.userEmail, payload.messageId, payload.text, { channel: socket.currentChannel });
+    } catch (error) {
+      if (!error.expose) console.error("edit message failed:", error);
+      socket.emit("commandError", error.expose ? error.message : "couldn't edit that message", "error");
+    }
+  });
+
+  socket.on("setPinned", (payload) => {
+    if (socket.currentDm || !socket.currentChannel || !payload || typeof payload !== "object") return;
+    const command = payload.pinned ? "pinmessage" : "unpinmessage";
+    try {
+      const message = setMessagePinnedAs(socket.userEmail, payload.messageId, !!payload.pinned, { channel: socket.currentChannel });
+      recordStaffAction(socket, command, {
+        target: message.ownerEmail || null,
+        details: { channel: message.channel, messageId: message.id },
+      });
+    } catch (error) {
+      if (!error.expose) console.error("pin message failed:", error);
+      if (error.statusCode === 403) {
+        recordStaffAction(socket, command, { target: "message", outcome: "denied", details: { channel: socket.currentChannel } });
+      }
+      socket.emit("commandError", error.expose ? error.message : "couldn't update pins", "error");
+    }
+  });
+
+  socket.on("searchMessages", (payload, ack) => {
+    if (typeof ack !== "function") return;
+    if (!payload || typeof payload !== "object" || typeof payload.query !== "string") return ack({ error: "invalid search" });
+    const query = payload.query.trim();
+    if (query.length < 2 || query.length > 100) return ack({ error: "search for 2 to 100 characters" });
+    const channel = typeof payload.channel === "string" ? payload.channel : null;
+    if (channel && !channelExists(channel)) return ack({ error: "channel not found" });
+    if (!checkRateLimit(socket.userEmail, "search", 40, 60_000)) return ack({ error: "you're searching too fast, slow down" });
+    const results = searchMessages(query, { channel, limit: 30, viewerEmail: socket.userEmail })
+      .map((row) => getMessageById(row.id))
+      .filter(Boolean)
+      .map((message) => channelMessageFor(message, socket.userEmail))
+      .filter(Boolean)
+      .map(({ reactions, replyTo, mentions, ...message }) => message);
+    ack({ query, results });
+  });
+
+  socket.on("getPins", () => {
+    if (socket.currentDm || !socket.currentChannel) return;
+    const channel = socket.currentChannel;
+    socket.emit("pins", {
+      channel,
+      messages: getPinnedMessages(channel).map((message) => channelMessageFor(message, socket.userEmail)).filter(Boolean),
+    });
+  });
+
   socket.on("toggleReaction", (payload) => {
     if (socket.currentDm || !socket.currentChannel || !payload || typeof payload !== "object") return;
     try {
@@ -2464,6 +2588,29 @@ io.on("connection", (socket) => {
     );
     socket.emit("switchedChannel", name);
     emitUserList();
+  });
+
+  socket.on("setChannelTopic", (payload) => {
+    if (!payload || typeof payload !== "object") return;
+    const channel = typeof payload.channel === "string" ? payload.channel : "";
+    if (!PIN_ROLES.includes(getRole(socket.userEmail))) {
+      recordStaffAction(socket, "channeltopic", { target: channel.slice(0, 80) || null, outcome: "denied" });
+      socket.emit("commandError", "only moderators can change the channel topic", "error");
+      return;
+    }
+    if (!channelExists(channel)) return socket.emit("commandError", "channel not found", "error");
+    if (typeof payload.topic !== "string" && payload.topic !== null) return;
+    const topic = (payload.topic ?? "").replace(/\s+/g, " ").trim();
+    if (topic.length > MAX_TOPIC_LENGTH) {
+      return socket.emit("commandError", `topics can be up to ${MAX_TOPIC_LENGTH} characters`, "error");
+    }
+    if (!checkRateLimit(socket.userEmail, "channel-topic", 10, 60_000)) {
+      return socket.emit("commandError", "you're changing topics too fast, slow down", "error");
+    }
+    const previous = listChannels().find((c) => c.name === channel)?.topic ?? null;
+    setChannelTopic(channel, topic || null);
+    recordStaffAction(socket, "channeltopic", { target: channel, details: { previousTopic: previous, topic: topic || null } });
+    io.emit("channelTopics", channelTopics());
   });
 
   socket.on("createChannel", (rawName) => {

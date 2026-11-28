@@ -220,6 +220,28 @@ try {
   db.exec("ALTER TABLE user_settings ADD COLUMN badge_display TEXT");
 } catch {}
 try {
+  db.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
+} catch {}
+try {
+  db.exec("ALTER TABLE channels ADD COLUMN topic TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE messages ADD COLUMN pinned_at INTEGER");
+} catch {}
+try {
+  db.exec("ALTER TABLE messages ADD COLUMN pinned_by TEXT");
+} catch {}
+db.exec(`
+  CREATE TABLE IF NOT EXISTS message_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL,
+    previous_text TEXT,
+    editor_email TEXT,
+    edited_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS message_edits_message ON message_edits (message_id);
+`);
+try {
   db.exec("ALTER TABLE messages ADD COLUMN avatar_url TEXT");
 } catch {}
 try {
@@ -327,6 +349,16 @@ const stmts = {
   `),
   deleteMessage: db.prepare(`DELETE FROM messages WHERE id = ?`),
   clearMessages: db.prepare(`DELETE FROM messages WHERE channel = ?`),
+  deleteMessageEdits: db.prepare(`DELETE FROM message_edits WHERE message_id = ?`),
+  deleteChannelMessageEdits: db.prepare(
+    `DELETE FROM message_edits WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`,
+  ),
+  insertMessageEdit: db.prepare(
+    `INSERT INTO message_edits (message_id, previous_text, editor_email, edited_at) VALUES (?, ?, ?, ?)`,
+  ),
+  updateMessageText: db.prepare(`UPDATE messages SET text = ?, mentions = ?, edited_at = ? WHERE id = ?`),
+  setMessagePin: db.prepare(`UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?`),
+  getPinnedIds: db.prepare(`SELECT id FROM messages WHERE channel = ? AND pinned_at IS NOT NULL ORDER BY pinned_at DESC`),
 
   // Reactions
   insertReaction: db.prepare(
@@ -359,7 +391,7 @@ const stmts = {
 
   // Channels
   listChannels: db.prepare(
-    `SELECT name, created_at FROM channels ORDER BY created_at ASC`,
+    `SELECT name, created_at, topic FROM channels ORDER BY created_at ASC`,
   ),
   getChannel: db.prepare(`SELECT name FROM channels WHERE name = ?`),
   insertChannel: db.prepare(
@@ -579,6 +611,8 @@ function mapMessageRow(row) {
     verified: badges.verified,
     redVerified: badges.redVerified,
     via: row.via ?? null,
+    editedAt: row.edited_at ?? null,
+    pinned: row.pinned_at != null,
     replyTo: row.reply_to
       ? {
           id: row.reply_to,
@@ -640,7 +674,12 @@ export function listChannels() {
       name: r.name,
       createdAt: r.created_at,
       createdBy: r.created_by,
+      topic: r.topic ?? null,
     }));
+}
+
+export function setChannelTopic(name, topic) {
+  db.prepare("UPDATE channels SET topic = ? WHERE name = ?").run(topic, name);
 }
 
 export function channelExists(name) {
@@ -663,6 +702,25 @@ export function deleteChannel(name) {
 export function getMessageById(id) {
   const row = stmts.getMessageById.get(id);
   return row ? mapMessageRow(row) : null;
+}
+
+export function editMessageText(id, text, mentions, editorEmail) {
+  return db.transaction(() => {
+    const current = db.prepare("SELECT text FROM messages WHERE id = ?").get(id);
+    if (!current) return null;
+    const editedAt = Date.now();
+    stmts.insertMessageEdit.run(id, current.text, editorEmail, editedAt);
+    stmts.updateMessageText.run(text, JSON.stringify(mentions), editedAt, id);
+    return editedAt;
+  })();
+}
+
+export function setMessagePinned(id, pinnedBy) {
+  stmts.setMessagePin.run(pinnedBy ? Date.now() : null, pinnedBy ?? null, id);
+}
+
+export function getPinnedMessages(channel) {
+  return stmts.getPinnedIds.all(channel).map(row => getMessageById(row.id)).filter(Boolean);
 }
 
 export function addMessage(msg) {
@@ -690,6 +748,7 @@ export function addMessage(msg) {
 export function deleteMessage(id) {
   db.transaction(() => {
     stmts.deleteMessageReactions.run(id);
+    stmts.deleteMessageEdits.run(id);
     stmts.deleteMessage.run(id);
   })();
 }
@@ -697,6 +756,7 @@ export function deleteMessage(id) {
 export function clearMessages(channel = "main") {
   db.transaction(() => {
     stmts.deleteChannelReactions.run(channel);
+    stmts.deleteChannelMessageEdits.run(channel);
     stmts.clearMessages.run(channel);
   })();
 }
@@ -1601,17 +1661,19 @@ export function setMcpConnectionRevoked(email, clientId, revoked) {
 }
 
 export function getChannelMessages(channel, { before = null, limit = 50 } = {}) {
-  const rows = db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via
+  const rows = db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via, edited_at
     FROM messages WHERE channel = ? AND COALESCE(system, 0) = 0 AND (? IS NULL OR time < ?)
     ORDER BY time DESC LIMIT ?`).all(channel, before, before, limit);
   return rows.reverse();
 }
 
-export function searchMessages(query, { channel = null, limit = 25 } = {}) {
+export function searchMessages(query, { channel = null, limit = 25, viewerEmail = null } = {}) {
   const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via
+  return db.prepare(`SELECT id, username, text, image, owner_email, time, channel, reply_to, via, edited_at
     FROM messages WHERE COALESCE(system, 0) = 0 AND text LIKE ? ESCAPE '\\' AND (? IS NULL OR channel = ?)
-    ORDER BY time DESC LIMIT ?`).all(pattern, channel, channel, limit);
+      AND (? IS NULL OR owner_email IS NULL
+        OR owner_email NOT IN (SELECT blocked FROM dm_blocks WHERE blocker = ?))
+    ORDER BY time DESC LIMIT ?`).all(pattern, channel, channel, viewerEmail, viewerEmail, limit);
 }
 
 export function exportUserData(email) {
@@ -1668,6 +1730,8 @@ export function deleteUserData(email) {
   db.transaction(() => {
     db.prepare(`UPDATE messages SET username = 'deleted user', owner_email = NULL, avatar_url = NULL,
       color = NULL, is_verified = 0, is_token = 0 WHERE owner_email = ?`).run(email);
+    db.prepare("UPDATE messages SET pinned_by = NULL WHERE pinned_by = ?").run(email);
+    db.prepare("DELETE FROM message_edits WHERE editor_email = ?").run(email);
     for (const row of db.prepare("SELECT id, payload_json FROM dm_messages WHERE owner_email = ? AND deleted = 0").all(email)) {
       const payload = JSON.parse(row.payload_json);
       Object.assign(payload, { username: "deleted user", avatar: null, color: null,

@@ -229,7 +229,7 @@ export function createMcpService(deps) {
 
     tool("list_channels", {
       title: "List channels",
-      description: "Every public channel in chat™.",
+      description: "Every public channel in chat™, with its topic.",
       annotations: readOnly,
     }, () => ({ channels: data.channels() }));
 
@@ -300,6 +300,16 @@ export function createMcpService(deps) {
     }, ({ message_id: messageId, emoji }) => {
       actions.reactToMessage(ctx.email, ctx.role, { messageId, emoji, mode: "remove" });
       return { removed: true };
+    });
+
+    tool("edit_message", {
+      title: "Edit a channel message",
+      description: "Replace the text of one of your own channel messages. It shows an \"edited\" label.",
+      inputSchema: { message_id: z.string().max(80), text: z.string().min(1).max(2000) },
+      annotations: writes,
+    }, ({ message_id: messageId, text }) => {
+      const message = actions.editChannelMessageAs(ctx.email, messageId, text);
+      return { edited: true, message_id: message.id, channel: message.channel };
     });
 
     tool("delete_message", {

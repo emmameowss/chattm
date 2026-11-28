@@ -475,6 +475,12 @@
             <button type="button" id="ctx-react-btn">
                 <i class="ti ti-mood-plus"></i> add reaction
             </button>
+            <button type="button" id="ctx-edit-btn">
+                <i class="ti ti-pencil"></i> edit message
+            </button>
+            <button type="button" id="ctx-pin-btn">
+                <i class="ti ti-pin"></i> pin message
+            </button>
             <button type="button" id="ctx-report-btn">
                 <i class="ti ti-flag"></i> report message
             </button>
@@ -513,6 +519,35 @@
                 <div class="report-dialog-footer"><span id="report-privacy-note">only moderators and admins can see this report.</span><div><button type="button" id="report-dialog-cancel">cancel</button><button type="submit" id="report-submit">send report</button></div></div>
             </form>
         </dialog>
+        <div id="channel-header">
+            <span id="channel-header-name"></span>
+            <span id="channel-topic" class="channel-topic"></span>
+            <button type="button" id="channel-topic-edit" class="channel-topic-edit" aria-label="edit channel topic" hidden><i class="ti ti-pencil" aria-hidden="true"></i></button>
+            <form id="channel-topic-form" class="channel-topic-form" hidden>
+                <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
+            </form>
+            <div id="message-search">
+                <form id="message-search-form" role="search">
+                    <button type="button" id="message-search-toggle" aria-label="search messages" aria-expanded="false" aria-controls="message-search-input"><i class="ti ti-search" aria-hidden="true"></i></button>
+                    <input type="text" id="message-search-input" maxlength="100" placeholder="search messages" aria-label="search messages" aria-controls="message-search-results" autocomplete="off" tabindex="-1" />
+                </form>
+                <div id="message-search-results" role="dialog" aria-label="search results" hidden>
+                    <div class="search-results-header">
+                        <span id="search-results-title" aria-live="polite"></span>
+                        <label class="search-scope"><input type="checkbox" id="search-all-channels" /> all channels</label>
+                    </div>
+                    <div id="search-results-list"></div>
+                </div>
+            </div>
+        </div>
+        <div id="pinned-bar" hidden>
+            <i class="ti ti-pin pinned-bar-icon" aria-hidden="true"></i>
+            <button type="button" id="pinned-bar-jump" class="pinned-bar-body" aria-label="jump to pinned message">
+                <span id="pinned-bar-name" class="pinned-bar-name"></span>
+                <span id="pinned-bar-text" class="pinned-bar-text"></span>
+            </button>
+            <button type="button" id="pinned-bar-unpin" class="pinned-bar-unpin" aria-label="unpin message" hidden><i class="ti ti-x" aria-hidden="true"></i></button>
+        </div>
         <div id="dm-header" hidden>
             <button type="button" id="dm-peer-btn"></button>
             <span id="dm-block-status" role="status"></span>
