@@ -119,6 +119,7 @@ import {
 } from "./db.js";
 import { createDmService } from "./dm.js";
 import { createMcpService } from "./mcp.js";
+import { imageTypeOf } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const httpServer = createServer();
@@ -186,20 +187,6 @@ function emojiStorageKey(publicUrl) {
   const key = publicUrl.slice(prefix.length).split('?')[0];
   if (!key.startsWith('emojis/')) throw new Error('invalid emoji storage key');
   return key;
-}
-
-function emojiImageType(buffer) {
-  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
-    return {mime: 'image/png', ext: '.png'};
-  }
-  const gif = buffer.subarray(0, 6).toString('ascii');
-  if (gif === 'GIF87a' || gif === 'GIF89a') return {mime: 'image/gif', ext: '.gif'};
-  if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF'
-      && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return {mime: 'image/webp', ext: '.webp'};
-  if (buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) {
-    return {mime: 'image/jpeg', ext: '.jpg'};
-  }
-  return null;
 }
 
 // sync emojis from S3 emojis/ folder into DB on startup
@@ -3952,7 +3939,7 @@ httpServer.on("request", async (req, res) => {
           return;
         }
         const body = await readFile(file.filepath);
-        const type = emojiImageType(body);
+        const type = imageTypeOf(body);
         if (!type || body.length > maxFileSize || file.mimetype !== type.mime) {
           send(400, {success: false, error: "upload a PNG, GIF, WebP, or JPEG image up to 2 MB"});
           return;

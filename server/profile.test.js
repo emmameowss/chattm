@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseThemePresetIds, validateTheme, validateFocus, canViewProfile, imageTypeOf } from "./profile.js";
+
+const ids = parseThemePresetIds('{ value: "flag:trans", x }, { value: "gradient:ice" }');
+
+test("parseThemePresetIds collects every value", () => {
+  assert.deepEqual(ids, new Set(["flag:trans", "gradient:ice"]));
+});
+
+test("validateTheme lowercases custom colours", () => {
+  assert.deepEqual(validateTheme({ top: "#AABBCC", bottom: "#000000" }, ids), { top: "#aabbcc", bottom: "#000000", preset: null });
+});
+
+test("validateTheme treats null and empty as cleared", () => {
+  const empty = { top: null, bottom: null, preset: null };
+  assert.deepEqual(validateTheme(null, ids), empty);
+  assert.deepEqual(validateTheme({}, ids), empty);
+});
+
+test("validateTheme preset wins over colours", () => {
+  assert.deepEqual(validateTheme({ preset: "flag:trans", top: "#ffffff" }, ids), { top: null, bottom: null, preset: "flag:trans" });
+});
+
+test("validateTheme rejects bad input", () => {
+  assert.throws(() => validateTheme({ preset: "flag:nope" }, ids));
+  assert.throws(() => validateTheme({ top: "red", bottom: "#000000" }, ids));
+  assert.throws(() => validateTheme({ top: "#000000" }, ids));
+});
+
+test("validateFocus rounds and clamps", () => {
+  assert.deepEqual(validateFocus(-5, 140), { x: 0, y: 100 });
+  assert.deepEqual(validateFocus("a", 33.6), { x: 50, y: 34 });
+});
+
+test("canViewProfile respects blocks in both directions", () => {
+  const hasBlock = (a, b) => a === "owner" && b === "viewer";
+  assert.equal(canViewProfile("viewer", "owner", hasBlock), false);
+  assert.equal(canViewProfile("owner", "viewer", hasBlock), false);
+  assert.equal(canViewProfile("owner", "owner", hasBlock), true);
+  assert.equal(canViewProfile("a", "b", () => false), true);
+});
+
+test("imageTypeOf detects image headers", () => {
+  const pad = Buffer.alloc(16);
+  assert.equal(imageTypeOf(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pad])).mime, "image/png");
+  assert.equal(imageTypeOf(Buffer.concat([Buffer.from("GIF89a"), pad])).mime, "image/gif");
+  assert.equal(imageTypeOf(Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), pad])).mime, "image/webp");
+  assert.equal(imageTypeOf(Buffer.concat([Buffer.from([255, 216, 255]), pad])).mime, "image/jpeg");
+  assert.equal(imageTypeOf(Buffer.from("hello")), null);
+});
