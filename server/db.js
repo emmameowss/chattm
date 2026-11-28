@@ -17,7 +17,6 @@ db.exec(`
     owner_email TEXT,
     time INTEGER,
     is_token INTEGER DEFAULT 0,
-    is_guest INTEGER DEFAULT 0,
     color TEXT,
     system INTEGER DEFAULT 0,
     mentions TEXT DEFAULT '[]'
@@ -26,8 +25,6 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL,
-    guest INTEGER DEFAULT 0,
-    expires TEXT,
     ip TEXT
   );
 
@@ -320,8 +317,8 @@ if (!db.prepare("SELECT 1 FROM settings WHERE key = 'red_verified_color_migrated
 
 const stmts = {
   insertMessage: db.prepare(`
-    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, is_guest, color, system, mentions, avatar_url, is_verified, reply_to, channel, via)
-    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @is_guest, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel, @via)
+    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, color, system, mentions, avatar_url, is_verified, reply_to, channel, via)
+    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel, @via)
   `),
   getMessages: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
@@ -433,10 +430,9 @@ const stmts = {
   // Sessions
   getSession: db.prepare(`SELECT * FROM sessions WHERE id = ?`),
   upsertSession: db.prepare(
-    `INSERT OR REPLACE INTO sessions (id, email, guest, expires, ip, clerk_id, clerk_session_id, role) VALUES (@id, @email, @guest, @expires, @ip, @clerk_id, @clerk_session_id, @role)`,
+    `INSERT OR REPLACE INTO sessions (id, email, ip, clerk_id, clerk_session_id, role) VALUES (@id, @email, @ip, @clerk_id, @clerk_session_id, @role)`,
   ),
   deleteSession: db.prepare(`DELETE FROM sessions WHERE id = ?`),
-  deleteAllGuestSessions: db.prepare(`DELETE FROM sessions WHERE guest = 1`),
   getLastIpByEmail: db.prepare(
     `SELECT ip FROM sessions WHERE email = ? AND ip IS NOT NULL ORDER BY rowid DESC LIMIT 1`,
   ),
@@ -532,7 +528,7 @@ const stmts = {
 
   // Stats
   countUsers: db.prepare(
-    `SELECT COUNT(DISTINCT email) AS n FROM sessions WHERE email NOT LIKE '%@guest'`,
+    `SELECT COUNT(DISTINCT email) AS n FROM sessions WHERE clerk_id IS NOT NULL`,
   ),
   countMessages: db.prepare(
     `SELECT COUNT(*) AS n FROM messages WHERE system = 0`,
@@ -609,7 +605,7 @@ const stmts = {
     LEFT JOIN verified_users v ON v.email = p.email
     LEFT JOIN red_verified_users rv ON rv.email = p.email
     LEFT JOIN roles r on r.email = p.email
-    WHERE p.last_seen > ? AND u.email NOT LIKE '%@guest'
+    WHERE p.last_seen > ?
     ORDER BY p.last_seen DESC LIMIT 100
   `),
 
@@ -665,7 +661,6 @@ function mapMessageRow(row) {
     ownerEmail: row.owner_email,
     time: row.time,
     isToken: badges.owner,
-    isGuest: !!row.is_guest,
     color: row.color,
     system: !!row.system,
     channel: row.channel ?? "main",
@@ -795,7 +790,6 @@ export function addMessage(msg) {
     owner_email: msg.ownerEmail ?? null,
     time: msg.time,
     is_token: msg.isToken ? 1 : 0,
-    is_guest: msg.isGuest ? 1 : 0,
     color: msg.color ?? null,
     system: msg.system ? 1 : 0,
     mentions: JSON.stringify(msg.mentions ?? []),
@@ -831,8 +825,6 @@ export function getSession(id) {
   if (!row) return null;
   return {
     email: row.email,
-    guest: !!row.guest,
-    expires: row.expires,
     ip: row.ip,
     clerkId: row.clerk_id ?? null,
     clerkSessionId: row.clerk_session_id ?? null,
@@ -844,8 +836,6 @@ export function saveSession(id, data) {
   stmts.upsertSession.run({
     id,
     email: data.email,
-    guest: data.guest ? 1 : 0,
-    expires: data.expires ?? null,
     ip: data.ip ?? null,
     clerk_id: data.clerkId ?? null,
     clerk_session_id: data.clerkSessionId ?? null,
@@ -855,10 +845,6 @@ export function saveSession(id, data) {
 
 export function deleteSession(id) {
   stmts.deleteSession.run(id);
-}
-
-export function deleteAllGuestSessions() {
-  stmts.deleteAllGuestSessions.run();
 }
 
 export function getLastIpByEmail(email) {
@@ -1455,7 +1441,6 @@ export async function migrateFromFiles() {
               owner_email: m.ownerEmail ?? null,
               time: m.time ?? Date.now(),
               is_token: m.isToken ? 1 : 0,
-              is_guest: m.isGuest ? 1 : 0,
               color: m.color ?? null,
               system: m.system ? 1 : 0,
             });
@@ -1467,26 +1452,7 @@ export async function migrateFromFiles() {
     }
   }
 
-  if (existsSync("sessions.json")) {
-    const data = await tryJSON("sessions.json");
-    if (data && typeof data === "object") {
-      const insert = db.transaction(() => {
-        for (const [id, s] of Object.entries(data)) {
-          try {
-            stmts.upsertSession.run({
-              id,
-              email: s.email,
-              guest: s.guest ? 1 : 0,
-              expires: s.expires ?? null,
-              ip: s.ip ?? null,
-            });
-          } catch {}
-        }
-      });
-      insert();
-      migrated.push("sessions.json");
-    }
-  }
+
 
   if (existsSync("colors.json")) {
     const data = await tryJSON("colors.json");

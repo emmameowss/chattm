@@ -24,4 +24,4 @@ written at 5am because I was bored
 * `/hide [username]` - hides a person from the user list
 * `/unhide [username]` - unhides a person from the user list
 
-name colors, guest access and emoji syncing are in the admin panel
+name colors and emoji syncing are in the admin panel

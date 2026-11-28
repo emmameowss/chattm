@@ -2,7 +2,7 @@
 export function createAdminSecurity({ clerk }) {
 
   async function check(sessionId, user) {
-    if (!user || user.guest || !user.clerkId || !user.clerkSessionId) {
+    if (!user || !user.clerkId || !user.clerkSessionId) {
       return { allowed: false, error: "sign_in_required" };
     }
     try {

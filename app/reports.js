@@ -245,7 +245,6 @@ function renderReportDetails(report) {
   const reporter = detailSection('reporter');
   detailField(reporter, 'username', report.reporterUsername || 'unknown');
   detailField(reporter, 'email', report.reporterEmail);
-  detailField(reporter, 'account type', report.reporterEmail?.endsWith('@guest') ? 'guest' : 'registered');
 
   const target = detailSection('reported account');
   detailField(target, 'username', report.targetUsername || 'unknown');

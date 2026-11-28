@@ -36,8 +36,6 @@ const actionLabels = {
   'emoji.delete': 'delete emoji',
   'emoji.reload': 'reload emojis',
   'emoji.replace': 'replace emoji image',
-  'guests.disable': 'disable guest access',
-  'guests.enable': 'enable guest access',
   'maintenance.disable': 'disable maintenance',
   'maintenance.enable': 'enable maintenance',
   'maintenance.change': 'change maintenance state',

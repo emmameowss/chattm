@@ -180,11 +180,10 @@ function buildActions(data, mode, handlers, isSelf) {
     if (handlers.onSetStatus) actions.appendChild(button("profile-status-btn", "set status", () => handlers.onSetStatus(data)));
     return actions;
   }
-  const interactive = !data.isGuest;
-  if (interactive && handlers.onMessage) {
+  if (handlers.onMessage) {
     actions.appendChild(button("profile-message-btn", "message", () => handlers.onMessage(data)));
   }
-  const more = buildMore(data, handlers, interactive);
+  const more = buildMore(data, handlers, true);
   if (more) actions.appendChild(more);
   return actions;
 }
@@ -231,7 +230,7 @@ export function statusExpiry(choice, now = Date.now()) {
 
 function buildStatus(data, handlers) {
   const status = el("div", "profile-status");
-  const custom = data.isGuest ? null : data.customStatus;
+  const custom = data.customStatus;
   if (!custom || (!custom.emoji && !custom.text)) {
     status.hidden = true;
     return status;
@@ -255,7 +254,7 @@ export function renderProfile(root, data, mode, handlers = {}) {
     return;
   }
   const isSelf = handlers.isSelf ?? (handlers.self ? String(handlers.self).toLowerCase() === String(data.username).toLowerCase() : false);
-  const theme = data.isGuest ? null : data.theme;
+  const theme = data.theme;
   const background = themeBackground(theme, list);
   root.className = `profile profile-${mode}`;
   if (background) {
@@ -264,7 +263,7 @@ export function renderProfile(root, data, mode, handlers = {}) {
   }
   root.style.background = background || "";
 
-  const banner = buildBanner(data, list, !!data.isGuest);
+  const banner = buildBanner(data, list, false);
   const head = el("div", "profile-head");
   head.appendChild(buildAvatar(data, presenceOf(data, isSelf)));
   const identity = el("div", "profile-identity");

@@ -19,7 +19,7 @@ export function createDmService(deps) {
     getEmailByUsername, checkRateLimit, validateContent, consumeCooldown, s3, getReportById } = deps;
   const privateBucket = () => deps.privateBucket();
   function actor(user) {
-    if (!user || user.guest || user.email.endsWith('@guest')) fail('sign in with a registered account', 401);
+    if (!user) fail('sign in with an account', 401);
     if (deps.sessionAllowed && !deps.sessionAllowed(user)) fail('session expired', 401);
     if (isBanned(user.email)) fail('banned');
     return user.email;
@@ -73,7 +73,7 @@ export function createDmService(deps) {
     for (const socket of io.sockets.sockets.values()) {
       // Recheck local session revocation before sending private content.
       const session = getSession(socket.handshake.auth.session);
-      if (socket.userEmail === email && session?.email === email && !session.guest && !isBanned(email) && (!deps.sessionAllowed || deps.sessionAllowed(session))) socket.emit(event, payload);
+      if (socket.userEmail === email && session?.email === email && !isBanned(email) && (!deps.sessionAllowed || deps.sessionAllowed(session))) socket.emit(event, payload);
     }
   }
   function update(email) { emitUser(email, 'dmList', store.list(email).map(c => summary(c, email))); }
@@ -91,7 +91,7 @@ export function createDmService(deps) {
   function openConversation(email, payload) {
     if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
     const other = getEmailByUsername(payload.username);
-    if (!other || other.endsWith('@guest') || other === email || isBanned(other)) fail('account unavailable', 404);
+    if (!other || other === email || isBanned(other)) fail('account unavailable', 404);
     if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many conversations', 429);
     if (deps.canMessage && !deps.canMessage(email, other) && !store.list(email).some(c => peer(c, email) === other))
       fail("this account isn't accepting messages");
@@ -135,7 +135,7 @@ export function createDmService(deps) {
     const message = store.addMessage(conversation.id, email, randomUUID(), {
       ...profile, text: outgoingText || null,
       image: attachment ? isMedia ? url : null : payload.image || null,
-      attachmentId: attachment?.id || null, replyTo, mentions: [], isGuest: false, via,
+      attachmentId: attachment?.id || null, replyTo, mentions: [], via,
     }, attachment?.id);
     for (const participant of [conversation.participant_a, conversation.participant_b]) {
       emitUser(participant, 'dmMessage', publicMessage(message, participant));
@@ -145,7 +145,7 @@ export function createDmService(deps) {
   }
 
   function attach(socket) {
-    if (!socket.userEmail.endsWith('@guest')) update(socket.userEmail);
+    update(socket.userEmail);
     const on = (event, handler) => socket.on(event, (payload = {}, ack) => {
       if (typeof ack !== 'function') return;
       try {
@@ -200,7 +200,7 @@ export function createDmService(deps) {
     on('dmBlockUser', (email, payload) => {
       if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
       const other = getEmailByUsername(payload.username);
-      if (!other || other.endsWith('@guest') || other === email) fail('no account with that username', 404);
+      if (!other || other === email) fail('no account with that username', 404);
       if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many requests', 429);
       const conversation = store.open(randomUUID(), email, other);
       store.setBlock(email, other, true);

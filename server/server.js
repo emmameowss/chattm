@@ -81,7 +81,6 @@ import {
   getSetting,
   setSetting,
   migrateFromFiles,
-  deleteAllGuestSessions,
   getLastIpByEmail,
   getStoredUsername,
   saveUsername,
@@ -541,10 +540,6 @@ const commands = {
         socket.emit("commandError", "invalid username", 'error');
         return;
       }
-      if (socket.userEmail.endsWith("@guest")) {
-        socket.emit("commandError", "guests cannot change their username", 'error');
-        return;
-      }
       if (usernameTaken(nick, socket.userEmail)) {
         socket.emit("commandError", `the username "${nick}" is already taken`, 'error');
         return;
@@ -635,7 +630,6 @@ const commands = {
 commands["/colour"] = commands["/color"];
 
 let chatMuted = getSetting("chat_muted") === "1";
-let guestsDisabled = getSetting("guests_disabled") === "1";
 let status = "";
 let maintenance = getSetting("maintenance") === "1";
 let reason = getSetting("maintenance_reason") ?? "";
@@ -796,16 +790,13 @@ function recordReportAction(user, role, action, target, outcome = "success", det
   }
 }
 
-// resolve the cookie session, mirroring the socket middleware's guest-expiry check
+// Resolve a current Clerk-backed cookie session.
 function getRequestUser(req) {
   const sessionId = parseCookies(req).session;
   if (!sessionId) return null;
   const user = getSession(sessionId);
   if (!user) return null;
-  if (user.guest) {
-    const today = new Date().toISOString().slice(0, 10);
-    if (user.expires !== today) return null;
-  }
+  if (!user.clerkId || !user.clerkSessionId) return null;
   return user;
 }
 
@@ -1047,7 +1038,6 @@ function buildUserList(channel = "main", includeHidden = false) {
         email: s.userEmail,
         color: s.cachedColor ?? null,
         avatar: s.cachedAvatar ?? null,
-        guest: s.userEmail.endsWith("@guest"),
         role: s.userRole ?? "user",
         ...publicBadges(s.userEmail, { owner: s.userRole === "owner", verified: s.cachedVerified, redVerified: s.cachedRedVerified }),
         status: !includeHidden && isInvisible(s.userEmail) ? "offline" : s.cachedStatus ?? "online",
@@ -1067,7 +1057,6 @@ function buildUserList(channel = "main", includeHidden = false) {
       email: row.email,
       color: row.color ?? null,
       avatar: row.avatar ?? null,
-      guest: false,
       role: row.role ?? "user",
       ...publicBadges(row.email, { owner: row.role === "owner", verified: row.verified, redVerified: row.red_verified }),
       status: !includeHidden && ["invisible", "offline"].includes(row.status) ? "offline" : row.status ?? "online",
@@ -1152,7 +1141,6 @@ async function buildAdminUserList() {
       email,
       color: current?.color ?? getColor(email) ?? null,
       avatar: clerkAvatar ?? current?.avatar ?? getAvatar(email) ?? null,
-      guest: false,
       isOwner: role === "owner",
       role,
       verified: current?.verified ?? isVerified(email),
@@ -1160,23 +1148,6 @@ async function buildAdminUserList() {
       status: current?.status ?? getProfileData(email).status ?? "offline",
       online: current?.online ?? false,
       createdAt: clerkUser.createdAt ?? current?.createdAt ?? null,
-    });
-  }
-
-  for (const email of getHiddenUsers()) {
-    if (!email.endsWith("@guest") || usersByEmail.has(email)) continue;
-    usersByEmail.set(email, {
-      username: getStoredUsername(email) ?? email.slice(0, -"@guest".length),
-      email,
-      color: getColor(email) ?? null,
-      avatar: getAvatar(email) ?? null,
-      guest: true,
-      isOwner: false,
-      role: "user",
-      verified: false,
-      redVerified: false,
-      status: "offline",
-      online: false,
     });
   }
 
@@ -1197,7 +1168,6 @@ function paginateAdminUsers(users, request = {}) {
   const roles = new Set(["user", "mod", "admin", "owner"]);
   const view = views.has(request.view) ? request.view : "all";
   const role = roles.has(request.role) ? request.role : "all";
-  const type = ["guest", "registered"].includes(request.type) ? request.type : "all";
   const sort = ["newest", "online", "asc", "desc"].includes(request.sort) ? request.sort : "newest";
   const query = typeof request.query === "string" ? request.query.trim().toLocaleLowerCase() : "";
   const pageSizeValue = Number(request.pageSize);
@@ -1219,8 +1189,6 @@ function paginateAdminUsers(users, request = {}) {
     if (view === "banned" && !user.banned) return false;
     if (view === "hidden" && !user.hidden) return false;
     if (role !== "all" && user.role !== role) return false;
-    if (type === "guest" && !user.guest) return false;
-    if (type === "registered" && user.guest) return false;
     if (query && !`${user.username} ${user.email}`.toLocaleLowerCase().includes(query)) return false;
     return true;
   });
@@ -1358,7 +1326,6 @@ async function deliverChannelMessage(sender, data, destination, { via = null } =
     time: Date.now(),
     channel: destination,
     isToken: sender.role === "owner",
-    isGuest: sender.email.endsWith("@guest"),
     color: getColor(sender.email) ?? null,
     avatar: getAvatar(sender.email) ?? null,
     verified: isVerified(sender.email),
@@ -1423,7 +1390,7 @@ function applyStatus(email, status) {
   const value = status === "offline" ? "invisible" : status;
   if (!["online", "idle", "dnd", "invisible"].includes(value)) throw actionError("choose a valid status");
   setProfileStatus(email, value);
-  if (value !== "invisible" && !email.endsWith("@guest")) setLastSeen(email);
+  if (value !== "invisible") setLastSeen(email);
   let username = getStoredUsername(email);
   forEachUserSocket(email, (session) => {
     session.cachedStatus = value;
@@ -1684,7 +1651,7 @@ function announceProfileChange(email) {
 }
 
 function setCustomStatusFor(email, payload) {
-  if (!email || email.endsWith("@guest")) throw actionError("guests can't set a custom status", 403);
+  if (!email) throw actionError("sign in to set a custom status", 403);
   if (!checkRateLimit(email, "custom-status", 20, 60_000)) throw actionError("you're changing your status too fast, slow down", 429);
   const input = payload && typeof payload === "object" ? payload : {};
   let status;
@@ -1716,7 +1683,7 @@ function clearUserCustomStatus(actorEmail, targetEmail) {
 }
 
 function customStatusFor(email, { includeHidden = false } = {}) {
-  if (!email || email.endsWith("@guest")) return null;
+  if (!email) return null;
   if (!includeHidden && isInvisible(email)) return null;
   return activeCustomStatus(getProfileData(email), Date.now());
 }
@@ -1765,9 +1732,9 @@ io.use(async (socket, next) => {
   const sessionId = socket.handshake.auth.session;
   const user = getSession(sessionId);
   if (!user) return next(new Error("not authenticated"));
-  // a signed-in (non-guest) user whose Clerk session has expired/been revoked
+  // A user whose Clerk session has expired or been revoked loses the chat session too.
   // loses the chat session too
-  if (!user.guest && user.clerkSessionId) {
+  if (user.clerkSessionId && user.clerkId) {
     if (!(await isClerkSessionActive(user.clerkSessionId))) {
       deleteSession(sessionId);
       return next(new Error("session expired"));
@@ -1780,13 +1747,9 @@ io.use(async (socket, next) => {
   }
   if (isIpBanned(ip)) return next(new Error("banned"));
 
-  // guest expiry stuff
-  if (user.guest) {
-    const today = new Date().toISOString().slice(0, 10);
-    if (user.expires !== today) {
-      deleteSession(sessionId);
-      return next(new Error("not authenticated"));
-    }
+  if (!user.clerkSessionId || !user.clerkId) {
+    deleteSession(sessionId);
+    return next(new Error("not authenticated"));
   }
   socket.userEmail = user.email;
   socket.clerkId = user.clerkId ?? null;
@@ -2035,7 +1998,7 @@ const mcpService = createMcpService({
     },
     onlineUsers: (email) => buildUserList(null)
       .filter((user) => user.online && canViewProfile(email, user.email, dmStore.hasBlock))
-      .map((user) => ({ username: user.username, status: user.status, role: user.role, guest: user.guest })),
+      .map((user) => ({ username: user.username, status: user.status, role: user.role })),
     userProfile(email, name) {
       const target = getEmailByUsername(name);
       if (!target) throw actionError(`no user called ${name}`, 404);
@@ -2137,7 +2100,7 @@ const mcpService = createMcpService({
 
 function refreshDmProfiles() {
   const emails = new Set([...io.sockets.sockets.values()].map(socket => socket.userEmail));
-  for (const email of emails) if (!email.endsWith("@guest")) directMessages.update(email);
+  for (const email of emails) directMessages.update(email);
 }
 
 io.on("connection", (socket) => {
@@ -2145,7 +2108,7 @@ io.on("connection", (socket) => {
     socket.handshake.headers["x-forwarded-for"]?.split(",")[0].trim() ||
     socket.handshake.address;
   console.log(`${socket.userEmail} connected`);
-  if (!socket.userEmail.endsWith("@guest") && !isInvisible(socket.userEmail)) setLastSeen(socket.userEmail);
+  if (!isInvisible(socket.userEmail)) setLastSeen(socket.userEmail);
   // everyone starts in the default channel
   socket.currentChannel = "main";
   socket.join(roomOf("main"));
@@ -2164,7 +2127,6 @@ io.on("connection", (socket) => {
   socket.emit("init", {
     verified: isVerified(socket.userEmail),
     redVerified: isRedVerified(socket.userEmail),
-    dmAvailable: !socket.userEmail.endsWith("@guest"),
     isOwner: ["owner"].includes(socket.userRole),
     role: socket.userRole ?? 'user',
     badgeDisplay: getUserSettings(socket.userEmail).badgeDisplay,
@@ -2180,17 +2142,9 @@ io.on("connection", (socket) => {
     deleteColor(socket.userEmail);
   }
 
-  if (socket.userEmail.endsWith("@guest")) {
-    const saved = getStoredUsername(socket.userEmail);
-    const guestUsername = saved || socket.userEmail.replace("@guest", "");
-    socket.username = guestUsername;
-    socket.emit("savedUsername", guestUsername);
-    emitUserList(socket.currentChannel);
-  } else {
-    const saved = getStoredUsername(socket.userEmail);
-    if (saved) socket.username = saved;
-    socket.emit("savedUsername", saved);
-  }
+  const saved = getStoredUsername(socket.userEmail);
+  if (saved) socket.username = saved;
+  socket.emit("savedUsername", saved);
   emitOnlineUserCount();
   socket.cachedAvatar = getAvatar(socket.userEmail);
   socket.cachedColor = getColor(socket.userEmail);
@@ -2231,7 +2185,6 @@ io.on("connection", (socket) => {
   });
 
   socket.on("setBio", (bio) => {
-    if (socket.userEmail.endsWith("@guest")) return;
     const b = String(bio ?? "").slice(0, 300);
     setProfileBio(socket.userEmail, b);
     announceProfileChange(socket.userEmail);
@@ -2239,7 +2192,6 @@ io.on("connection", (socket) => {
 
   socket.on("setProfileAppearance", (payload) => {
     try {
-      if (socket.userEmail.endsWith("@guest")) throw actionError("guests can't change their profile appearance");
       if (!checkRateLimit(socket.userEmail, "set-appearance", 30, 60_000)) throw actionError("you're changing your profile too fast, slow down", 429);
       const input = payload && typeof payload === "object" ? payload : {};
       const theme = input.theme === undefined ? undefined : validateTheme(input.theme, themePresetIds);
@@ -2268,7 +2220,6 @@ io.on("connection", (socket) => {
   });
 
   socket.on("clearCustomStatus", () => {
-    if (socket.userEmail.endsWith("@guest")) return;
     if (!checkRateLimit(socket.userEmail, "custom-status", 20, 60_000)) {
       socket.emit("commandError", "you're changing your status too fast, slow down", "error");
       return;
@@ -2277,7 +2228,6 @@ io.on("connection", (socket) => {
   });
 
   socket.on("removeBanner", async () => {
-    if (socket.userEmail.endsWith("@guest")) return;
     const removedKey = clearProfileBanner(socket.userEmail);
     await deleteBannerObject(removedKey);
     announceProfileChange(socket.userEmail);
@@ -2307,7 +2257,6 @@ io.on("connection", (socket) => {
   const ackHandler = (event, handler) => socket.on(event, async (payload, ack) => {
     if (typeof ack !== "function") return;
     try {
-      if (socket.userEmail.endsWith("@guest")) throw Object.assign(new Error("sign in with an account to use this"), { expose: true });
       if (!checkRateLimit(socket.userEmail, `account-${event}`, 30, 60_000)) throw Object.assign(new Error("slow down"), { expose: true });
       ack({ success: true, ...(await handler(payload && typeof payload === "object" ? payload : {})) });
     } catch (error) {
@@ -2397,7 +2346,6 @@ io.on("connection", (socket) => {
   });
 
   socket.on("setPronouns", (pronouns) => {
-    if (socket.userEmail.endsWith("@guest")) return;
     const p = String(pronouns ?? "").slice(0, 40);
     setProfilePronouns(socket.userEmail, p);
     refreshDmProfiles();
@@ -2442,9 +2390,6 @@ io.on("connection", (socket) => {
         }
       }
       if (!email) email = getEmailByUsername(reqUsername);
-      // guests: username is "guest-xxxxx", email is "guest-xxxxx@guest"
-      if (!email && /^guest-[a-f0-9]+$/.test(reqUsername))
-        email = `${reqUsername}@guest`;
       if (!email) {
         socket.emit("profileData", null);
         return;
@@ -2452,7 +2397,7 @@ io.on("connection", (socket) => {
       if (!canViewProfile(socket.userEmail, email, dmStore.hasBlock)) {
         if (dmStore.hasBlock(socket.userEmail, email)) {
           socket.emit("profileData", { username: getStoredUsername(email) || reqUsername,
-            blockedByMe: true, isGuest: email.endsWith("@guest") });
+            blockedByMe: true });
         } else {
           socket.emit("profileData", { username: getStoredUsername(email) || reqUsername, unavailable: true });
         }
@@ -2467,16 +2412,13 @@ io.on("connection", (socket) => {
       );
       socket.emit("profileData", {
         username: reqUsername,
-        bio: email.endsWith("@guest")
-          ? "i'm a guest on chat™"
-          : (profile.bio ?? ""),
+        bio: profile.bio ?? "",
         status: invisible && !isOwnProfile ? "offline" : profile.status ?? "",
-        pronouns: email.endsWith("@guest") ? "" : (profile.pronouns ?? ""),
+        pronouns: profile.pronouns ?? "",
         color: getColor(email),
         avatar: getAvatar(email),
         role,
         ...shownBadges(email, { owner: role === "owner", verified: isVerified(email), redVerified: isRedVerified(email) }),
-        isGuest: email.endsWith("@guest"),
         online: isOnline,
         lastSeen: isOnline || invisible || (!isOwnProfile && !getUserSettings(email).showLastSeen) ? null : (profile.lastSeen ?? null),
         banner: profile.bannerUrl ? { url: profile.bannerUrl, focusX: profile.bannerFocusX, focusY: profile.bannerFocusY } : null,
@@ -2494,7 +2436,6 @@ io.on("connection", (socket) => {
   // straight from Clerk (never trusting a client-supplied URL) so a user can't
   // spoof someone else's picture.
   socket.on("refreshAvatar", async () => {
-    if (socket.userEmail.endsWith("@guest")) return;
     try {
       // sessions minted before we stored the Clerk id fall back to an email
       // lookup (then cache it so subsequent refreshes are cheap)
@@ -2540,12 +2481,9 @@ io.on("connection", (socket) => {
     const prevUser = socket.username;
     socket.username = name;
     if (prevUser !== name) emitOnlineUserCount();
-    if (!socket.userEmail.endsWith("@guest")) {
-      saveUsername(socket.userEmail, name);
-      refreshDmProfiles();
-    }
-    const isGuest = socket.userEmail.endsWith("@guest");
-    if (prevUser && prevUser !== name && !isGuest) {
+    saveUsername(socket.userEmail, name);
+    refreshDmProfiles();
+    if (prevUser && prevUser !== name) {
       socket.broadcast.emit("userRenamedSys", { from: prevUser, to: name });
       socket.emit("userRenamed", { from: prevUser, to: name });
     }
@@ -2876,12 +2814,6 @@ const HTTP_ACTIONS = {
       : "maintenance.change",
     category: "settings", target: "maintenance", detailFields: ["reason"],
   },
-  "/admin/guests": {
-    action: payload => typeof payload.disabled === "boolean"
-      ? payload.disabled ? "guests.disable" : "guests.enable"
-      : "guests.change",
-    category: "settings", target: "guest access", detailFields: ["disabled"],
-  },
   "/admin/emoji/sync": { action: "emoji.reload", category: "emoji", target: "emoji storage" },
   "/admin/clear": { action: "channel.clear", category: "content", targetField: "channel", detailFields: ["channel"] },
   "/admin/verify": { action: "user.verify", category: "verification", targetField: "email" },
@@ -2965,7 +2897,7 @@ function attachActionAudit(req, res, url) {
         if (!actorSession) {
           try { actorSession = getRequestUser(req); } catch {}
         }
-        if (actorSession && !actorSession.guest) {
+        if (actorSession) {
           const role = getRole(actorSession.email);
           const statusCode = res.statusCode || 200;
           const response = parseActionResponse(args[0]);
@@ -3020,7 +2952,7 @@ httpServer.on("request", async (req, res) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify(data));
     };
-    if (!user || user.guest || !["mod", "admin", "owner"].includes(role)) {
+    if (!user || !["mod", "admin", "owner"].includes(role)) {
       reply(403, { error: "forbidden" });
       return;
     }
@@ -3180,8 +3112,7 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/me") {
-    const sessionId = parseCookies(req).session;
-    const s = getSession(sessionId);
+    const s = getRequestUser(req);
     if (!s) {
       res.writeHead(401);
       res.end("{}");
@@ -3191,7 +3122,6 @@ httpServer.on("request", async (req, res) => {
     res.end(
       JSON.stringify({
         username: getStoredUsername(s.email) ?? null,
-        guest: !!s.guest,
       }),
     );
     return;
@@ -3199,7 +3129,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/me/export" && req.method === "GET") {
     const user = getRequestUser(req);
-    if (!user || user.guest || user.email.endsWith("@guest")) {
+    if (!user) {
       sendJson(res, 401, { error: "sign in with an account to download your data" });
       return;
     }
@@ -3232,10 +3162,6 @@ httpServer.on("request", async (req, res) => {
       return;
     }
     const email = user.email;
-    if (user.guest || email.endsWith("@guest")) {
-      sendJson(res, 400, { error: "guest accounts are removed when you sign out" });
-      return;
-    }
     if (getRole(email) === "owner") {
       sendJson(res, 403, { error: "the owner account can't be deleted from settings" });
       return;
@@ -3360,11 +3286,6 @@ httpServer.on("request", async (req, res) => {
       res.end(JSON.stringify({ error: "you are muted" }));
       return;
     }
-    if (isBanner && uploadSession.email.endsWith("@guest")) {
-      res.writeHead(403);
-      res.end(JSON.stringify({ error: "guests can't set a banner" }));
-      return;
-    }
 
     const form = formidable({ maxFileSize: 50 * 1024 * 1024 });
     form.parse(req, async (err, fields, files) => {
@@ -3485,53 +3406,6 @@ httpServer.on("request", async (req, res) => {
     return;
   }
 
-  if (url.pathname === "/guest") {
-    if (guestsDisabled) {
-      res.writeHead(302, { Location: "/?error=guests_disabled" });
-      res.end();
-      return;
-    }
-    const guestIp =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
-    if (!checkRateLimit(guestIp, "guest", 10, 60 * 60 * 1000)) {
-      res.writeHead(302, { Location: "/?error=rate_limited" });
-      res.end();
-      return;
-    }
-    const guestId = randomBytes(3).toString("hex");
-    const guestEmail = `guest-${guestId}@guest`;
-    const today = new Date().toISOString().slice(0, 10);
-    const sessionid = randomBytes(32).toString("hex");
-    const ip =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
-    await appendFile(
-      "login.log",
-      `${new Date().toISOString()}: guest-${guestId} signed in from ${ip}\n`,
-    );
-    saveSession(sessionid, {
-      email: guestEmail,
-      guest: true,
-      expires: today,
-      ip,
-    });
-    const rawUsername = url.searchParams.get("username");
-    if (
-      rawUsername &&
-      isValidUsername(rawUsername) &&
-      !usernameTaken(rawUsername, guestEmail)
-    )
-      saveUsername(guestEmail, rawUsername);
-    const redirectUrl = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host}/#session=${sessionid}`;
-    res.writeHead(302, {
-      Location: redirectUrl,
-      "Set-Cookie": sessionCookie(sessionid, req),
-    });
-    res.end();
-    return;
-  }
-
   if (url.pathname === "/announcement" && req.method === "GET") {
     let announcement = {};
     try { announcement = JSON.parse(getSetting("site_announcement") || "{}"); } catch {}
@@ -3573,7 +3447,6 @@ httpServer.on("request", async (req, res) => {
       JSON.stringify({
         maintenance: maintenance,
         reason: reason,
-        guestsDisabled: guestsDisabled,
       }),
     );
     return;
@@ -3784,12 +3657,6 @@ httpServer.on("request", async (req, res) => {
           }
         }
         if (!targetEmail) targetEmail = getEmailByUsername(requestedUsername);
-        if (!targetEmail && /^guest-[a-f0-9]+$/i.test(requestedUsername)) {
-          const candidateEmail = `${requestedUsername}@guest`.toLowerCase();
-          const storedName = getStoredUsername(candidateEmail);
-          if (storedName?.toLowerCase() === requestedUsername.toLowerCase()) targetEmail = candidateEmail;
-          else if (db.prepare("SELECT 1 FROM sessions WHERE email = ? LIMIT 1").get(candidateEmail)) targetEmail = candidateEmail;
-        }
         targetEmail = normalizeEmail(targetEmail);
         if (!targetEmail) {
           sendJson(res, 404, { error: "account not found" });
@@ -4340,40 +4207,6 @@ httpServer.on("request", async (req, res) => {
     return
   }
 
-  if (url.pathname === "/admin/guests" && req.method === "POST") {
-    let payload;
-    try {
-      payload = await readJsonRequest(req, 4 * 1024);
-    } catch (error) {
-      sendJson(res, error.statusCode || 400, { error: "invalid request" });
-      return;
-    }
-    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
-    if (!sess || getRole(sess.email) !== "owner") {
-      sendJson(res, 403, { error: "forbidden" });
-      return;
-    }
-    if (typeof payload.disabled !== "boolean") {
-      sendJson(res, 400, { error: "disabled state required" });
-      return;
-    }
-    req.actionAuditDetails = { previouslyDisabled: guestsDisabled };
-    guestsDisabled = payload.disabled;
-    setSetting("guests_disabled", guestsDisabled ? "1" : "0");
-    if (guestsDisabled) {
-      deleteAllGuestSessions();
-      for (const [, s] of io.sockets.sockets) {
-        if (s.userEmail?.endsWith("@guest")) {
-          s.emit("kicked", "guest logins have been disabled");
-          s.skipLeaveMessage = true;
-          s.disconnect();
-        }
-      }
-    }
-    sendJson(res, 200, { success: true, guestsDisabled });
-    return;
-  }
-
   if (url.pathname === "/admin/clear" && req.method === "POST") {
     let body = ""
     req.on("data", (d) => { body += d })
@@ -4435,12 +4268,6 @@ httpServer.on("request", async (req, res) => {
         return;
       }
       const targetEmail = normalizeEmail(payload.email);
-      const regular = ['/admin/verify', '/admin/unverify'].includes(url.pathname);
-      if (regular && targetEmail.endsWith('@guest')) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'guests cannot have moderator roles' }));
-        return;
-      }
       const currentRole = getRole(targetEmail);
       req.actionAuditDetails = {
         previousRole: currentRole,
@@ -4623,11 +4450,10 @@ httpServer.on("request", async (req, res) => {
       let lastSignInAt = null
       let activeSessions = null;
       let twoFactorEnabled = null;
-      let clerkBanned = targetEmail.endsWith('@guest') ? false : null;
+      let clerkBanned = null;
       let clerkUsername = null;
 
-      if (!targetEmail.endsWith("@guest")) {
-        try {
+      try {
           const sessionRow = db.prepare(
             "SELECT clerk_id FROM sessions WHERE email = ? AND clerk_id IS NOT NULL LIMIT 1"
           ).get(targetEmail)
@@ -4667,9 +4493,8 @@ httpServer.on("request", async (req, res) => {
               joinedEstimated = false
             }
           }
-        } catch (e) {
-          console.error('failed to fetch clerk data: ', e)
-        }
+      } catch (e) {
+        console.error('failed to fetch clerk data: ', e)
       }
 
       username = username || clerkUsername || targetEmail.split("@")[0];
@@ -4682,12 +4507,11 @@ httpServer.on("request", async (req, res) => {
         color: getColor(targetEmail),
         verified,
         redVerified,
-        guest: targetEmail.endsWith("@guest"),
         online,
         avatar: getAvatar(targetEmail),
         profile: {
-          bio: targetEmail.endsWith('@guest') ? "i'm a guest on chat™" : (profileData.bio || ''),
-          pronouns: targetEmail.endsWith('@guest') ? '' : (profileData.pronouns || ''),
+          bio: profileData.bio || '',
+          pronouns: profileData.pronouns || '',
           status: profileData.status || '',
           lastSeen: online ? null : profileData.lastSeen,
           customStatus: customStatusFor(targetEmail, { includeHidden: true }),
@@ -4754,11 +4578,6 @@ httpServer.on("request", async (req, res) => {
         return
       }
 
-      if (targetEmail.endsWith('@guest')) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ sessions: [] }));
-        return
-      }
 
       let clerkId = null
       const sessionRow = db.prepare(
@@ -4894,11 +4713,6 @@ httpServer.on("request", async (req, res) => {
           return
         }
 
-        if (targetEmail.endsWith('@guest')) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'guests cannot have roles' }));
-          return
-        }
 
         setRole(targetEmail, newRole)
         dropRedColorIfIneligible(targetEmail)
@@ -5037,11 +4851,6 @@ httpServer.on("request", async (req, res) => {
           return
         }
 
-        if (targetEmail.endsWith('@guest')) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'guest users do not have clerk sessions' }));
-          return
-        }
 
         let clerkId = null
         const sessionRow = db.prepare(
@@ -5138,11 +4947,6 @@ httpServer.on("request", async (req, res) => {
           return;
         }
 
-        if (targetEmail.endsWith("@guest")) {
-          res.writeHead(400, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "cannot Clerk-ban guest users" }));
-          return;
-        }
         let clerkId = null;
         const sessionRow = db.prepare(
           "SELECT clerk_id FROM sessions WHERE email = ? AND clerk_id IS NOT NULL LIMIT 1"
@@ -5220,11 +5024,6 @@ httpServer.on("request", async (req, res) => {
         return;
       }
 
-      if (targetEmail.endsWith('@guest')) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ clerkBanned: false }));
-        return;
-      }
 
       try {
         const list = await clerk.users.getUserList({
@@ -5273,7 +5072,6 @@ httpServer.on("request", async (req, res) => {
           ({
             ownerEmail,
             isToken,
-            isGuest,
             system,
             mentions,
             verified,
@@ -5438,22 +5236,7 @@ httpServer.on("request", async (req, res) => {
     }
 
     if (!user) {
-      const err = url.searchParams.get("error");
-      const messages = [];
-      if (guestsDisabled)
-        messages.push(
-          '<p style="color: var(--muted)">guest logins are currently disabled</p>',
-        );
-      if (err === "rate_limited" || err === "guests_disabled")
-        messages.push(
-          '<p style="color: var(--muted)">you\'re doing that too much, try again later</p>',
-        );
-      const guestSection = guestsDisabled
-        ? '<button disabled style="opacity:0.6;cursor:not-allowed"><i class="ti ti-user"></i> continue as guest</button>'
-        : '<button id="guest-btn"><i class="ti ti-user"></i> continue as guest</button><div id="guest-name-form" style="display:none;flex-direction:column;gap:8px;margin-top:4px"><input id="guest-name-input" type="text" placeholder="choose a username" maxlength="20" autocomplete="new-password"><p id="guest-name-error" style="display:none;color:var(--pink);margin:0;font-size:0.85em"></p><div style="display:flex;gap:8px"><button id="guest-name-cancel" type="button" style="flex:1">cancel</button><button id="guest-name-submit" style="flex:2">enter chat</button></div></div>';
       const html = await renderPage("login.html", {
-        GUEST_SECTION: guestSection,
-        MESSAGES: messages.join("\n        "),
         CLERK_KEY: getClerkKey(req)
       });
       const headers = { "content-type": "text/html", "cache-control": "no-store" };

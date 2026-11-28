@@ -46,7 +46,6 @@ into your account's public metadata. please also make sure to replace the publis
 - file size error
 - message sound effect
 - HCA sign in
-- guest sign in
 - command autocomplete
 - a user list
 - zooming images
@@ -54,7 +53,6 @@ into your account's public metadata. please also make sure to replace the publis
 - pride flag name colors
 - better banning people
 - whois command that lets you see people's email
-- guest badge in userlist and messages
 - banner for dev instances
 - maintenance
 - custom emojis

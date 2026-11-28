@@ -3812,7 +3812,6 @@ body.login-page a button:hover {
 
 /* uniform, full-width primary buttons on the login page */
 body.login-page #hca-login-link button,
-body.login-page #guest-btn,
 body.login-page #pw-toggle,
 body.login-page #pw-login-form button[type="submit"],
 body.login-page #pw-signup-form button[type="submit"] {
@@ -3823,17 +3822,6 @@ body.login-page #pw-signup-form button[type="submit"] {
 /* stretch inputs to fill their form (base form rule centers them otherwise) */
 body.login-page #pw-auth input {
     width: 100%;
-}
-
-#guest-btn {
-    border-color: var(--pink);
-    color: var(--pink);
-    opacity: 0.7;
-}
-
-#guest-btn:hover {
-    background: var(--pink-dim);
-    opacity: 1;
 }
 
 #command-suggestion {

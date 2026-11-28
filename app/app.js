@@ -339,7 +339,7 @@ if (session) {
     }).then(
       (r) => r.json(),
     );
-    if (!me.guest && !me.username)
+    if (!me.username)
       chosenUsername = await showUsernameSetupPanel();
   } catch {}
   if (chosenUsername) username = chosenUsername;
@@ -744,7 +744,6 @@ if (session) {
   let channelList = ["main"];
   let currentDm = null;
   let dmConversations = [];
-  let dmAvailable = false;
   let switchingDm = false;
   let viewRequest = 0;
   let accountMuted = false;
@@ -841,8 +840,8 @@ if (session) {
     button.setAttribute("aria-label", `view ${peer.username}'s profile${peer.pronouns ? `, ${peer.pronouns}` : ""}, ${statusText}`);
   }
   function renderDmList() {
-    document.querySelector("#direct-messages").hidden = !dmAvailable;
-    document.documentElement.classList.toggle("dm-enabled", dmAvailable);
+    document.querySelector("#direct-messages").hidden = false;
+    document.documentElement.classList.add("dm-enabled");
     const list = document.querySelector("#dm-list");
     list.replaceChildren();
     if (!dmConversations.length) {
@@ -1116,7 +1115,6 @@ if (session) {
     profileFormChanged();
   });
 
-  const isGuestAccount = () => !dmAvailable;
   const accountFields = {
     username: document.querySelector("#settings-username"),
     pronouns: document.querySelector("#settings-pronouns"),
@@ -1140,9 +1138,8 @@ if (session) {
       placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
       wrap.replaceChildren(placeholder);
     }
-    const guest = isGuestAccount();
-    document.querySelector("#settings-avatar-change").disabled = guest;
-    document.querySelector("#settings-avatar-remove").hidden = guest || !url;
+    document.querySelector("#settings-avatar-change").disabled = false;
+    document.querySelector("#settings-avatar-remove").hidden = !url;
   }
 
   let accountFormLoaded = false;
@@ -1181,7 +1178,6 @@ if (session) {
   function accountDirty() {
     if (!accountFormLoaded) return false;
     if (pendingAvatar !== undefined) return true;
-    if (isGuestAccount()) return false;
     return accountFields.username.value.trim() !== username ||
       accountFields.pronouns.value.trim() !== myPronouns ||
       accountFields.bio.value.trim() !== myBio ||
@@ -1209,14 +1205,13 @@ if (session) {
   }
 
   function renderBannerControls() {
-    const guest = isGuestAccount();
-    const hasBanner = !guest && !!myBanner;
+    const hasBanner = !!myBanner;
     bannerPicker.hidden = !hasBanner;
     document.querySelector("#settings-banner-hint").hidden = !hasBanner;
     document.querySelector("#settings-banner-empty").hidden = hasBanner;
     if (hasBanner && bannerImage.getAttribute("src") !== myBanner.url) bannerImage.src = myBanner.url;
     if (!hasBanner) bannerImage.removeAttribute("src");
-    bannerChange.disabled = guest || bannerUploading;
+    bannerChange.disabled = bannerUploading;
     bannerRemove.hidden = !hasBanner;
     bannerRemove.disabled = bannerUploading;
     placeFocusDot();
@@ -1248,7 +1243,7 @@ if (session) {
   }
 
   bannerPicker.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || isGuestAccount()) return;
+    if (event.button !== 0) return;
     event.preventDefault();
     bannerPicker.setPointerCapture(event.pointerId);
     bannerPicker.focus();
@@ -1373,10 +1368,7 @@ if (session) {
 
   function renderThemeControls() {
     if (!themePresetList.children.length) buildThemePresets();
-    const guest = isGuestAccount();
     const selected = !pendingTheme ? "none" : pendingTheme.preset || "custom";
-    themeTopInput.disabled = guest;
-    themeBottomInput.disabled = guest;
     document.querySelector(".settings-theme-colors").classList.toggle("is-inactive", selected !== "custom");
     const customSwatch = themePresetList.querySelector(".settings-theme-custom .settings-chip-swatch");
     if (customSwatch) customSwatch.style.background = `linear-gradient(180deg, ${themeTopInput.value}, ${themeBottomInput.value})`;
@@ -1384,7 +1376,6 @@ if (session) {
       const active = option.dataset.value === selected;
       option.classList.toggle("active", active);
       option.setAttribute("aria-checked", String(active));
-      option.disabled = guest;
     }
   }
 
@@ -1400,14 +1391,9 @@ if (session) {
     if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
     pendingAvatar = undefined;
     pendingAvatarUrl = null;
-    const guest = isGuestAccount();
     accountFields.username.value = username;
     accountFields.pronouns.value = myPronouns;
     accountFields.bio.value = myBio;
-    for (const field of Object.values(accountFields)) field.disabled = guest;
-    document.querySelector("#settings-guest-note").hidden = !guest;
-    document.querySelector(".settings-save-row").hidden = guest;
-    document.querySelector(".settings-avatar-actions").hidden = guest;
     pendingTheme = myTheme ? { top: myTheme.top, bottom: myTheme.bottom, preset: myTheme.preset } : null;
     pendingFocus = { x: myBanner?.focusX ?? 50, y: myBanner?.focusY ?? 50 };
     themeTopInput.value = pendingTheme?.top || THEME_DEFAULT_TOP;
@@ -1442,19 +1428,17 @@ if (session) {
     const newName = accountFields.username.value.trim();
     const newPronouns = accountFields.pronouns.value.trim();
     const newBio = accountFields.bio.value.trim();
-    if (!isGuestAccount()) {
-      if (newName && newName !== username) socket.emit("setUsername", newName);
-      if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
-      if (newBio !== myBio) socket.emit("setBio", newBio);
-      const appearance = {};
-      if (themeChanged()) {
-        if (!pendingTheme) appearance.theme = null;
-        else if (pendingTheme.preset) appearance.theme = { preset: pendingTheme.preset };
-        else appearance.theme = { top: pendingTheme.top, bottom: pendingTheme.bottom };
-      }
-      if (focusChanged()) appearance.bannerFocus = { x: pendingFocus.x, y: pendingFocus.y };
-      if (Object.keys(appearance).length) socket.emit("setProfileAppearance", appearance);
+    if (newName && newName !== username) socket.emit("setUsername", newName);
+    if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
+    if (newBio !== myBio) socket.emit("setBio", newBio);
+    const appearance = {};
+    if (themeChanged()) {
+      if (!pendingTheme) appearance.theme = null;
+      else if (pendingTheme.preset) appearance.theme = { preset: pendingTheme.preset };
+      else appearance.theme = { top: pendingTheme.top, bottom: pendingTheme.bottom };
     }
+    if (focusChanged()) appearance.bannerFocus = { x: pendingFocus.x, y: pendingFocus.y };
+    if (Object.keys(appearance).length) socket.emit("setProfileAppearance", appearance);
     let failed = false;
     if (pendingAvatar !== undefined) {
       try {
@@ -1705,23 +1689,21 @@ if (session) {
   }
 
   function previewProfileData() {
-    const guest = isGuestAccount();
     const kind = previewBadgeKind();
     return {
-      username: guest ? username : accountFields.username.value.trim() || username,
-      pronouns: guest ? "" : accountFields.pronouns.value.trim(),
-      bio: guest ? "i'm a guest on chat™" : accountFields.bio.value.trim(),
+      username: accountFields.username.value.trim() || username,
+      pronouns: accountFields.pronouns.value.trim(),
+      bio: accountFields.bio.value.trim(),
       color: pendingColor(),
       avatar: pendingAvatar === undefined ? myAvatar : pendingAvatar ? pendingAvatarUrl : null,
       status: myStatus === "invisible" ? "offline" : myStatus || "online",
-      isGuest: guest,
       online: true,
       isOwner: kind === "owner",
       redVerified: kind === "red",
       verified: kind === "verified",
-      banner: !guest && myBanner ? { url: myBanner.url, focusX: pendingFocus.x, focusY: pendingFocus.y } : null,
-      theme: guest ? null : pendingTheme,
-      customStatus: guest ? null : myCustomStatus,
+      banner: myBanner ? { url: myBanner.url, focusX: pendingFocus.x, focusY: pendingFocus.y } : null,
+      theme: pendingTheme,
+      customStatus: myCustomStatus,
     };
   }
 
@@ -1766,10 +1748,6 @@ if (session) {
   function renderBlockedUsers() {
     const list = document.querySelector("#settings-blocked-list");
     if (!list) return;
-    if (!dmAvailable) {
-      list.replaceChildren();
-      return;
-    }
     const blocked = dmConversations.filter((c) => c.blockedByMe);
     if (!blocked.length) {
       const empty = document.createElement("p");
@@ -1947,12 +1925,10 @@ if (session) {
   });
 
   function renderAccountExtras() {
-    const guest = isGuestAccount();
-    document.querySelector("#settings-registered-only").hidden = guest;
-    document.querySelector("#settings-delete-area").hidden = guest || role === "owner";
-    document.querySelector("#settings-manage-account").hidden = guest || !window.Clerk?.user;
+    document.querySelector("#settings-delete-area").hidden = role === "owner";
+    document.querySelector("#settings-manage-account").hidden = !window.Clerk?.user;
     closeDeleteForm();
-    if (!guest) loadSessions();
+    loadSessions();
   }
 
   let privacySettings = { dmPrivacy: "everyone", showLastSeen: true };
@@ -1976,11 +1952,7 @@ if (session) {
   }
 
   async function loadPrivacySettings() {
-    const guest = isGuestAccount();
-    document.querySelector("#settings-privacy-guest").hidden = !guest;
-    document.querySelector("#settings-privacy-controls").hidden = guest;
     renderBlockedUsers();
-    if (guest) return;
     try {
       ({ settings: privacySettings } = await accountRequest("getPrivacySettings"));
       syncDmPrivacy();
@@ -2052,10 +2024,6 @@ if (session) {
   }
 
   async function loadMcpSettings() {
-    const guest = isGuestAccount();
-    document.querySelector("#settings-apps-guest").hidden = !guest;
-    document.querySelector("#settings-apps-controls").hidden = guest;
-    if (guest) return;
     try {
       renderMcpSettings(await accountRequest("getMcpSettings"));
     } catch (error) {
@@ -2203,7 +2171,6 @@ if (session) {
     if (restoreFocus) quickStatusButton.focus();
   }
   function openQuickStatus(index) {
-    quickCustomStatus.hidden = isGuestAccount();
     quickStatusMenu.hidden = false;
     quickStatusButton.setAttribute("aria-expanded", "true");
     quickStatusItems()[index ?? Math.max(0, STATUS_OPTIONS.findIndex(option => option.value === myStatus))].focus();
@@ -2292,10 +2259,9 @@ if (session) {
   }
 
   function renderCustomStatusSettings() {
-    const guest = isGuestAccount();
-    settingsCustomStatusCurrent.textContent = guest ? "guests can't set a custom status" : customStatusSummary(myCustomStatus);
-    settingsCustomStatusEdit.disabled = guest;
-    settingsCustomStatusClear.hidden = guest || !myCustomStatus;
+    settingsCustomStatusCurrent.textContent = customStatusSummary(myCustomStatus);
+    settingsCustomStatusEdit.disabled = false;
+    settingsCustomStatusClear.hidden = !myCustomStatus;
     renderProfilePreview();
   }
 
@@ -2332,10 +2298,6 @@ if (session) {
   }
 
   function openStatusEditor(returnFocus = null) {
-    if (isGuestAccount()) {
-      showToast("guests can't set a custom status", "error");
-      return;
-    }
     statusReturnFocus = returnFocus || document.activeElement;
     statusEmoji = myCustomStatus?.emoji || "";
     statusTextInput.value = myCustomStatus?.text || "";
@@ -2480,8 +2442,8 @@ if (session) {
       presets: window.NAME_COLORS,
       decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
       renderBadges: profileBadge,
-      onMessage: dmAvailable ? messageFromProfile : undefined,
-      onBlock: dmAvailable || data.blockedByMe ? blockFromProfile : undefined,
+      onMessage: messageFromProfile,
+      onBlock: blockFromProfile,
       onReport: (profile) => {
         closeProfile(false);
         openReportForm({ targetUsername: profile.username });
@@ -2490,7 +2452,7 @@ if (session) {
         closeProfile(false);
         openSettings("profile");
       },
-      onSetStatus: isGuestAccount() ? undefined : () => {
+      onSetStatus: () => {
         closeProfile(false);
         openStatusEditor(document.querySelector("#profile-btn"));
       },
@@ -4318,8 +4280,7 @@ socket.on("messageDeleted", (messageId) => {
     }
   });
   // user renamed status
-  socket.on("userRenamed", ({ from, to }, guest) => {
-    if (guest) return;
+  socket.on("userRenamed", ({ from, to }) => {
     username = to;
     updateProfileBtn();
     refreshAccountSettings();
@@ -4904,7 +4865,6 @@ socket.on("messageDeleted", (messageId) => {
     ({
       verified: verifiedBadge,
       redVerified: redBadge,
-      dmAvailable: canDm,
       isOwner: owner,
       role: r,
       badgeDisplay,
@@ -4916,7 +4876,6 @@ socket.on("messageDeleted", (messageId) => {
       myVerified = !!verifiedBadge;
       myRedVerified = !!redBadge;
       myBadgeDisplay = badgeDisplay ?? null;
-      dmAvailable = !!canDm;
       accountMuted = !!uMuted;
       publicChatMuted = !!muted;
       currentDm = null;

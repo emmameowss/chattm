@@ -11,7 +11,6 @@ const results = document.querySelector('#admin-users-results');
 const refreshButton = document.querySelector('#admin-users-refresh');
 const searchInput = document.querySelector('#admin-users-search');
 const roleFilter = document.querySelector('#admin-users-role');
-const typeFilter = document.querySelector('#admin-users-type');
 const sortInput = document.querySelector('#admin-users-sort');
 const resetButton = document.querySelector('#admin-users-reset');
 const pagination = document.querySelector('#admin-users-pagination');
@@ -164,7 +163,7 @@ function renderUsers() {
   document.querySelectorAll('[data-user-count]').forEach(node => {
     node.textContent = loaded ? (userCounts[node.dataset.userCount] ?? 0).toLocaleString() : '—';
   });
-  resetButton.hidden = !(searchInput.value.trim() || activeView !== 'all' || roleFilter.value !== 'all' || typeFilter.value !== 'all' || sortInput.value !== 'newest');
+  resetButton.hidden = !(searchInput.value.trim() || activeView !== 'all' || roleFilter.value !== 'all' || sortInput.value !== 'newest');
   if (!loaded) return;
   const start = totalMatches ? (currentPage - 1) * pageSize + 1 : 0;
   const end = totalMatches ? start + usersData.length - 1 : 0;
@@ -177,7 +176,7 @@ function renderUsers() {
   pagination.hidden = totalPages <= 1 || totalMatches === 0;
   if (!usersData.length) {
     showDirectoryState(totalUsers ? 'no matching users' : listPartial ? 'directory is incomplete' : 'no users yet',
-      totalUsers ? 'try another search or clear your filters.' : listPartial ? 'the server could not load Clerk accounts. refresh to try again.' : 'accounts and connected guests will appear here.');
+      totalUsers ? 'try another search or clear your filters.' : listPartial ? 'the server could not load Clerk accounts. refresh to try again.' : 'accounts will appear here.');
     return;
   }
   state.hidden = true;
@@ -190,7 +189,7 @@ function renderUsers() {
     const identity = element('div', 'admin-directory-identity');
     const info = element('div', 'admin-user-info');
     info.append(element('span', 'admin-user-name', user.username || user.email.split('@')[0]),
-      element('span', 'admin-user-email', user.guest ? 'guest account' : user.email));
+      element('span', 'admin-user-email', user.email));
     identity.append(avatar(user, 'admin-user-avatar'), info);
     const cells = Array.from({ length: 5 }, () => element('td'));
     cells[0].append(identity);
@@ -240,7 +239,6 @@ function requestUsers() {
     query: searchInput.value.trim(),
     view: activeView,
     role: roleFilter.value,
-    type: typeFilter.value,
     sort: sortInput.value,
     page: currentPage,
     pageSize,
@@ -415,11 +413,10 @@ function renderDetail(user) {
   const header = element('div', 'admin-detail-header');
   const identity = element('div', 'admin-detail-info');
   identity.append(element('div', 'admin-detail-name', user.username),
-    element('div', 'admin-detail-email', user.guest ? 'guest account' : user.email));
+    element('div', 'admin-detail-email', user.email));
   const badges = element('div', 'admin-user-badges admin-detail-badges');
   badges.append(badge(user.role, user.role !== 'user' ? 'staff' : ''),
     badge(user.online ? 'online' : 'offline', user.online ? 'online' : ''));
-  if (user.guest) badges.append(badge('guest'));
   if (user.verified) badges.append(badge('verified', 'staff'));
   if (user.redVerified) badges.append(badge('red verified', 'red-verified'));
   if (user.hidden) badges.append(badge('hidden'));
@@ -451,7 +448,6 @@ function renderDetail(user) {
     statusValue.append(clearStatus);
   }
   field(profile, 'custom status', statusValue);
-  if (user.guest) profile.append(element('p', '', 'guest accounts do not have a saved bio or pronouns.'));
   panels.profile.append(profile);
 
   const verification = section('verification', uRole === 'owner'
@@ -477,11 +473,10 @@ function renderDetail(user) {
           mode.append(option);
         }
         mode.value = 'badge';
-        mode.disabled = user.guest;
         const apply = button('apply', 'shield-check', btn => changeVerification(user, false, btn,
           { remove: false, grantModerator: mode.value === 'moderator' }));
         apply.id = 'admin-regular-verification';
-        const update = () => { apply.disabled = user.guest || (enabled && mode.value === 'badge'); };
+        const update = () => { apply.disabled = enabled && mode.value === 'badge'; };
         mode.addEventListener('change', update);
         update();
         controls.append(mode, apply);
@@ -491,14 +486,12 @@ function renderDetail(user) {
           btn => changeVerification(user, red, btn, { remove: enabled }));
         control.id = red ? 'admin-red-verification' : 'admin-remove-regular-verification';
         control.setAttribute('aria-label', `${enabled ? 'remove' : 'add'} ${red ? 'red' : 'regular'} verification`);
-        control.disabled = !red && user.guest;
         controls.append(control);
       }
       row.append(controls);
     }
     verification.append(row);
   });
-  if (user.guest && uRole === 'owner') verification.append(element('p', '', 'regular verification is unavailable for guest accounts.'));
   panels.profile.append(verification);
 
   const moderation = section('quick actions');
@@ -616,13 +609,12 @@ function renderDetail(user) {
   panels.activity.append(activity);
 
   const account = section('account details');
-  field(account, 'account type', user.guest ? 'guest' : 'registered');
-  field(account, 'two-factor authentication', user.guest ? 'not applicable' : user.twoFactorEnabled == null ? 'unavailable' : user.twoFactorEnabled ? 'enabled' : 'disabled');
+  field(account, 'two-factor authentication', user.twoFactorEnabled == null ? 'unavailable' : user.twoFactorEnabled ? 'enabled' : 'disabled');
   field(account, 'joined', user.createdAt ? `${formatDate(user.createdAt)}${user.joinedEstimated ? ' (estimated)' : ''}` : 'unavailable');
   field(account, 'total messages', Number(user.messageCount || 0).toLocaleString());
   panels.account.append(account);
 
-  if (uRole === 'owner' && !user.guest) {
+  if (uRole === 'owner') {
     const roles = section('role management');
     const controls = element('div', 'admin-role-selector');
     const label = element('label', '', 'role');
@@ -649,7 +641,7 @@ function renderDetail(user) {
     panels.account.append(roles);
   }
 
-  if (!user.guest) {
+  {
     const sessions = section('sessions');
     field(sessions, 'last sign in', timeAgo(user.lastSignInAt));
     field(sessions, 'active sessions', user.activeSessions == null ? 'unavailable' : String(user.activeSessions));
@@ -677,8 +669,6 @@ function renderDetail(user) {
       danger.append(banAccount);
       panels.moderation.append(danger);
     }
-  } else {
-    panels.sessions.append(section('sessions', 'guest accounts do not have Clerk sessions.'));
   }
   const footer = element('div', 'admin-detail-footer');
   footer.append(button('refresh details', 'refresh', async btn => {
@@ -892,7 +882,7 @@ searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(requestUsers, 220);
 });
-[roleFilter, typeFilter, sortInput].forEach(input => input.addEventListener('change', () => {
+[roleFilter, sortInput].forEach(input => input.addEventListener('change', () => {
   currentPage = 1;
   requestUsers();
 }));
@@ -904,7 +894,7 @@ document.querySelectorAll('[data-user-view]').forEach(btn => btn.addEventListene
 }));
 resetButton.addEventListener('click', () => {
   searchInput.value = '';
-  roleFilter.value = typeFilter.value = 'all';
+  roleFilter.value = 'all';
   sortInput.value = 'newest';
   activeView = 'all';
   document.querySelectorAll('[data-user-view]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.userView === 'all')));

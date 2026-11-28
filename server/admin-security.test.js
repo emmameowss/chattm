@@ -31,9 +31,9 @@ test('revoked sessions, account mismatch, bans and outages deny access', async (
     assert.equal((await f.check()).allowed, false);
   }
 });
-test('guest and legacy sessions cannot acquire access', async () => {
+test('sessions without a current Clerk identity cannot acquire access', async () => {
   const f = fixture();
-  for (const user of [null, { ...f.user, guest: true }, { email: 'legacy@test' }]) {
+  for (const user of [null, { email: 'legacy@test' }]) {
     assert.equal((await f.security.check('local', user)).allowed, false);
   }
 });

@@ -6,7 +6,7 @@ chat™ API documentation, most of this is used exclusively by the site but once
 
 there are two ways a request proves who it is, and which one a route wants depends on the route:
 
-* **cookie** - the `session` cookie, set on `/clerk-login` and `/guest`. used by the server-rendered pages, `/me`, `/upload`, and every admin `GET`
+* **cookie** - the `session` cookie, set on `/clerk-login`. used by the server-rendered pages, `/me`, `/upload`, and every admin `GET`
 * **body field** - a `"session"` key inside the JSON body. used by every admin `POST`
 
 the session id is the same value either way, it's just stored in both a cookie and localstorage
@@ -27,12 +27,7 @@ returns most basic identity possible
 
 returns 401 if session is invalid
 
-**response:** `{ "username": string | null, "guest": boolean }`
-
-### `GET /guest?username=[username]`
-creates a new guest session, disabled if guest logins are turned off. the username is ignored if it's invalid or already taken
-
-**rate limit:** 10/hour per IP
+**response:** `{ "username": string | null }`
 
 ### `GET /signout`
 deletes your session and clears the cookie
@@ -53,21 +48,21 @@ refuses banned users, and refuses muted users for everything except avatars
 ### `POST /upload?banner=1`
 uploads a profile banner and saves it on the caller's profile. the previous banner object is deleted
 
-multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB max. refuses guests (`403`), banned and muted users
+multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB max. refuses banned and muted users
 
-**errors:** `403 "guests can't set a banner"`, `413 "banner must be 5 MB or smaller"`, `400 "banner must be a PNG, JPEG, WebP or GIF"`
+**errors:** `413 "banner must be 5 MB or smaller"`, `400 "banner must be a PNG, JPEG, WebP or GIF"`
 
 **response:** `{ url: "<public s3 url>" }`
 
 ### socket events
 
-* `setProfileAppearance({ theme, bannerFocus })` - `theme` is `{ preset }` (an id from `app/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. either field can be left out. refuses guests; errors come back as `commandError`
+* `setProfileAppearance({ theme, bannerFocus })` - `theme` is `{ preset }` (an id from `app/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. either field can be left out. errors come back as `commandError`
 * `removeBanner()` - clears the caller's banner and deletes the object
-* `setCustomStatus({ emoji, text, expiresAt }, ack?)` - `emoji` is `""`, a unicode emoji or an existing `:custom:` shortcode; `text` is trimmed, at most 100 characters, and refused if it embeds media from a host outside the allowed list; `expiresAt` is `null` (never) or a ms epoch after now and at most 7 days ahead. both empty clears the status. refuses guests and muted users. `ack` gets `{ success, error? }`; without one, errors come back as `commandError`
+* `setCustomStatus({ emoji, text, expiresAt }, ack?)` - `emoji` is `""`, a unicode emoji or an existing `:custom:` shortcode; `text` is trimmed, at most 100 characters, and refused if it embeds media from a host outside the allowed list; `expiresAt` is `null` (never) or a ms epoch after now and at most 7 days ahead. both empty clears the status. refuses muted users. `ack` gets `{ success, error? }`; without one, errors come back as `commandError`
 * `clearCustomStatus()` - clears the caller's custom status. expired statuses are also cleared by a sweep every minute
 * `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload, custom status changes and expiry)
 * `profileUpdated(username)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
-* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for guests, expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, blockedByMe: true, isGuest }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, blockedByMe: true }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
 
 ---
 
@@ -103,7 +98,7 @@ re-reads the `emojis/` prefix in R2, adds emoji that are missing from the databa
 ## Public Info
 
 ### `GET /maintenance`
-**response:** `{ "maintenance": boolean, "reason": string, "guestsDisabled": boolean}`
+**response:** `{ "maintenance": boolean, "reason": string }`
 
 ### `GET /config`
 **response:** `{ "port": number }`
@@ -151,15 +146,6 @@ toggles chat-wide mute, persists across restarts
 a non-empty reason turns maintenance on, an empty one turns it off
 
 **body:** `{ "session": string, "reason": string }`
-
-**requires:** owner
-
-### `POST /admin/guests`
-blocks or allows guest sign-ins, persists across restarts. blocking also deletes every guest session and disconnects connected guests
-
-**body:** `{ "session": string, "disabled": boolean }`
-
-**response:** `{ "success": true, "guestsDisabled": boolean }`
 
 **requires:** owner
 

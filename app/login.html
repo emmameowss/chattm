@@ -41,9 +41,6 @@
             "
         ></p>
 
-        <!--GUEST_SECTION-->
-        <!--MESSAGES-->
-
         <script>
             (function () {
                 const h = location.hostname;
@@ -142,52 +139,6 @@
                     }
                 });
 
-                // ── guest form (absent when guests are disabled) ──
-                const guestBtn = document.getElementById("guest-btn");
-                if (guestBtn) {
-                    const guestForm =
-                        document.getElementById("guest-name-form");
-                    const guestInput =
-                        document.getElementById("guest-name-input");
-                    const guestError =
-                        document.getElementById("guest-name-error");
-                    function openGuestForm() {
-                        guestBtn.style.display = "none";
-                        guestForm.style.display = "flex";
-                        guestInput.focus();
-                    }
-                    function closeGuestForm() {
-                        guestForm.style.display = "none";
-                        guestInput.value = "";
-                        guestError.style.display = "none";
-                        guestBtn.style.display = "";
-                    }
-                    guestBtn.addEventListener("click", openGuestForm);
-                    function submitGuestName() {
-                        const name = guestInput.value.trim();
-                        if (!name || !/^[a-zA-Z0-9-]{1,20}$/.test(name)) {
-                            guestError.textContent = name
-                                ? "username can only contain letters, numbers, and hyphens (max 20 chars)"
-                                : "please enter a username";
-                            guestError.style.display = "block";
-                            guestInput.focus();
-                            return;
-                        }
-                        guestError.style.display = "none";
-                        window.location.href =
-                            "/guest?username=" + encodeURIComponent(name);
-                    }
-                    document
-                        .getElementById("guest-name-submit")
-                        .addEventListener("click", submitGuestName);
-                    document
-                        .getElementById("guest-name-cancel")
-                        .addEventListener("click", closeGuestForm);
-                    guestInput.addEventListener("keydown", (e) => {
-                        if (e.key === "Enter") submitGuestName();
-                        if (e.key === "Escape") closeGuestForm();
-                    });
-                }
             })();
         </script>
     </body>
