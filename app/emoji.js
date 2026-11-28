@@ -1,8 +1,6 @@
-const session = localStorage.getItem('session')
-if (!session) window.location.href = '/'
-
+localStorage.removeItem("session");
 const socket = io(window.location.origin, {
-    auth: {session},
+    withCredentials: true,
     transports: ['websocket']
 })
 
@@ -263,7 +261,7 @@ async function deleteSelected() {
         try {
             const res = await fetch('/admin/emoji/delete', {
                 method: 'POST', headers: {'content-type': 'application/json'},
-                body: JSON.stringify({session, shortcode})
+                body: JSON.stringify({shortcode})
             })
             await readResponse(res)
             selectedShortcodes.delete(shortcode)
@@ -627,7 +625,7 @@ async function deleteEmoji(emoji) {
     try {
         const res = await fetch('/admin/emoji/delete', {
             method: 'POST', headers: {'content-type': 'application/json'},
-            body: JSON.stringify({session, shortcode: emoji.shortcode})
+            body: JSON.stringify({shortcode: emoji.shortcode})
         })
         await readResponse(res)
         showToast('emoji deleted', 'success')
@@ -657,7 +655,7 @@ document.querySelector('#admin-emoji-sync').addEventListener('click', async () =
     try {
         const res = await fetch('/admin/emoji/sync', {
             method: 'POST', headers: {'content-type': 'application/json'},
-            body: JSON.stringify({session})
+            body: JSON.stringify({})
         })
         const data = await readResponse(res)
         showToast(data.added || data.removed

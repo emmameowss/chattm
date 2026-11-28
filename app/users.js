@@ -1,7 +1,5 @@
-const session = localStorage.getItem('session');
-if (!session) window.location.href = '/';
-
-const socket = io(window.location.origin, { auth: { session }, transports: ['websocket'] });
+localStorage.removeItem("session");
+const socket = io(window.location.origin, { withCredentials: true, transports: ['websocket'] });
 const drawer = document.querySelector('#admin-user-drawer');
 const detail = document.querySelector('#admin-users-detail');
 const backdrop = document.querySelector('#admin-user-drawer-backdrop');
@@ -756,7 +754,7 @@ async function performAction(url, payload, btn, successMessage, user) {
   btn.setAttribute('aria-busy', 'true');
   btn.innerHTML = '<i class="ti ti-loader admin-loading-spinner" aria-hidden="true"></i> working…';
   try {
-    const data = await readJson(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session, ...payload }) });
+    const data = await readJson(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     if (!data.success) throw new Error('action failed');
     applyActionStateToOpenUser(url, payload, data, user);
     showToast(url.endsWith('/kick') && !data.kicked ? 'user was offline' : successMessage, 'success');

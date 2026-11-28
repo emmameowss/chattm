@@ -1,4 +1,5 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
+localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
 let username = localStorage.getItem("username") || 'pending'
@@ -271,25 +272,9 @@ function applyFlagColor(el, color) {
 }
 
 // hca stuff part 9 (live server really hates me)
-const session = (() => {
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const fromHash = hash.get("session");
-  if (fromHash) {
-    sessionStorage.setItem("newlogin", "1");
-    localStorage.setItem("session", fromHash);
-    window.history.replaceState({}, "", "/");
-    return fromHash;
-  }
-  return localStorage.getItem("session");
-})();
-
-// the login / ban / maintenance screens are now standalone pages served
-// server-side at GET / (see server.js). if we reach the chat bundle without a
-// local session (e.g. localStorage was cleared but the cookie lingers), clear
-// the stale cookie and let the server route us back to the login page.
-if (!session) {
-  window.location.href = "/signout";
-  throw new Error("not authenticated");
+// The server renders this app only for a valid HttpOnly session cookie.
+if (new URLSearchParams(window.location.hash.slice(1)).has("session")) {
+  window.history.replaceState({}, "", window.location.pathname + window.location.search);
 }
 
 function showUsernameSetupPanel(initialError = "") {
@@ -328,17 +313,17 @@ function showUsernameSetupPanel(initialError = "") {
   });
 }
 
-if (session) {
-  sessionStorage.removeItem("newlogin");
-
   let hasServerUsername = false;
   let chosenUsername = null;
   try {
-    const me = await fetch(`/me`, {
+    const meResponse = await fetch(`/me`, {
       credentials: 'same-origin'
-    }).then(
-      (r) => r.json(),
-    );
+    });
+    if (!meResponse.ok) {
+      window.location.href = "/signout";
+      throw new Error("session expired");
+    }
+    const me = await meResponse.json();
     if (!me.username)
       chosenUsername = await showUsernameSetupPanel();
   } catch {}
@@ -350,7 +335,7 @@ if (session) {
       ? "http://localhost:3000"
       : window.location.origin, // set this to the ip/url of the site/proxy you're using for the backend server thing
     {
-      auth: { session: localStorage.getItem("session") },
+      withCredentials: true,
       transports: ["websocket"],
     },
   );
@@ -1737,7 +1722,6 @@ if (session) {
   });
 
   document.querySelector("#settings-signout").addEventListener("click", () => {
-    localStorage.removeItem("session");
     window.location.href = "/signout";
   });
   document.querySelector("#settings-manage-account").addEventListener("click", () => {
@@ -1911,12 +1895,11 @@ if (session) {
       const response = await fetch("/me/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ session: localStorage.getItem("session"), confirm: deleteInput.value.trim() }),
+        body: JSON.stringify({ confirm: deleteInput.value.trim() }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || "couldn't delete your account; try again");
-      localStorage.removeItem("session");
-      window.location.href = "/?signedout=1";
+      window.location.href = "/signout";
     } catch (error) {
       deleteError.textContent = error.message;
       deleteError.hidden = false;
@@ -4450,7 +4433,6 @@ socket.on("messageDeleted", (messageId) => {
 
   // sign out button thingys
   document.querySelector("#signout").addEventListener("click", () => {
-    localStorage.removeItem("session");
     window.location.href = `/signout`;
   });
 
@@ -4516,7 +4498,6 @@ socket.on("messageDeleted", (messageId) => {
   });
 
   socket.on("kicked", (reason) => {
-    localStorage.removeItem("session");
     // /kicked clears the session cookie server-side and shows the reason page
     window.location.href =
       "/kicked?reason=" + encodeURIComponent(reason || "no reason given");
@@ -4528,17 +4509,11 @@ socket.on("messageDeleted", (messageId) => {
   // the ban / maintenance / login screens are served server-side at GET /, so
   // for these connect errors we just reload and let the server route us
   socket.on("connect_error", (err) => {
-    if (
-      err.message === "maintenance" ||
-      err.message === "banned" ||
-      err.message === "not authenticated" ||
-      err.message === "session expired"
-    ) {
-      if (
-        err.message === "not authenticated" ||
-        err.message === "session expired"
-      )
-        localStorage.removeItem("session");
+    if (err.message === "not authenticated" || err.message === "session expired") {
+      window.location.href = "/signout";
+      return;
+    }
+    if (err.message === "maintenance" || err.message === "banned") {
       location.reload();
       return;
     }
@@ -5029,4 +5004,3 @@ socket.on("messageDeleted", (messageId) => {
   document.querySelector("#admin-btn").addEventListener("click", () => {
     window.location.href = role === "mod" ? "/admin/reports" : "/admin";
   });
-}

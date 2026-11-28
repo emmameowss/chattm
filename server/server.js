@@ -133,6 +133,7 @@ const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(),
 const httpServer = createServer();
 const io = new Server(httpServer, {
   cors: {
+    credentials: true,
     origin: [
       "http://localhost:3000",
       "https://chattm.app",
@@ -662,6 +663,22 @@ function parseCookies(req) {
     if (k) out[k] = decodeURIComponent(v);
   }
   return out;
+}
+
+// Trust the address supplied by Cloudflare at the edge; ignore client X-Forwarded-For values.
+function getClientIp(source) {
+  const headers = source.headers || {};
+  const cloudflareIp = headers["cf-connecting-ip"];
+  if (typeof cloudflareIp === "string" && cloudflareIp.trim()) return cloudflareIp.trim();
+  return source.socket?.remoteAddress || source.address || "unknown";
+}
+
+function isSameOriginRequest(req) {
+  const origin = req.headers.origin;
+  if (typeof origin !== "string" || !req.headers.host) return false;
+  const protocol = (req.headers["x-forwarded-proto"] || (req.socket?.encrypted ? "https" : "http"))
+    .split(",")[0].trim();
+  return origin === `${protocol}://${req.headers.host}`;
 }
 
 function sessionCookie(id, req) {
@@ -1263,7 +1280,7 @@ async function adminAction(req, res, run) {
     sendJson(res, 400, { error: "invalid request" });
     return;
   }
-  const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+  const sess = getRequestUser(req);
   if (!sess) {
     sendJson(res, 403, { error: "forbidden" });
     return;
@@ -1724,14 +1741,17 @@ async function isClerkSessionActive(sid) {
 }
 
 io.use(async (socket, next) => {
-  const ip =
-    socket.handshake.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-    socket.handshake.address;
+  const origin = socket.handshake.headers.origin;
+  if (origin && !["http://localhost:3000", "http://127.0.0.1:3000", "https://chattm.app", "https://beta.chattm.app"].includes(origin)) {
+    return next(new Error("unauthorized origin"));
+  }
+  const ip = getClientIp(socket.handshake);
   if (!checkRateLimit(ip, "connect", 20, 60 * 1000))
     return next(new Error("rate limited"));
-  const sessionId = socket.handshake.auth.session;
+  const sessionId = parseCookies({ headers: socket.handshake.headers }).session;
   const user = getSession(sessionId);
   if (!user) return next(new Error("not authenticated"));
+  socket.appSessionId = sessionId;
   // A user whose Clerk session has expired or been revoked loses the chat session too.
   // loses the chat session too
   if (user.clerkSessionId && user.clerkId) {
@@ -2104,9 +2124,7 @@ function refreshDmProfiles() {
 }
 
 io.on("connection", (socket) => {
-  socket.userIP =
-    socket.handshake.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-    socket.handshake.address;
+  socket.userIP = getClientIp(socket.handshake);
   console.log(`${socket.userEmail} connected`);
   if (!isInvisible(socket.userEmail)) setLastSeen(socket.userEmail);
   // everyone starts in the default channel
@@ -2155,7 +2173,7 @@ io.on("connection", (socket) => {
   socket.emit("savedProfile", getProfileData(socket.userEmail));
   socket.emit("verificationNotifications", getVerificationNotifications(socket.userEmail));
   socket.on("dismissVerificationNotification", (id, acknowledge) => {
-    const user = getSession(socket.handshake.auth.session);
+    const user = getSession(socket.appSessionId);
     if (!user || user.email !== socket.userEmail) {
       if (typeof acknowledge === "function") acknowledge({ success: false, error: "session expired" });
       return;
@@ -2354,7 +2372,7 @@ io.on("connection", (socket) => {
 
   socket.on("getAdminUsers", async (request = {}) => {
     if (!["admin", "owner"].includes(socket.userRole ?? "user")) return;
-    const appSessionId = socket.handshake.auth.session;
+    const appSessionId = socket.appSessionId;
     const appUser = getSession(appSessionId);
     if (!appUser || !["admin", "owner"].includes(getRole(appUser.email)) ||
         !(await adminSecurity.check(appSessionId, appUser)).allowed) {
@@ -2893,10 +2911,7 @@ function attachActionAudit(req, res, url) {
           try { payload = JSON.parse(requestBody || "{}"); } catch {}
         }
         let actorSession = null;
-        if (typeof payload?.session === "string") actorSession = getSession(payload.session);
-        if (!actorSession) {
-          try { actorSession = getRequestUser(req); } catch {}
-        }
+        try { actorSession = getRequestUser(req); } catch {}
         if (actorSession) {
           const role = getRole(actorSession.email);
           const statusCode = res.statusCode || 200;
@@ -2935,6 +2950,14 @@ function attachActionAudit(req, res, url) {
 }
 
 httpServer.on("request", async (req, res) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://clerk.chattm.app https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss: ws:; frame-src https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if ((req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
   if (req.url.includes("socket.io")) return;
 
   const url = new URL(
@@ -2943,6 +2966,10 @@ httpServer.on("request", async (req, res) => {
   );
   attachActionAudit(req, res, url);
   if (mcpService.handles(url) && await mcpService.handleHttp(req, res, url)) return;
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && parseCookies(req).session && !isSameOriginRequest(req)) {
+    sendJson(res, 403, { error: "same-origin request required" });
+    return;
+  }
   // Run before any admin handler, including private report downloads.
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/stats") {
     const sessionId = parseCookies(req).session;
@@ -2954,6 +2981,10 @@ httpServer.on("request", async (req, res) => {
     };
     if (!user || !["mod", "admin", "owner"].includes(role)) {
       reply(403, { error: "forbidden" });
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD" && !isSameOriginRequest(req)) {
+      reply(403, { error: "same-origin request required" });
       return;
     }
     req.pause();
@@ -2989,9 +3020,7 @@ httpServer.on("request", async (req, res) => {
   // session JWT here. We verify it, resolve the user's primary email, and mint
   // one of our own SQLite sessions (same shape the app already expects).
   if (url.pathname === "/clerk-login" && req.method === "POST") {
-    const ip =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
+    const ip = getClientIp(req);
     if (!checkRateLimit(ip, "clerk-login", 30, 60 * 60 * 1000)) {
       res.writeHead(429, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "too many attempts, try again later" }));
@@ -3102,7 +3131,7 @@ httpServer.on("request", async (req, res) => {
           "content-type": "application/json",
           "Set-Cookie": sessionCookie(sessionid, req),
         });
-        res.end(JSON.stringify({ session: sessionid }));
+        res.end(JSON.stringify({ success: true }));
       } catch (e) {
         console.error("clerk-login failed:", e);
         fail(401, "invalid or expired sign-in");
@@ -3156,8 +3185,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, error.statusCode || 400, { error: "invalid request" });
       return;
     }
-    const bodySession = typeof payload?.session === "string" ? getSession(payload.session) : null;
-    if (!user || !bodySession || bodySession.email !== user.email) {
+    if (!user) {
       sendJson(res, 401, { error: "sign in again to delete your account" });
       return;
     }
@@ -3244,9 +3272,7 @@ httpServer.on("request", async (req, res) => {
     }
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    const uploadIp =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
+    const uploadIp = getClientIp(req);
     if (!checkRateLimit(uploadIp, "upload", 50, 60 * 60 * 1000)) {
       res.writeHead(429);
       res.end(JSON.stringify({ error: "too many uploads, try again later" }));
@@ -3265,8 +3291,7 @@ httpServer.on("request", async (req, res) => {
       return;
     }
 
-    const uploadSessionId = parseCookies(req).session;
-    const uploadSession = uploadSessionId ? getSession(uploadSessionId) : null;
+    const uploadSession = getRequestUser(req);
     if (!uploadSession) {
       res.writeHead(401);
       res.end(JSON.stringify({ error: "Unauthorized" }));
@@ -3369,6 +3394,13 @@ httpServer.on("request", async (req, res) => {
         }
 
         const fileBuffer = await readFile(file.filepath);
+        const detectedType = imageTypeOf(fileBuffer);
+        const imageUpload = imageTypes.includes(file.mimetype);
+        if (imageUpload && (!detectedType || detectedType.mime !== file.mimetype)) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: "file content does not match its image type" }));
+          return;
+        }
         const ext = extname(file.originalFilename || "")
           .toLowerCase()
           .replace(/[^a-z0-9.]/g, "")
@@ -3381,7 +3413,8 @@ httpServer.on("request", async (req, res) => {
             Bucket: process.env.AWS_S3_BUCKET,
             Key: key,
             Body: fileBuffer,
-            ContentType: file.mimetype,
+            ContentType: detectedType?.mime || file.mimetype,
+            ContentDisposition: imageUpload ? "inline" : "attachment",
             ACL: "public-read",
           }),
         );
@@ -3417,7 +3450,7 @@ httpServer.on("request", async (req, res) => {
     let payload;
     try { payload = await readJsonRequest(req, 8 * 1024); }
     catch (error) { sendJson(res, error.statusCode || 400, { success: false, error: "invalid request" }); return; }
-    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    const sess = getRequestUser(req);
     if (!sess || !["admin", "owner"].includes(getRole(sess.email))) {
       sendJson(res, 403, { success: false, error: "forbidden" });
       return;
@@ -3532,9 +3565,7 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/version") {
-    const versionIp =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
+    const versionIp = getClientIp(req);
     if (!checkRateLimit(versionIp, "version", 30, 60 * 1000)) {
       res.writeHead(429, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "rate limited" }));
@@ -3671,7 +3702,7 @@ httpServer.on("request", async (req, res) => {
         snapshot = { username: targetUsername, email: targetEmail };
       }
 
-      const clientIp = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress || "unknown";
+      const clientIp = getClientIp(req);
       if (!checkRateLimit(reporterEmail, "report-submit-user", 5, 10 * 60 * 1000) ||
           !checkRateLimit(clientIp, "report-submit-ip", 20, 10 * 60 * 1000)) {
         sendJson(res, 429, { error: "too many reports, try again later" });
@@ -4070,7 +4101,7 @@ httpServer.on("request", async (req, res) => {
       catch { send(400, {success: false, error: "invalid request"}); return; }
       try {
         await withEmojiMutation(async () => {
-          const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+          const sess = getRequestUser(req);
           if (!sess || !["admin", "owner"].includes(getRole(sess.email))) {
             send(403, {success: false, error: "forbidden"});
             return;
@@ -4108,7 +4139,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, error.statusCode || 400, { success: false, error: "invalid request" });
       return;
     }
-    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    const sess = getRequestUser(req);
     if (!sess || !["admin", "owner"].includes(getRole(sess.email))) {
       sendJson(res, 403, { success: false, error: "forbidden" });
       return;
@@ -4133,8 +4164,8 @@ httpServer.on("request", async (req, res) => {
     req.on('data', (d) => { body += d })
     req.on('end', async () => {
       try {
-        const { session: sessionId, muted: requestedMuted } = JSON.parse(body)
-        const sess = sessionId ? getSession(sessionId) : null
+        const { muted: requestedMuted } = JSON.parse(body)
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : "user"
         if (!sess || sessRole !== "owner") {
           res.writeHead(403, { "content-type": "application/json" })
@@ -4172,8 +4203,8 @@ httpServer.on("request", async (req, res) => {
     req.on("data", (d) => { body += d })
     req.on('end', async () => {
       try {
-        const { session: sessionId, reason: newReason } = JSON.parse(body)
-        const sess = sessionId ? getSession(sessionId) : null
+        const { reason: newReason } = JSON.parse(body)
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : 'user'
         if (!sess || sessRole !== "owner") {
           res.writeHead(403, { 'content-type': "application/json" })
@@ -4212,8 +4243,8 @@ httpServer.on("request", async (req, res) => {
     req.on("data", (d) => { body += d })
     req.on('end', async () => {
       try {
-        const { session: sessionId, channel } = JSON.parse(body)
-        const sess = sessionId ? getSession(sessionId) : null
+        const { channel } = JSON.parse(body)
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : 'user'
         if (!sess || !['owner', 'admin'].includes(sessRole)) {
           res.writeHead(403, { 'content-type': 'application/json' })
@@ -4256,7 +4287,7 @@ httpServer.on("request", async (req, res) => {
         res.end(JSON.stringify({ error: 'invalid request' }));
         return;
       }
-      const sess = payload?.session ? getSession(payload.session) : null;
+      const sess = getRequestUser(req);
       if (!sess || getRole(sess.email) !== 'owner') {
         res.writeHead(403, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'forbidden' }));
@@ -4268,6 +4299,7 @@ httpServer.on("request", async (req, res) => {
         return;
       }
       const targetEmail = normalizeEmail(payload.email);
+      const regular = ['/admin/verify', '/admin/unverify'].includes(url.pathname);
       const currentRole = getRole(targetEmail);
       req.actionAuditDetails = {
         previousRole: currentRole,
@@ -4349,7 +4381,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, error.statusCode || 400, { error: "invalid request" });
       return;
     }
-    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    const sess = getRequestUser(req);
     const sessRole = sess ? getRole(sess.email) : "user";
     if (!sess || !["admin", "owner"].includes(sessRole)) {
       sendJson(res, 403, { error: "forbidden" });
@@ -4669,8 +4701,8 @@ httpServer.on("request", async (req, res) => {
     req.on('data', (d) => { body += d });
     req.on('end', async () => {
       try {
-        const { session: sessionId, email: targetEmail, role: newRole } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
+        const { email: targetEmail, role: newRole } = JSON.parse(body);
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : 'user'
 
         if (!sess || !["admin", 'owner'].includes(sessRole)) {
@@ -4777,8 +4809,8 @@ httpServer.on("request", async (req, res) => {
     req.on('data', (d) => { body += d });
     req.on('end', async () => {
       try {
-        const { session: sessionId, sessionId: targetSessionId } = JSON.parse(body)
-        const sess = sessionId ? getSession(sessionId) : null
+        const { sessionId: targetSessionId } = JSON.parse(body)
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : "user"
 
         if (!sess || !['admin', 'owner'].includes(sessRole)) {
@@ -4829,8 +4861,8 @@ httpServer.on("request", async (req, res) => {
     req.on("data", (d) => { body += d; });
     req.on('end', async () => {
       try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null
+        const { email: targetEmail } = JSON.parse(body);
+        const sess = getRequestUser(req)
         const sessRole = sess ? getRole(sess.email) : 'user'
 
         if (!sess || !["admin", 'owner'].includes(sessRole)) {
@@ -4925,8 +4957,8 @@ httpServer.on("request", async (req, res) => {
     req.on("data", (d) => { body += d; });
     req.on('end', async () => {
       try {
-        const { session: sessionId, email: targetEmail } = JSON.parse(body);
-        const sess = sessionId ? getSession(sessionId) : null;
+        const { email: targetEmail } = JSON.parse(body);
+        const sess = getRequestUser(req);
         const sessRole = sess ? getRole(sess.email) : "user";
 
         if (!sess || sessRole !== "owner") {
@@ -5056,9 +5088,11 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/messages") {
-    const messagesIp =
-      req.headers["x-forwarded-for"]?.split(",")[0].trim() ||
-      req.socket.remoteAddress;
+    if (!getRequestUser(req)) {
+      sendJson(res, 401, { error: "sign in required" });
+      return;
+    }
+    const messagesIp = getClientIp(req);
     if (!checkRateLimit(messagesIp, "messages", 10, 60 * 1000)) {
       res.writeHead(429, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "rate limited" }));
@@ -5080,10 +5114,7 @@ httpServer.on("request", async (req, res) => {
         );
       messagesCache = { at: now2, body: JSON.stringify({ messages: all }) };
     }
-    res.writeHead(200, {
-      "content-type": "application/json",
-      "access-control-allow-origin": "*",
-    });
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-store" });
     res.end(messagesCache.body);
     return;
   }

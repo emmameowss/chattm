@@ -1,5 +1,4 @@
-const session = localStorage.getItem('session');
-if (!session) window.location.href = '/';
+localStorage.removeItem("session");
 
 const list = document.querySelector('#admin-logs-list');
 const state = document.querySelector('#admin-logs-state');

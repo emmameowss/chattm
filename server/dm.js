@@ -25,7 +25,7 @@ export function createDmService(deps) {
     return user.email;
   }
   function socketActor(socket) {
-    const user = getSession(socket.handshake.auth.session);
+    const user = getSession(socket.appSessionId);
     if (!user || user.email !== socket.userEmail) fail('session expired', 401);
     return actor(user);
   }
@@ -72,7 +72,7 @@ export function createDmService(deps) {
   function emitUser(email, event, payload) {
     for (const socket of io.sockets.sockets.values()) {
       // Recheck local session revocation before sending private content.
-      const session = getSession(socket.handshake.auth.session);
+      const session = getSession(socket.appSessionId);
       if (socket.userEmail === email && session?.email === email && !isBanned(email) && (!deps.sessionAllowed || deps.sessionAllowed(session))) socket.emit(event, payload);
     }
   }

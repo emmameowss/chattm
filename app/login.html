@@ -2,6 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
+        <script>localStorage.removeItem("session");</script>
         <meta
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
@@ -60,6 +61,10 @@
                     }
                 }
 
+                if (new URLSearchParams(location.hash.slice(1)).has("session")) {
+                    history.replaceState({}, "", location.pathname + location.search);
+                }
+
                 const clerkError = document.getElementById("clerk-error");
                 function showClerkError(msg) {
                     clerkError.textContent = msg;
@@ -85,7 +90,6 @@
                             );
                             return;
                         }
-                        localStorage.setItem("session", data.session);
                         window.location.href = "/";
                     } catch (e) {
                         showClerkError("network error, try again");

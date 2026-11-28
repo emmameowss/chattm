@@ -1,8 +1,6 @@
-const session = localStorage.getItem('session');
-if (!session) window.location.href = "/";
-
+localStorage.removeItem("session");
 const socket = io(window.location.origin, {
-  auth: { session },
+  withCredentials: true,
   transports: ["websocket"]
 });
 
@@ -46,7 +44,6 @@ document.querySelector('#admin-announcement-form').addEventListener('submit', as
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        session: localStorage.getItem('session'),
         message: document.querySelector('#admin-announcement-message').value,
         type: document.querySelector('#admin-announcement-type').value,
         color: document.querySelector('#admin-announcement-color').value,
@@ -67,7 +64,7 @@ document.querySelector('#admin-announcement-clear').addEventListener('click', as
   try {
     const response = await fetch('/admin/announcement', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session: localStorage.getItem('session'), enabled: false }),
+      body: JSON.stringify({ enabled: false }),
     });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.error || 'could not remove announcement');
@@ -326,7 +323,7 @@ document.querySelector('#owner-mutechat-btn').addEventListener('click', async (e
     const res = await fetch('/admin/mutechat', {
       method: "POST",
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session, muted: !chatMutedb }),
+      body: JSON.stringify({ muted: !chatMutedb }),
     });
     const data = await res.json();
     if (data.success) {
@@ -369,7 +366,7 @@ document.querySelector('#owner-maintenance-btn').addEventListener('click', async
     const res = await fetch('/admin/maintenance', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session, reason })
+      body: JSON.stringify({ reason })
     });
     const data = await res.json();
     if (data.success) {
@@ -405,7 +402,7 @@ document.querySelector('#admin-clear-btn').addEventListener('click', async (even
     const res = await fetch('/admin/clear', {
       method: "POST",
       headers: {'content-type': 'application/json'},
-      body: JSON.stringify({session, channel})
+      body: JSON.stringify({channel})
     })
     const data = await res.json()
     if (data.success) {

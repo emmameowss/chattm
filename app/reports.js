@@ -1,4 +1,4 @@
-if (!localStorage.getItem('session')) window.location.href = '/';
+localStorage.removeItem("session");
 
 const reportList = document.querySelector('#admin-reports-list');
 const reportState = document.querySelector('#admin-reports-state');

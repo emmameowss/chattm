@@ -4,21 +4,16 @@ chat™ API documentation, most of this is used exclusively by the site but once
 
 ## Auth
 
-there are two ways a request proves who it is, and which one a route wants depends on the route:
-
-* **cookie** - the `session` cookie, set on `/clerk-login`. used by the server-rendered pages, `/me`, `/upload`, and every admin `GET`
-* **body field** - a `"session"` key inside the JSON body. used by every admin `POST`
-
-the session id is the same value either way, it's just stored in both a cookie and localstorage
+authenticated site requests use the `HttpOnly`, `SameSite=Lax` `session` cookie set by `/clerk-login`. Browser JavaScript does not receive the app session ID. State-changing requests must come from the same origin.
 
 ## Sign-in/session
 
 ### `POST /clerk-login`
-verifies a clerk JWT and starts a new session on the site that's saved to localstorage
+verifies a Clerk JWT and starts a new session in an HttpOnly cookie
 
 **body:** `{ "token": "<clerk session jwt>" }`
 
-**response:** `{ "session": "<session id>" }`
+**response:** `{ "success": true }`
 
 **rate limit:** 30/hour per IP
 
@@ -80,14 +75,14 @@ every custom emoji currently known
 ### `POST /admin/emoji/delete`
 removes an emoji from the database and deletes the object from R2
 
-**body:** `{ "session": string, "shortcode": string }`
+**body:** `{ "shortcode": string }`
 
 **requires:** admin/owner
 
 ### `POST /admin/emoji/sync`
 re-reads the `emojis/` prefix in R2, adds emoji that are missing from the database and drops ones whose object is gone
 
-**body:** `{ "session": string }`
+**body:** `{}`
 
 **response:** `{ "success": true, "added": number, "removed": number }`
 
@@ -121,7 +116,7 @@ compares local git HEAD to github repo and reports how far ahead/behind it is
 **rate limit:** 30/minute per IP
 
 ### `GET /messages`
-public message dump (all channels, 5s cached)
+returns public channel messages to signed-in users (all channels, not cached by clients)
 
 **response:** `{ "messages": [...] }`
 
@@ -131,12 +126,12 @@ public message dump (all channels, 5s cached)
 
 ## Admin (home)
 
-every one of these takes the session in the body and re-checks the role on each call
+each request uses the HttpOnly session cookie and re-checks the role on every call
 
 ### `POST /admin/mutechat`
 toggles chat-wide mute, persists across restarts
 
-**body:** `{ "session": string }`
+**body:** `{}`
 
 **response:** `{ "success": true, "muted": boolean }`
 
@@ -145,35 +140,35 @@ toggles chat-wide mute, persists across restarts
 ### `POST /admin/maintenance`
 a non-empty reason turns maintenance on, an empty one turns it off
 
-**body:** `{ "session": string, "reason": string }`
+**body:** `{ "reason": string }`
 
 **requires:** owner
 
 ### `POST /admin/clear`
 wipes the messages in one channel
 
-**body:** `{ "session": string, "channel"?: string }` (defaults to `main`)
+**body:** `{ "channel"?: string }` (defaults to `main`)
 
 **requires:** admin/owner
 
 ### `POST /admin/verify` / `POST /admin/unverify`
 grants or removes the blue check. verifying also promotes a plain user to mod, unverifying demotes a mod back to user
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** owner
 
 ### `POST /admin/redverify` / `POST /admin/unredverify`
 grants or removes the red check
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** owner
 
 ### `POST /admin/hide` / `POST /admin/unhide`
 hides or unhides someone from the user list
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** admin/owner
 
@@ -201,7 +196,7 @@ that user's active clerk sessions
 ### `POST /admin/user/color`
 sets someone's name color. `color` is a hex color, a CSS color name or one of `flag:pride`, `flag:trans`, `flag:bi`, `flag:nb`, `flag:lesbian`, `flag:gay`; `null` resets it to the default. refuses targets with an equal or higher role, except yourself
 
-**body:** `{ "session": string, "email": string, "color": string | null }`
+**body:** `{ "email": string, "color": string | null }`
 
 **response:** `{ "success": true, "color": string | null }`
 
@@ -210,52 +205,52 @@ sets someone's name color. `color` is a hex color, a CSS color name or one of `f
 ### `POST /admin/user/ban`
 bans the account and the IP it was last seen on. the IP is recorded on the ban row so unbanning can reverse it
 
-**body:** `{ "session": string, "email": string, "reason"?: string }`
+**body:** `{ "email": string, "reason"?: string }`
 
 **requires:** admin/owner
 
 ### `POST /admin/user/unban`
 lifts the ban and the IP ban that came with it
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** admin/owner
 
 ### `POST /admin/user/kick`
-**body:** `{ "session": string, "email": string, "reason"?: string }`
+**body:** `{ "email": string, "reason"?: string }`
 
 **requires:** mod/admin/owner
 
 ### `POST /admin/user/mute` / `POST /admin/user/unmute`
 duration is in minutes, omit it for a permanent mute
 
-**body:** `{ "session": string, "email": string, "duration"?: number, "reason"?: string }`
+**body:** `{ "email": string, "duration"?: number, "reason"?: string }`
 
 **requires:** mod/admin/owner
 
 ### `POST /admin/user/custom-status/clear`
 clears a user's custom status. refuses equal-or-higher targets
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** mod/admin/owner
 
 ### `POST /admin/user/role`
 writes the role locally and back to clerk `publicMetadata.role`. admins can only set `user` or `mod`, only an owner can set or remove `owner`, and nobody can change their own
 
-**body:** `{ "session": string, "email": string, "role": "user"|"mod"|"admin"|"owner" }`
+**body:** `{ "email": string, "role": "user"|"mod"|"admin"|"owner" }`
 
 **requires:** admin/owner
 
 ### `POST /admin/user/revoke-session`
 revokes one clerk session by id
 
-**body:** `{ "session": string, "sessionId": string }`
+**body:** `{ "sessionId": string }`
 
 **requires:** admin/owner
 
 ### `POST /admin/user/revoke-all-sessions`
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **response:** `{ "success": true, "revokedCount": number }`
 
@@ -264,7 +259,7 @@ revokes one clerk session by id
 ### `POST /admin/user/ban-clerk`
 bans the clerk account itself, not just the chat account
 
-**body:** `{ "session": string, "email": string }`
+**body:** `{ "email": string }`
 
 **requires:** owner
 
