@@ -1,4 +1,4 @@
-import { renderProfile } from "./profile.js";
+import { renderProfile, themeBackground } from "./profile.js";
 let unread = 0;
 let activity = false;
 let username = localStorage.getItem("username") || 'pending'
@@ -73,7 +73,7 @@ const settingsInner = document.querySelector("#settings-inner");
 const settingsNavItems = [...document.querySelectorAll(".settings-nav-item")];
 const settingsSections = [...document.querySelectorAll(".settings-section")];
 const settingsCompact = window.matchMedia("(max-width: 640px)");
-let settingsSection = "account";
+let settingsSection = "profile";
 let settingsReturnFocus = null;
 
 function showSettingsSection(name, focusContent = false) {
@@ -88,19 +88,24 @@ function showSettingsSection(name, focusContent = false) {
   document.querySelector("#settings-section-title").textContent =
     settingsNavItems.find((item) => item.dataset.section === name)?.querySelector("span").textContent || name;
   settingsInner.dataset.view = "section";
+  settingsInner.dataset.section = name;
   document.querySelector("#settings-sections").scrollTop = 0;
   settingsPanel.dispatchEvent(new CustomEvent("settingssection", { detail: name }));
   if (focusContent) (settingsCompact.matches ? document.querySelector("#settings-back") : document.querySelector("#settings-section-title")).focus();
 }
 
-function openSettings(section) {
+function openSettings(section, { focusField } = {}) {
   settingsReturnFocus = document.activeElement;
   settingsPanel.style.display = "block";
   settingsBackdrop.style.display = "block";
   moreMenu.classList.remove("open");
-  showSettingsSection(section || "account");
+  showSettingsSection(section || "profile");
   if (!section && settingsCompact.matches) settingsInner.dataset.view = "list";
-  if (settingsCompact.matches && settingsInner.dataset.view === "section") document.querySelector("#settings-back").focus();
+  const field = focusField ? document.getElementById(focusField) : null;
+  if (field && !field.disabled && !field.closest("[hidden]")) {
+    field.scrollIntoView({ block: "center" });
+    field.focus({ preventScroll: true });
+  } else if (settingsCompact.matches && settingsInner.dataset.view === "section") document.querySelector("#settings-back").focus();
   else settingsNavItems.find((item) => item.dataset.section === settingsSection)?.focus();
 }
 
@@ -358,6 +363,8 @@ if (session) {
   let myStatus = "";
   let myPronouns = "";
   let myAvatar = null;
+  let myBanner = null;
+  let myTheme = null;
   let myVerified = false;
   let myRedVerified = false;
   let myColor = null;
@@ -1105,7 +1112,7 @@ if (session) {
     pendingAvatar = file;
     pendingAvatarUrl = URL.createObjectURL(file);
     renderAccountAvatar();
-    updateAccountDirty();
+    profileFormChanged();
   });
 
   const isGuestAccount = () => !dmAvailable;
@@ -1139,20 +1146,253 @@ if (session) {
 
   let accountFormLoaded = false;
 
+  const THEME_DEFAULT_TOP = "#6a4c93";
+  const THEME_DEFAULT_BOTTOM = "#1d1a2b";
+  const themeTopInput = document.querySelector("#settings-theme-top");
+  const themeBottomInput = document.querySelector("#settings-theme-bottom");
+  const themePresetList = document.querySelector("#settings-theme-presets");
+  const bannerPicker = document.querySelector("#settings-banner-picker");
+  const bannerImage = document.querySelector("#settings-banner-image");
+  const bannerFocusDot = document.querySelector("#settings-banner-focus");
+  const bannerInput = document.querySelector("#settings-banner-input");
+  const bannerChange = document.querySelector("#settings-banner-change");
+  const bannerRemove = document.querySelector("#settings-banner-remove");
+  const profilePreview = document.querySelector("#settings-profile-preview");
+  const BANNER_MAX_BYTES = 5 * 1024 * 1024;
+  let pendingTheme = null;
+  let pendingFocus = { x: 50, y: 50 };
+  let bannerUploading = false;
+
+  function themeKey(theme) {
+    if (!theme) return "none";
+    if (theme.preset) return `preset:${theme.preset}`;
+    return `colors:${theme.top}:${theme.bottom}`;
+  }
+
+  function themeChanged() {
+    return themeKey(pendingTheme) !== themeKey(myTheme);
+  }
+
+  function focusChanged() {
+    return !!myBanner && (pendingFocus.x !== myBanner.focusX || pendingFocus.y !== myBanner.focusY);
+  }
+
   function accountDirty() {
     if (!accountFormLoaded) return false;
-    return pendingAvatar !== undefined ||
-      (!isGuestAccount() && (accountFields.username.value.trim() !== username ||
-        accountFields.pronouns.value.trim() !== myPronouns ||
-        accountFields.bio.value.trim() !== myBio));
+    if (pendingAvatar !== undefined) return true;
+    if (isGuestAccount()) return false;
+    return accountFields.username.value.trim() !== username ||
+      accountFields.pronouns.value.trim() !== myPronouns ||
+      accountFields.bio.value.trim() !== myBio ||
+      themeChanged() ||
+      focusChanged();
+  }
+
+  function setAccountState(text, isError = false) {
+    accountState.textContent = text;
+    accountState.classList.toggle("settings-state-error", isError);
   }
 
   function updateAccountDirty() {
     const dirty = accountDirty();
-    accountSave.disabled = !dirty;
-    accountReset.disabled = !dirty;
-    if (dirty) accountState.textContent = "unsaved changes";
-    else if (accountState.textContent === "unsaved changes") accountState.textContent = "";
+    accountSave.disabled = !dirty || bannerUploading;
+    accountReset.disabled = !dirty || bannerUploading;
+    if (bannerUploading) return;
+    if (dirty) setAccountState("unsaved changes");
+    else if (accountState.textContent === "unsaved changes") setAccountState("");
+  }
+
+  function profileFormChanged() {
+    updateAccountDirty();
+    renderProfilePreview();
+  }
+
+  function renderBannerControls() {
+    const guest = isGuestAccount();
+    const hasBanner = !guest && !!myBanner;
+    bannerPicker.hidden = !hasBanner;
+    document.querySelector("#settings-banner-hint").hidden = !hasBanner;
+    document.querySelector("#settings-banner-empty").hidden = hasBanner;
+    if (hasBanner && bannerImage.getAttribute("src") !== myBanner.url) bannerImage.src = myBanner.url;
+    if (!hasBanner) bannerImage.removeAttribute("src");
+    bannerChange.disabled = guest || bannerUploading;
+    bannerRemove.hidden = !hasBanner;
+    bannerRemove.disabled = bannerUploading;
+    placeFocusDot();
+  }
+
+  function placeFocusDot() {
+    bannerFocusDot.style.left = `${pendingFocus.x}%`;
+    bannerFocusDot.style.top = `${pendingFocus.y}%`;
+    bannerPicker.setAttribute("aria-valuenow", String(pendingFocus.x));
+    bannerPicker.setAttribute("aria-valuetext", `${pendingFocus.x}% across, ${pendingFocus.y}% down`);
+  }
+
+  function clampPercent(value) {
+    return Math.min(100, Math.max(0, Math.round(value)));
+  }
+
+  function setBannerFocus(x, y) {
+    pendingFocus = { x: clampPercent(x), y: clampPercent(y) };
+    placeFocusDot();
+    const banner = profilePreview.querySelector(".profile-banner.has-image");
+    if (banner) banner.style.backgroundPosition = `${pendingFocus.x}% ${pendingFocus.y}%`;
+    updateAccountDirty();
+  }
+
+  function focusFromPointer(event) {
+    const rect = bannerImage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    setBannerFocus(((event.clientX - rect.left) / rect.width) * 100, ((event.clientY - rect.top) / rect.height) * 100);
+  }
+
+  bannerPicker.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || isGuestAccount()) return;
+    event.preventDefault();
+    bannerPicker.setPointerCapture(event.pointerId);
+    bannerPicker.focus();
+    focusFromPointer(event);
+  });
+  bannerPicker.addEventListener("pointermove", (event) => {
+    if (bannerPicker.hasPointerCapture(event.pointerId)) focusFromPointer(event);
+  });
+  bannerPicker.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 1 : 5;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (event.key === "Home") {
+      event.preventDefault();
+      setBannerFocus(50, 50);
+      return;
+    }
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    setBannerFocus(pendingFocus.x + move[0], pendingFocus.y + move[1]);
+  });
+
+  function finishBannerUpload(error, url) {
+    bannerUploading = false;
+    if (!error) myBanner = { url, focusX: myBanner?.focusX ?? 50, focusY: myBanner?.focusY ?? 50 };
+    renderBannerControls();
+    profileFormChanged();
+    setAccountState(error || "banner updated", !!error);
+  }
+
+  function uploadBanner(file) {
+    if (file.size > BANNER_MAX_BYTES) {
+      setAccountState("banner must be 5 MB or smaller", true);
+      return;
+    }
+    bannerUploading = true;
+    renderBannerControls();
+    updateAccountDirty();
+    setAccountState("uploading banner… 0%");
+    const form = new FormData();
+    form.append("file", file);
+    const request = new XMLHttpRequest();
+    request.open("POST", "/upload?banner=1");
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) setAccountState(`uploading banner… ${Math.round((event.loaded / event.total) * 100)}%`);
+    });
+    request.addEventListener("load", () => {
+      let result = {};
+      try {
+        result = JSON.parse(request.responseText);
+      } catch {}
+      if (request.status >= 200 && request.status < 300 && typeof result.url === "string") finishBannerUpload(null, result.url);
+      else finishBannerUpload(typeof result.error === "string" ? result.error : "couldn't upload banner");
+    });
+    request.addEventListener("error", () => finishBannerUpload("couldn't upload banner, check your connection"));
+    request.send(form);
+  }
+
+  bannerChange.addEventListener("click", () => bannerInput.click());
+  bannerInput.addEventListener("change", () => {
+    const file = bannerInput.files[0];
+    bannerInput.value = "";
+    if (file) uploadBanner(file);
+  });
+  bannerRemove.addEventListener("click", () => {
+    if (!myBanner || bannerUploading) return;
+    socket.emit("removeBanner");
+    myBanner = null;
+    renderBannerControls();
+    profileFormChanged();
+    setAccountState("banner removed");
+    bannerChange.focus();
+  });
+
+  function themeOption(value, label, swatchBackground, className) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", "radio");
+    option.className = className;
+    option.dataset.value = value;
+    option.title = label;
+    const swatch = document.createElement("span");
+    swatch.className = className === "settings-theme-swatch" ? "settings-theme-swatch-fill" : "settings-chip-swatch";
+    if (swatchBackground) swatch.style.background = swatchBackground;
+    option.appendChild(swatch);
+    if (className === "settings-theme-swatch") option.setAttribute("aria-label", label);
+    else option.appendChild(document.createTextNode(label));
+    option.addEventListener("click", () => {
+      if (value === "none") pendingTheme = null;
+      else if (value === "custom") pendingTheme = { top: themeTopInput.value, bottom: themeBottomInput.value, preset: null };
+      else pendingTheme = { top: null, bottom: null, preset: value };
+      renderThemeControls();
+      profileFormChanged();
+    });
+    return option;
+  }
+
+  function buildThemePresets() {
+    const head = document.createElement("div");
+    head.className = "settings-chip-list";
+    head.append(
+      themeOption("none", "no theme", null, "settings-chip settings-theme-none"),
+      themeOption("custom", "custom colors", null, "settings-chip settings-theme-custom"),
+    );
+    const groups = [
+      ["pride flags", (color) => color.group === "main" || color.group === "flags"],
+      ["gradients", (color) => color.group === "gradients"],
+    ];
+    themePresetList.replaceChildren(head, ...groups.flatMap(([title, match]) => {
+      const presets = nameColors.filter((color) => match(color) && color.gradient);
+      if (!presets.length) return [];
+      const heading = document.createElement("span");
+      heading.className = "settings-field-label";
+      heading.textContent = title;
+      const list = document.createElement("div");
+      list.className = "settings-theme-swatches";
+      list.append(...presets.map((color) =>
+        themeOption(color.value, color.label, themeBackground({ preset: color.value }, nameColors), "settings-theme-swatch")));
+      return [heading, list];
+    }));
+  }
+
+  function renderThemeControls() {
+    if (!themePresetList.children.length) buildThemePresets();
+    const guest = isGuestAccount();
+    const selected = !pendingTheme ? "none" : pendingTheme.preset || "custom";
+    themeTopInput.disabled = guest;
+    themeBottomInput.disabled = guest;
+    document.querySelector(".settings-theme-colors").classList.toggle("is-inactive", selected !== "custom");
+    const customSwatch = themePresetList.querySelector(".settings-theme-custom .settings-chip-swatch");
+    if (customSwatch) customSwatch.style.background = `linear-gradient(180deg, ${themeTopInput.value}, ${themeBottomInput.value})`;
+    for (const option of themePresetList.querySelectorAll("[role='radio']")) {
+      const active = option.dataset.value === selected;
+      option.classList.toggle("active", active);
+      option.setAttribute("aria-checked", String(active));
+      option.disabled = guest;
+    }
+  }
+
+  for (const input of [themeTopInput, themeBottomInput]) {
+    input.addEventListener("input", () => {
+      pendingTheme = { top: themeTopInput.value, bottom: themeBottomInput.value, preset: null };
+      renderThemeControls();
+      profileFormChanged();
+    });
   }
 
   function resetAccountForm() {
@@ -1167,16 +1407,21 @@ if (session) {
     document.querySelector("#settings-guest-note").hidden = !guest;
     document.querySelector(".settings-save-row").hidden = guest;
     document.querySelector(".settings-avatar-actions").hidden = guest;
-    document.querySelector("#settings-manage-account").hidden = guest || !window.Clerk?.user;
+    pendingTheme = myTheme ? { top: myTheme.top, bottom: myTheme.bottom, preset: myTheme.preset } : null;
+    pendingFocus = { x: myBanner?.focusX ?? 50, y: myBanner?.focusY ?? 50 };
+    themeTopInput.value = pendingTheme?.top || THEME_DEFAULT_TOP;
+    themeBottomInput.value = pendingTheme?.bottom || THEME_DEFAULT_BOTTOM;
     accountFormLoaded = true;
     renderAccountAvatar();
-    updateAccountDirty();
+    renderBannerControls();
+    renderThemeControls();
+    profileFormChanged();
   }
 
-  for (const field of Object.values(accountFields)) field.addEventListener("input", updateAccountDirty);
+  for (const field of Object.values(accountFields)) field.addEventListener("input", profileFormChanged);
   accountReset.addEventListener("click", () => {
     resetAccountForm();
-    accountState.textContent = "";
+    setAccountState("");
   });
   document.querySelector("#settings-avatar-change").addEventListener("click", () => avatarInput.click());
   document.querySelector("#settings-avatar-remove").addEventListener("click", () => {
@@ -1184,14 +1429,14 @@ if (session) {
     pendingAvatarUrl = null;
     pendingAvatar = myAvatar ? null : undefined;
     renderAccountAvatar();
-    updateAccountDirty();
+    profileFormChanged();
   });
 
   accountSave.addEventListener("click", async () => {
     if (!accountDirty()) return;
     accountSave.disabled = true;
     accountReset.disabled = true;
-    accountState.textContent = "saving…";
+    setAccountState("saving…");
     const newName = accountFields.username.value.trim();
     const newPronouns = accountFields.pronouns.value.trim();
     const newBio = accountFields.bio.value.trim();
@@ -1199,6 +1444,14 @@ if (session) {
       if (newName && newName !== username) socket.emit("setUsername", newName);
       if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
       if (newBio !== myBio) socket.emit("setBio", newBio);
+      const appearance = {};
+      if (themeChanged()) {
+        if (!pendingTheme) appearance.theme = null;
+        else if (pendingTheme.preset) appearance.theme = { preset: pendingTheme.preset };
+        else appearance.theme = { top: pendingTheme.top, bottom: pendingTheme.bottom };
+      }
+      if (focusChanged()) appearance.bannerFocus = { x: pendingFocus.x, y: pendingFocus.y };
+      if (Object.keys(appearance).length) socket.emit("setProfileAppearance", appearance);
     }
     let failed = false;
     if (pendingAvatar !== undefined) {
@@ -1215,7 +1468,7 @@ if (session) {
     pendingAvatar = undefined;
     pendingAvatarUrl = null;
     renderAccountAvatar();
-    accountState.textContent = failed ? "picture not saved" : "saved";
+    setAccountState(failed ? "picture not saved" : "saved", failed);
     setTimeout(updateAccountDirty, 1500);
   });
 
@@ -1337,6 +1590,7 @@ if (session) {
     }
     colorInput.hidden = !!pendingChip;
     colorApply.disabled = pendingColor() === (myColor || null);
+    renderProfilePreview();
   }
 
   function renderColorSettings() {
@@ -1440,6 +1694,42 @@ if (session) {
       chip.setAttribute("aria-checked", String(selected));
     }
     badgeApply.disabled = !unlocked[pendingBadge] || pendingBadge === (myShownBadge() ?? "none");
+    renderProfilePreview();
+  }
+
+  function previewBadgeKind() {
+    if (pendingBadge === "none") return null;
+    return unlockedBadges()[pendingBadge] ? pendingBadge : myShownBadge();
+  }
+
+  function previewProfileData() {
+    const guest = isGuestAccount();
+    const kind = previewBadgeKind();
+    return {
+      username: guest ? username : accountFields.username.value.trim() || username,
+      pronouns: guest ? "" : accountFields.pronouns.value.trim(),
+      bio: guest ? "i'm a guest on chat™" : accountFields.bio.value.trim(),
+      color: pendingColor(),
+      avatar: pendingAvatar === undefined ? myAvatar : pendingAvatar ? pendingAvatarUrl : null,
+      status: myStatus === "invisible" ? "offline" : myStatus || "online",
+      isGuest: guest,
+      online: true,
+      isOwner: kind === "owner",
+      redVerified: kind === "red",
+      verified: kind === "verified",
+      banner: !guest && myBanner ? { url: myBanner.url, focusX: pendingFocus.x, focusY: pendingFocus.y } : null,
+      theme: guest ? null : pendingTheme,
+    };
+  }
+
+  function renderProfilePreview() {
+    if (!accountFormLoaded) return;
+    renderProfile(profilePreview, previewProfileData(), "preview", {
+      isSelf: true,
+      presets: nameColors,
+      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
+      renderBadges: profileBadge,
+    });
   }
 
   function renderBadgeSettings() {
@@ -1656,6 +1946,7 @@ if (session) {
     const guest = isGuestAccount();
     document.querySelector("#settings-registered-only").hidden = guest;
     document.querySelector("#settings-delete-area").hidden = guest || role === "owner";
+    document.querySelector("#settings-manage-account").hidden = guest || !window.Clerk?.user;
     closeDeleteForm();
     if (!guest) loadSessions();
   }
@@ -1811,12 +2102,12 @@ if (session) {
   document.querySelector("#settings-app-version").textContent = document.querySelector("#app-version")?.textContent || "";
 
   settingsPanel.addEventListener("settingssection", (e) => {
-    if (e.detail === "account") {
+    if (e.detail === "profile") {
       if (!accountDirty()) resetAccountForm();
       renderColorSettings();
       renderBadgeSettings();
-      renderAccountExtras();
     }
+    if (e.detail === "account") renderAccountExtras();
     if (e.detail === "privacy") loadPrivacySettings();
     if (e.detail === "apps") loadMcpSettings();
     if (e.detail === "notifications") renderMutedChannels();
@@ -1828,7 +2119,7 @@ if (session) {
     pendingAvatar = undefined;
     pendingAvatarUrl = null;
     accountFormLoaded = false;
-    accountState.textContent = "";
+    setAccountState("");
   });
 
   const STATUS_OPTIONS = [
@@ -1924,8 +2215,9 @@ if (session) {
   updateQuickStatus();
 
   function refreshAccountSettings() {
-    if (settingsPanel.style.display === "none" || settingsSection !== "account") return;
+    if (settingsPanel.style.display === "none" || settingsSection !== "profile") return;
     if (!accountDirty()) resetAccountForm();
+    else renderBannerControls();
     renderColorPreview();
   }
 
@@ -1936,6 +2228,10 @@ if (session) {
     myStatus = data.status === "offline" ? "invisible" : data.status ?? "online";
     updateQuickStatus();
     myPronouns = data.pronouns ?? "";
+    myBanner = data.bannerUrl ? { url: data.bannerUrl, focusX: data.bannerFocusX ?? 50, focusY: data.bannerFocusY ?? 50 } : null;
+    myTheme = data.themePreset || data.themeTop
+      ? { top: data.themeTop ?? null, bottom: data.themeBottom ?? null, preset: data.themePreset ?? null }
+      : null;
     if (isProfileOpenFor(username)) refreshProfileView();
     refreshAccountSettings();
   });
@@ -2015,11 +2311,11 @@ if (session) {
       },
       onEdit: () => {
         closeProfile(false);
-        openSettings("account");
+        openSettings("profile");
       },
       onSetStatus: () => {
         closeProfile(false);
-        openSettings("account");
+        openSettings("profile");
       },
       onViewFull: mode === "card" ? (profile) => openProfileFull(profile.username, returnFocus) : undefined,
     };

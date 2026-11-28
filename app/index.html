@@ -94,7 +94,8 @@
                 <button type="button" id="settings-close" aria-label="close settings"><i class="ti ti-x" aria-hidden="true"></i></button>
                 <nav id="settings-nav" aria-labelledby="settings-title">
                     <h2 id="settings-title">settings</h2>
-                    <button type="button" class="settings-nav-item" data-section="account"><i class="ti ti-user" aria-hidden="true"></i><span>account</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="profile"><i class="ti ti-id-badge-2" aria-hidden="true"></i><span>profile</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="account"><i class="ti ti-user-cog" aria-hidden="true"></i><span>account</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="appearance"><i class="ti ti-palette" aria-hidden="true"></i><span>appearance</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="chat"><i class="ti ti-message" aria-hidden="true"></i><span>chat</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="notifications"><i class="ti ti-bell" aria-hidden="true"></i><span>notifications</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
@@ -107,54 +108,88 @@
                 <div id="settings-main">
                     <header id="settings-main-header">
                         <button type="button" id="settings-back" aria-label="back to settings"><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
-                        <h3 id="settings-section-title">account</h3>
+                        <h3 id="settings-section-title">profile</h3>
                     </header>
                     <div id="settings-sections">
-                        <section class="settings-section" data-section="account" hidden>
-                            <div class="settings-avatar-row">
-                                <div id="settings-avatar"></div>
-                                <div class="settings-avatar-actions">
-                                    <button type="button" id="settings-avatar-change"><i class="ti ti-camera" aria-hidden="true"></i> change picture</button>
-                                    <button type="button" id="settings-avatar-remove" class="settings-quiet">remove</button>
+                        <section class="settings-section settings-profile-section" data-section="profile" hidden>
+                            <div class="settings-profile-layout">
+                                <div class="settings-profile-preview-col">
+                                    <span class="settings-field-label" id="settings-profile-preview-label">preview</span>
+                                    <div id="settings-profile-preview" class="profile profile-preview" role="group" aria-labelledby="settings-profile-preview-label"></div>
+                                </div>
+                                <div class="settings-profile-form">
+                                    <div class="settings-avatar-row">
+                                        <div id="settings-avatar"></div>
+                                        <div class="settings-avatar-actions">
+                                            <button type="button" id="settings-avatar-change"><i class="ti ti-camera" aria-hidden="true"></i> change picture</button>
+                                            <button type="button" id="settings-avatar-remove" class="settings-quiet">remove</button>
+                                        </div>
+                                    </div>
+                                    <label class="settings-field">
+                                        <span class="settings-field-label">username</span>
+                                        <input type="text" id="settings-username" maxlength="20" autocomplete="off" />
+                                    </label>
+                                    <label class="settings-field">
+                                        <span class="settings-field-label">pronouns</span>
+                                        <input type="text" id="settings-pronouns" maxlength="40" placeholder="e.g. she/her (optional)" autocomplete="off" />
+                                    </label>
+                                    <label class="settings-field">
+                                        <span class="settings-field-label">bio</span>
+                                        <textarea id="settings-bio" maxlength="300" placeholder="bio (optional)"></textarea>
+                                    </label>
+                                    <h4 class="settings-subheading">banner</h4>
+                                    <div id="settings-banner-picker" class="settings-banner-picker" role="slider" tabindex="0" aria-label="banner focus point" aria-valuemin="0" aria-valuemax="100" aria-describedby="settings-banner-hint" hidden>
+                                        <img id="settings-banner-image" alt="" draggable="false" />
+                                        <span id="settings-banner-focus" class="settings-banner-focus" aria-hidden="true"></span>
+                                    </div>
+                                    <p id="settings-banner-hint" class="settings-hint" hidden>drag on the image or use the arrow keys to pick the part that shows. the focus point saves with your other changes.</p>
+                                    <p id="settings-banner-empty" class="settings-hint">no banner yet, so your profile uses your name color. PNG, JPEG, WebP or GIF, up to 5 MB.</p>
+                                    <div class="settings-button-row">
+                                        <button type="button" id="settings-banner-change"><i class="ti ti-photo" aria-hidden="true"></i> change banner</button>
+                                        <button type="button" id="settings-banner-remove" class="settings-quiet" hidden>remove</button>
+                                    </div>
+                                    <input type="file" id="settings-banner-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+                                    <h4 class="settings-subheading">profile theme</h4>
+                                    <div class="settings-theme-colors">
+                                        <label class="settings-theme-color">
+                                            <input type="color" id="settings-theme-top" value="#6a4c93" />
+                                            <span>top</span>
+                                        </label>
+                                        <label class="settings-theme-color">
+                                            <input type="color" id="settings-theme-bottom" value="#1d1a2b" />
+                                            <span>bottom</span>
+                                        </label>
+                                    </div>
+                                    <div id="settings-theme-presets" class="settings-theme-presets" role="radiogroup" aria-label="profile theme"></div>
+                                    <p id="settings-guest-note" class="settings-hint" hidden>guests can't change their username, picture, pronouns, bio, banner or theme.</p>
+                                    <div class="settings-save-row">
+                                        <span id="settings-profile-state" class="settings-hint" aria-live="polite"></span>
+                                        <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>
+                                        <button type="button" id="settings-profile-save" class="settings-primary" disabled>save changes</button>
+                                    </div>
+                                    <h4 class="settings-subheading">name color</h4>
+                                    <ol id="settings-color-preview" class="settings-demo" aria-label="name color preview"></ol>
+                                    <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color">
+                                        <button type="button" id="settings-color-more-toggle" class="settings-chip settings-chip-more" aria-expanded="false" aria-controls="settings-color-more">more <i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+                                    </div>
+                                    <div id="settings-color-more" class="settings-color-more" hidden></div>
+                                    <form id="settings-color-form" class="settings-inline-form">
+                                        <input type="text" id="settings-color-input" placeholder="custom: #ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
+                                        <button type="submit" id="settings-color-apply" class="settings-primary">apply</button>
+                                    </form>
+                                    <h4 class="settings-subheading">verification</h4>
+                                    <ol id="settings-badge-demo" class="settings-demo" aria-label="badge preview"></ol>
+                                    <div id="settings-badge-options" class="settings-chip-list" role="radiogroup" aria-label="verification badge"></div>
+                                    <p id="settings-badge-how" class="settings-hint" aria-live="polite"></p>
+                                    <form id="settings-badge-form" class="settings-inline-form">
+                                        <button type="submit" id="settings-badge-apply" class="settings-primary">apply</button>
+                                    </form>
                                 </div>
                             </div>
-                            <label class="settings-field">
-                                <span class="settings-field-label">username</span>
-                                <input type="text" id="settings-username" maxlength="20" autocomplete="off" />
-                            </label>
-                            <label class="settings-field">
-                                <span class="settings-field-label">pronouns</span>
-                                <input type="text" id="settings-pronouns" maxlength="40" placeholder="e.g. she/her (optional)" autocomplete="off" />
-                            </label>
-                            <label class="settings-field">
-                                <span class="settings-field-label">bio</span>
-                                <textarea id="settings-bio" maxlength="300" placeholder="bio (optional)"></textarea>
-                            </label>
-                            <p id="settings-guest-note" class="settings-hint" hidden>guests can't change their username, picture, pronouns or bio.</p>
-                            <div class="settings-save-row">
-                                <span id="settings-profile-state" class="settings-hint" aria-live="polite"></span>
-                                <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>
-                                <button type="button" id="settings-profile-save" class="settings-primary" disabled>save changes</button>
-                            </div>
-                            <h4 class="settings-subheading">name color</h4>
-                            <ol id="settings-color-preview" class="settings-demo" aria-label="name color preview"></ol>
-                            <div id="settings-color-options" class="settings-chip-list" role="radiogroup" aria-label="name color">
-                                <button type="button" id="settings-color-more-toggle" class="settings-chip settings-chip-more" aria-expanded="false" aria-controls="settings-color-more">more <i class="ti ti-chevron-down" aria-hidden="true"></i></button>
-                            </div>
-                            <div id="settings-color-more" class="settings-color-more" hidden></div>
-                            <form id="settings-color-form" class="settings-inline-form">
-                                <input type="text" id="settings-color-input" placeholder="custom: #ff69b4 or hotpink" aria-label="custom name color" autocomplete="off" />
-                                <button type="submit" id="settings-color-apply" class="settings-primary">apply</button>
-                            </form>
-                            <h4 class="settings-subheading">verification</h4>
-                            <ol id="settings-badge-demo" class="settings-demo" aria-label="badge preview"></ol>
-                            <div id="settings-badge-options" class="settings-chip-list" role="radiogroup" aria-label="verification badge"></div>
-                            <p id="settings-badge-how" class="settings-hint" aria-live="polite"></p>
-                            <form id="settings-badge-form" class="settings-inline-form">
-                                <button type="submit" id="settings-badge-apply" class="settings-primary">apply</button>
-                            </form>
+                        </section>
+                        <section class="settings-section" data-section="account" hidden>
                             <div id="settings-registered-only">
-                                <h4 class="settings-subheading">active sessions</h4>
+                                <h4 class="settings-subheading settings-subheading-first">active sessions</h4>
                                 <p class="settings-hint">devices where you're signed in to chat™.</p>
                                 <div id="settings-sessions" class="settings-list" aria-live="polite"></div>
                                 <div class="settings-button-row">
