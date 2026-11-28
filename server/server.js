@@ -2860,6 +2860,7 @@ io.on("connection", (socket) => {
 });
 
 const HTTP_ACTIONS = {
+  "/admin/announcement": { action: "announcement.update", category: "settings", target: "site announcement", detailFields: ["type", "color", "hideable"] },
   "/admin/emoji/add": { action: "emoji.add", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
   "/admin/emoji/replace": { action: "emoji.replace", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
   "/admin/emoji/delete": { action: "emoji.delete", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
@@ -3528,6 +3529,41 @@ httpServer.on("request", async (req, res) => {
       "Set-Cookie": sessionCookie(sessionid, req),
     });
     res.end();
+    return;
+  }
+
+  if (url.pathname === "/announcement" && req.method === "GET") {
+    let announcement = {};
+    try { announcement = JSON.parse(getSetting("site_announcement") || "{}"); } catch {}
+    sendJson(res, 200, announcement && announcement.enabled ? announcement : { enabled: false });
+    return;
+  }
+
+  if (url.pathname === "/admin/announcement" && req.method === "POST") {
+    let payload;
+    try { payload = await readJsonRequest(req, 8 * 1024); }
+    catch (error) { sendJson(res, error.statusCode || 400, { success: false, error: "invalid request" }); return; }
+    const sess = typeof payload?.session === "string" ? getSession(payload.session) : null;
+    if (!sess || !["admin", "owner"].includes(getRole(sess.email))) {
+      sendJson(res, 403, { success: false, error: "forbidden" });
+      return;
+    }
+    if (payload.enabled === false) {
+      setSetting("site_announcement", JSON.stringify({ enabled: false }));
+      sendJson(res, 200, { success: true, enabled: false });
+      return;
+    }
+    const message = typeof payload.message === "string" ? payload.message.trim().slice(0, 240) : "";
+    const types = ["info", "success", "warning", "urgent"];
+    const colors = ["pink", "blue", "green", "yellow", "red", "purple"];
+    if (!message || !types.includes(payload.type) || !colors.includes(payload.color) || typeof payload.hideable !== "boolean") {
+      sendJson(res, 400, { success: false, error: "enter a message and choose valid banner options" });
+      return;
+    }
+    const announcement = { enabled: true, message, type: payload.type, color: payload.color, hideable: payload.hideable, id: randomUUID() };
+    setSetting("site_announcement", JSON.stringify(announcement));
+    req.actionAuditDetails = { type: announcement.type, color: announcement.color, hideable: announcement.hideable };
+    sendJson(res, 200, { success: true, announcement });
     return;
   }
 

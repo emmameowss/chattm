@@ -23,6 +23,63 @@ async function loadChannels() {
   }
 }
 
+async function loadAnnouncementSettings() {
+  try {
+    const response = await fetch('/announcement', { cache: 'no-store' });
+    const announcement = await response.json();
+    if (!announcement.enabled) return;
+    document.querySelector('#admin-announcement-message').value = announcement.message || '';
+    document.querySelector('#admin-announcement-type').value = announcement.type || 'info';
+    document.querySelector('#admin-announcement-color').value = announcement.color || 'pink';
+    document.querySelector('#admin-announcement-hideable').checked = !!announcement.hideable;
+  } catch (error) {
+    showToast('failed to load announcement settings', 'error');
+  }
+}
+
+document.querySelector('#admin-announcement-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter || document.querySelector('#admin-announcement-form .admin-announcement-save');
+  button.disabled = true;
+  try {
+    const response = await fetch('/admin/announcement', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        session: localStorage.getItem('session'),
+        message: document.querySelector('#admin-announcement-message').value,
+        type: document.querySelector('#admin-announcement-type').value,
+        color: document.querySelector('#admin-announcement-color').value,
+        hideable: document.querySelector('#admin-announcement-hideable').checked,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'could not publish announcement');
+    showToast('announcement published', 'success');
+  } catch (error) {
+    showToast(error.message || 'could not publish announcement', 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector('#admin-announcement-clear').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/admin/announcement', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: localStorage.getItem('session'), enabled: false }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'could not remove announcement');
+    document.querySelector('#admin-announcement-form').reset();
+    showToast('announcement removed', 'success');
+  } catch (error) {
+    showToast(error.message || 'could not remove announcement', 'error');
+  }
+});
+
+loadAnnouncementSettings();
+
 loadChannels()
 
 function showModal({ message, withInput = false, withSelect = false, selectOptions = [], defaultValue = '' }) {

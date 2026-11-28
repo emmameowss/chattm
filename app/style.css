@@ -8,6 +8,64 @@
     padding: 0;
 }
 
+/* The announcement occupies its own fixed row; every fixed page header starts below it. */
+#site-announcement {
+    --announcement-accent: #f5a9b8;
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 10000;
+    min-height: 38px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px 48px;
+    color: #17131a;
+    background: color-mix(in srgb, var(--announcement-accent) 88%, white);
+    border-bottom: 1px solid color-mix(in srgb, var(--announcement-accent) 70%, black);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+#site-announcement > i { flex: 0 0 auto; font-size: 16px; }
+#site-announcement.color-pink { --announcement-accent: #f5a9b8; }
+#site-announcement.color-blue { --announcement-accent: #8ecbfa; }
+#site-announcement.color-green { --announcement-accent: #8dd9aa; }
+#site-announcement.color-yellow { --announcement-accent: #f3d477; }
+#site-announcement.color-red { --announcement-accent: #f28a8a; }
+#site-announcement.color-purple { --announcement-accent: #c8a4f5; }
+#site-announcement.type-urgent { font-weight: 700; }
+.site-announcement-close {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: inherit;
+    border-color: color-mix(in srgb, var(--announcement-accent) 55%, black);
+}
+html[style*="--announcement-height"] h1 { top: var(--announcement-height); }
+body.login-page.has-announcement { padding-top: var(--announcement-height); }
+html[style*="--announcement-height"] body::before,
+html[style*="--announcement-height"] body::after { top: var(--announcement-height); }
+html[style*="--announcement-height"] #username-form { top: calc(var(--announcement-height) + 12px); }
+html[style*="--announcement-height"] #channels,
+html[style*="--announcement-height"] #userlist,
+html[style*="--announcement-height"] #dm-header { top: calc(var(--announcement-height) + 52px); }
+html[style*="--announcement-height"] #channel-header { top: calc(var(--announcement-height) + 52px); }
+html[style*="--announcement-height"] ul { top: calc(var(--announcement-height) + 52px); }
+@media (max-width: 600px) {
+    html[style*="--announcement-height"] #channels,
+    html[style*="--announcement-height"] #userlist,
+    html[style*="--announcement-height"] #dm-header { top: calc(var(--announcement-height) + 61px); }
+    html[style*="--announcement-height"] #channel-header { top: calc(var(--announcement-height) + 61px); }
+    html[style*="--announcement-height"] ul { top: calc(var(--announcement-height) + 61px); }
+}
+
 :root {
     --bg: #0e0e0e;
     --surface: #161616;

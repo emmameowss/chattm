@@ -3439,3 +3439,17 @@ body.admin-page input {
     gap: 8px;
     overflow-wrap: anywhere;
 }
+
+.admin-announcement-section { grid-column: 1 / -1; }
+.admin-announcement-help { margin: -8px 0 14px; color: var(--muted); font-size: 12px; }
+.admin-announcement-form { display: grid; gap: 14px; }
+.admin-announcement-form label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; text-transform: lowercase; }
+.admin-announcement-form input[type="text"],
+.admin-announcement-form select { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.admin-announcement-options { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.admin-announcement-options > label:not(.admin-announcement-toggle) { width: min(180px, 100%); }
+.admin-announcement-form .admin-announcement-toggle { display: flex; grid-template-columns: auto 1fr; align-items: center; gap: 8px; min-height: 36px; }
+.admin-announcement-toggle input { accent-color: var(--pink); }
+.admin-announcement-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-announcement-actions .admin-announcement-save { border-color: var(--pink); color: var(--pink); }
+.admin-announcement-actions button:disabled { opacity: .6; cursor: wait; }

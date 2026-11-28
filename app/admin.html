@@ -87,6 +87,19 @@
             <a href="https://github.com/emmameowss/chattm" target="_blank" rel="noopener noreferrer" class="admin-link"><i class="ti ti-brand-github" aria-hidden="true"></i><span>github repo<small>source code &amp; releases</small></span><i class="ti ti-arrow-up-right" aria-hidden="true"></i></a>
           </div>
         </section>
+        <section class="admin-section admin-announcement-section" aria-labelledby="announcement-heading">
+          <div class="admin-section-heading"><h3 id="announcement-heading" class="admin-section-title">site announcement</h3></div>
+          <p class="admin-announcement-help">show a banner at the top of the site.</p>
+          <form id="admin-announcement-form" class="admin-announcement-form">
+            <label class="admin-announcement-message">message<input id="admin-announcement-message" type="text" maxlength="240" placeholder="what should visitors know?" required></label>
+            <div class="admin-announcement-options">
+              <label>type<select id="admin-announcement-type"><option value="info">information</option><option value="success">success</option><option value="warning">warning</option><option value="urgent">urgent</option></select></label>
+              <label>color<select id="admin-announcement-color"><option value="pink">pink</option><option value="blue">blue</option><option value="green">green</option><option value="yellow">yellow</option><option value="red">red</option><option value="purple">purple</option></select></label>
+              <label class="admin-announcement-toggle"><input id="admin-announcement-hideable" type="checkbox"> visitors can dismiss</label>
+            </div>
+            <div class="admin-announcement-actions"><button type="submit" class="admin-announcement-save">save and publish</button><button type="button" id="admin-announcement-clear">remove banner</button></div>
+          </form>
+        </section>
       </div>
     </main>
     <script src="/socket.io/socket.io.js"></script>
