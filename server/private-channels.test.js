@@ -198,7 +198,7 @@ test("deleteChannel removes every row", () => {
   assert.equal(s.getChannel("c2").id, "c2");
 });
 
-function makeService({ roles = {}, banned = new Set(), blocks = new Set(), optedOut = new Set(), directory } = {}) {
+function makeService({ roles = {}, banned = new Set(), blocks = new Set(), optedOut = new Set(), directory, deps = {} } = {}) {
   const database = new Database(":memory:");
   const store = createPrivateChannelStore(database);
   const sockets = new Map();
@@ -228,18 +228,20 @@ function makeService({ roles = {}, banned = new Set(), blocks = new Set(), opted
     allowsInvites: email => !optedOut.has(email),
     isValidReactionEmoji: () => true,
     maxReactions: 20,
-    summarizeReactions: () => [],
+    summarizeReactions: (reactions, viewer) => reactions.map(r => ({ emoji: r.emoji, username: r.username, me: r.email === viewer })),
     leaveChannel() {},
     stopDmTyping() {},
     audit: (email, action, channelId) => audits.push([email, action, channelId]),
     now: () => ++clock,
     newId: () => `id${++ids}`,
+    ...deps,
   });
   function connect(name, { session = true } = {}) {
     const email = emailFor(name);
     const socket = {
       id: `s${sockets.size + 1}`, appSessionId: `sess-${name}-${sockets.size}`, userEmail: email,
-      rooms: new Set(), emitted: [], currentPrivate: null,
+      rooms: new Set(), emitted: [], handlers: {}, currentPrivate: null, currentDm: null,
+      on(event, handler) { this.handlers[event] = handler; },
       join(room) { this.rooms.add(room); },
       leave(room) { this.rooms.delete(room); },
       emit(event, payload) { this.emitted.push([event, payload]); },
@@ -458,7 +460,7 @@ test("creator leaving hands over to oldest manager and posts '<user> is now the 
   assert.equal(ann.rooms.has(`pc:${id}`), false);
   assert.equal(ann.currentPrivate, null);
   assert.ok(ann.emitted.some(([e, p]) => e === "pcRemoved" && p.channelId === id));
-  assert.equal(cat.emitted.find(([e]) => e === "pcList")[1].channels[0].rank, "creator");
+  assert.equal(cat.emitted.filter(([e]) => e === "pcList").at(-1)[1].channels[0].rank, "creator");
   t.actions.leave("cat@x", { channelId: id });
   t.actions.leave("dan@x", { channelId: id });
   assert.equal(t.store.getChannel(id).creatorEmail, "bob@x");
@@ -607,4 +609,331 @@ test("allowChannelInvites defaults on and round trips", () => {
   db.setUserSettings("invites@x", { dmPrivacy: "nobody" });
   assert.equal(db.getUserSettings("invites@x").allowChannelInvites, false);
   assert.equal(db.getUserSettings("invites@x").dmPrivacy, "nobody");
+});
+
+function chat() {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.seat(id, "ann", "cat");
+  return { t, id };
+}
+const events = (socket, name) => socket.emitted.filter(([event]) => event === name).map(([, payload]) => payload);
+
+test("send applies postingError, validateContent and cooldown", () => {
+  const cooled = [];
+  const t = makeService({ deps: {
+    postingError: (email, role) => email === "bob@x" && role === "user" ? "chat is currently muted" : null,
+    validateContent(text) { if (text.includes("evil.example")) throw Object.assign(new Error("media links from unapproved sites aren't allowed"), { statusCode: 400 }); },
+    consumeCooldown(email) {
+      if (cooled.includes(email)) throw Object.assign(new Error("slow down"), { statusCode: 429 });
+      cooled.push(email);
+    },
+  } });
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  failsWith(() => t.actions.send("bob@x", { channelId: id, text: "hi" }), 403, "chat is currently muted");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "see evil.example" }), 400, "media links from unapproved sites aren't allowed");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "   " }), 400, "message is empty");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "/ban bob" }), 400);
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: 5 }), 400);
+  failsWith(() => t.actions.send("zed@x", { channelId: id, text: "hi" }), 404);
+  assert.deepEqual(cooled, []);
+  const { messageId } = t.actions.send("ann@x", { channelId: id, text: "hi" }, { via: "mcp" });
+  const stored = t.store.getMessage(messageId);
+  assert.equal(stored.text, "hi");
+  assert.equal(stored.via, "mcp");
+  assert.equal(stored.username, "ann");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "again" }), 429, "slow down");
+});
+
+test("send rejects replyTo from another channel", () => {
+  const { t, id } = chat();
+  const other = t.create("ann", "other");
+  const { messageId: elsewhere } = t.actions.send("ann@x", { channelId: other, text: "there" });
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "re", replyTo: elsewhere }), 400, "reply must be in this channel");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "re", replyTo: "missing" }), 400, "reply must be in this channel");
+  failsWith(() => t.actions.send("ann@x", { channelId: id, text: "re", replyTo: 7 }), 400);
+  const { messageId: here } = t.actions.send("bob@x", { channelId: id, text: "here" });
+  const bob = t.connect("bob");
+  t.actions.send("cat@x", { channelId: id, text: "re", replyTo: here });
+  const [message] = events(bob, "pcMessage");
+  assert.equal(message.replyTo.id, here);
+  assert.equal(message.replyTo.username, "bob");
+  assert.equal(message.replyTo.text, "here");
+  assert.equal(message.replyTo.deleted, false);
+});
+
+test("react/edit/pin/delete reject message ids from a channel the actor is not in", () => {
+  const { t, id } = chat();
+  const theirs = t.create("zed", "theirs");
+  const { messageId } = t.actions.send("zed@x", { channelId: theirs, text: "secret" });
+  failsWith(() => t.actions.react("ann@x", { messageId, emoji: "👍" }), 404, "message not found");
+  failsWith(() => t.actions.edit("ann@x", { messageId, text: "x" }), 404, "message not found");
+  failsWith(() => t.actions.pin("ann@x", { messageId, pinned: true }), 404, "message not found");
+  failsWith(() => t.actions.del("ann@x", { messageId }), 404, "message not found");
+  assert.equal(t.store.getMessage(messageId).text, "secret");
+  assert.equal(t.store.reactions(messageId).length, 0);
+  const system = t.store.history(id).find(m => m.system).id;
+  failsWith(() => t.actions.react("ann@x", { messageId: system, emoji: "👍" }), 404);
+  failsWith(() => t.actions.pin("ann@x", { messageId: system, pinned: true }), 404);
+  failsWith(() => t.actions.del("ann@x", { messageId: system }), 404);
+  const { messageId: gone } = t.actions.send("ann@x", { channelId: id, text: "bye" });
+  t.actions.del("ann@x", { messageId: gone });
+  failsWith(() => t.actions.react("ann@x", { messageId: gone, emoji: "👍" }), 404);
+  failsWith(() => t.actions.edit("ann@x", { messageId: gone, text: "x" }), 404);
+  failsWith(() => t.actions.react("ann@x", { messageId: 9, emoji: "👍" }), 404);
+});
+
+test("edit changes own messages only and broadcasts pcMessageEdited", () => {
+  const { t, id } = chat();
+  const { messageId } = t.actions.send("bob@x", { channelId: id, text: "helo" });
+  failsWith(() => t.actions.edit("ann@x", { messageId, text: "nope" }), 403);
+  failsWith(() => t.actions.edit("bob@x", { messageId, text: "  " }), 400);
+  const cat = t.connect("cat");
+  t.actions.edit("bob@x", { messageId, text: "hello" });
+  assert.equal(t.store.getMessage(messageId).text, "hello");
+  const [edited] = events(cat, "pcMessageEdited");
+  assert.deepEqual(edited, { privateChannelId: id, messageId, text: "hello", editedAt: t.store.getMessage(messageId).editedAt });
+});
+
+test("manager can delete others' messages, member cannot", () => {
+  const { t, id } = chat();
+  t.actions.setManager("ann@x", { channelId: id, username: "cat", manager: true });
+  const first = t.actions.send("bob@x", { channelId: id, text: "one" }).messageId;
+  const second = t.actions.send("ann@x", { channelId: id, text: "two" }).messageId;
+  failsWith(() => t.actions.del("bob@x", { messageId: second }), 403);
+  const bob = t.connect("bob");
+  t.actions.del("cat@x", { messageId: first });
+  assert.equal(t.store.getMessage(first), null);
+  assert.deepEqual(events(bob, "pcMessageDeleted"), [{ privateChannelId: id, messageId: first }]);
+  t.actions.del("ann@x", { messageId: second });
+  assert.equal(t.store.getMessage(second), null);
+  const third = t.actions.send("bob@x", { channelId: id, text: "three" }).messageId;
+  t.actions.del("bob@x", { messageId: third });
+  assert.equal(t.store.getMessage(third), null);
+});
+
+test("pin requires pin_perm", () => {
+  const { t, id } = chat();
+  const { messageId } = t.actions.send("bob@x", { channelId: id, text: "pin me" });
+  failsWith(() => t.actions.pin("bob@x", { messageId, pinned: true }), 403);
+  failsWith(() => t.actions.pin("ann@x", { messageId, pinned: "yes" }), 400);
+  const cat = t.connect("cat");
+  t.actions.pin("ann@x", { messageId, pinned: true });
+  assert.deepEqual(t.store.pinned(id).map(m => m.id), [messageId]);
+  const [pins] = events(cat, "pcPins");
+  assert.equal(pins.privateChannelId, id);
+  assert.deepEqual(pins.pins.map(m => [m.id, m.pinned]), [[messageId, true]]);
+  t.actions.update("ann@x", { channelId: id, permissions: { pin: "everyone" } });
+  t.actions.pin("bob@x", { messageId, pinned: false });
+  assert.equal(t.store.pinned(id).length, 0);
+});
+
+test("react toggles, checks emoji and limits, and broadcasts per-viewer summaries", () => {
+  const { t, id } = chat();
+  const { messageId } = t.actions.send("bob@x", { channelId: id, text: "react" });
+  const cat = t.connect("cat");
+  t.actions.react("ann@x", { messageId, emoji: "👍" });
+  assert.deepEqual(t.store.reactions(messageId), [{ email: "ann@x", emoji: "👍" }]);
+  assert.deepEqual(events(cat, "pcReactions"), [{ privateChannelId: id, messageId, reactions: [{ emoji: "👍", username: "ann", me: false }] }]);
+  t.actions.react("ann@x", { messageId, emoji: "👍" });
+  assert.equal(t.store.reactions(messageId).length, 0);
+  t.blocks.add("ann@x|bob@x");
+  failsWith(() => t.actions.react("ann@x", { messageId, emoji: "👍" }), 404);
+  const strict = makeService({ deps: { isValidReactionEmoji: emoji => emoji === "👍", maxReactions: 1,
+    postingError: email => email === "bob@x" ? "you are muted" : null } });
+  const other = strict.create("ann");
+  strict.seat(other, "ann", "bob");
+  const target = strict.actions.send("ann@x", { channelId: other, text: "x" }).messageId;
+  failsWith(() => strict.actions.react("ann@x", { messageId: target, emoji: "nope" }), 400);
+  failsWith(() => strict.actions.react("bob@x", { messageId: target, emoji: "👍" }), 403, "you are muted");
+  strict.store.toggleReaction(target, "ann@x", "🔥", 5);
+  failsWith(() => strict.actions.react("ann@x", { messageId: target, emoji: "👍" }), 400);
+});
+
+test("non-members and revoked sessions receive nothing", () => {
+  const { t, id } = chat();
+  const live = t.connect("bob");
+  const revoked = t.connect("bob", { session: false });
+  const outsider = t.connect("mod");
+  t.actions.send("ann@x", { channelId: id, text: "hello" });
+  assert.equal(events(live, "pcMessage").length, 1);
+  assert.equal(revoked.emitted.length, 0);
+  assert.equal(outsider.emitted.length, 0);
+});
+
+test("system lines are delivered live as pcMessage", () => {
+  const { t, id } = chat();
+  const bob = t.connect("bob");
+  t.seat(id, "ann", "dan");
+  const lines = events(bob, "pcMessage").filter(m => m.system).map(m => m.text);
+  assert.deepEqual(lines, ["ann invited dan", "dan joined"]);
+  const [line] = events(bob, "pcMessage");
+  assert.equal(line.privateChannelId, id);
+  assert.equal(line.system, true);
+});
+
+test("removed member's socket leaves room and gets pcRemoved", () => {
+  const { t, id } = chat();
+  const bob = t.connect("bob");
+  bob.join(`pc:${id}`);
+  t.actions.open(bob, "bob@x", { channelId: id });
+  t.actions.remove("ann@x", { channelId: id, username: "bob" });
+  assert.equal(bob.rooms.has(`pc:${id}`), false);
+  assert.ok(bob.emitted.some(([e, p]) => e === "pcRemoved" && p.channelId === id));
+  assert.equal(bob.currentPrivate, null);
+  bob.emitted.length = 0;
+  t.actions.send("ann@x", { channelId: id, text: "after" });
+  assert.equal(events(bob, "pcMessage").length, 0);
+});
+
+test("mentions include only members", () => {
+  const { t, id } = chat();
+  const { messageId } = t.actions.send("ann@x", { channelId: id, text: "@BOB and @zed and @cat @bob" });
+  assert.deepEqual(t.store.getMessage(messageId).mentions, ["bob", "cat"]);
+});
+
+test("unread increments for members not viewing and resets on open", () => {
+  const { t, id } = chat();
+  const bob = t.connect("bob");
+  const cat = t.connect("cat");
+  const ann = t.connect("ann");
+  t.actions.open(cat, "cat@x", { channelId: id });
+  for (const socket of [bob, cat, ann]) socket.emitted.length = 0;
+  t.actions.send("ann@x", { channelId: id, text: "one" });
+  t.actions.send("ann@x", { channelId: id, text: "two" });
+  const unread = socket => events(socket, "pcList").at(-1)?.channels.find(c => c.id === id).unread;
+  assert.equal(unread(bob), t.store.unreadCount(id, "bob@x"));
+  assert.ok(unread(bob) >= 2);
+  assert.equal(events(cat, "pcList").length, 0);
+  assert.equal(t.store.unreadCount(id, "cat@x"), 0);
+  assert.equal(events(ann, "pcList").length, 0);
+  const opened = t.actions.open(bob, "bob@x", { channelId: id });
+  assert.equal(t.store.unreadCount(id, "bob@x"), 0);
+  assert.equal(opened.rank, "member");
+  assert.equal(opened.channel.id, id);
+  assert.deepEqual(opened.messages.slice(-2).map(m => m.text), ["one", "two"]);
+  assert.deepEqual(opened.pins, []);
+  assert.equal(unread(bob), 0);
+});
+
+test("open switches the socket away from channels and DMs", () => {
+  const left = [];
+  const stopped = [];
+  const t = makeService({ deps: { leaveChannel: socket => left.push(socket.id), stopDmTyping: socket => stopped.push(socket.id) } });
+  const id = t.create("ann");
+  const ann = t.connect("ann");
+  ann.currentDm = "dm1";
+  failsWith(() => t.actions.open(ann, "ann@x", { channelId: "nope" }), 404);
+  t.actions.open(ann, "ann@x", { channelId: id });
+  assert.deepEqual(left, [ann.id]);
+  assert.deepEqual(stopped, [ann.id]);
+  assert.equal(ann.currentDm, null);
+  assert.equal(ann.currentPrivate, id);
+});
+
+test("read marks the channel read up to the given time", () => {
+  const { t, id } = chat();
+  t.actions.send("ann@x", { channelId: id, text: "one" });
+  const second = t.store.getMessage(t.actions.send("ann@x", { channelId: id, text: "two" }).messageId);
+  t.actions.read("bob@x", { channelId: id, time: second.time - 1 });
+  assert.equal(t.store.unreadCount(id, "bob@x"), 1);
+  t.actions.read("bob@x", { channelId: id, time: second.time });
+  assert.equal(t.store.unreadCount(id, "bob@x"), 0);
+  failsWith(() => t.actions.read("bob@x", { channelId: id, time: "soon" }), 400);
+  failsWith(() => t.actions.read("zed@x", { channelId: id, time: 1 }), 404);
+});
+
+test("public messages carry renderMessage fields and mask blocked authors", () => {
+  const { t, id } = chat();
+  t.blocks.add("cat@x|bob@x");
+  const bob = t.connect("bob");
+  const cat = t.connect("cat");
+  t.actions.send("bob@x", { channelId: id, text: "hi", image: null });
+  const [mine] = events(bob, "pcMessage");
+  for (const key of ["id", "username", "text", "image", "time", "color", "avatar", "isToken", "verified", "redVerified",
+    "mentions", "replyTo", "editedAt", "pinned", "reactions", "system", "via", "privateChannelId", "mine"]) {
+    assert.ok(key in mine, key);
+  }
+  assert.equal(mine.mine, true);
+  assert.equal(mine.authorBlocked, false);
+  assert.equal(typeof mine.time, "number");
+  const [masked] = events(cat, "pcMessage");
+  assert.equal(masked.mine, false);
+  assert.equal(masked.authorBlocked, true);
+  assert.equal(masked.avatar, null);
+  assert.equal(masked.color, null);
+  assert.equal(masked.verified, false);
+});
+
+test("typing reaches only other members viewing the channel", () => {
+  const { t, id } = chat();
+  const ann = t.connect("ann");
+  const bob = t.connect("bob");
+  const cat = t.connect("cat");
+  const idle = t.connect("cat");
+  failsWith(() => t.actions.typing(ann, "ann@x", { channelId: id, typing: true }), 400);
+  for (const socket of [ann, bob, cat]) t.actions.open(socket, socket.userEmail, { channelId: id });
+  t.actions.typing(ann, "ann@x", { channelId: id, typing: true });
+  assert.deepEqual(events(bob, "pcTyping"), [{ privateChannelId: id, username: "ann", typing: true }]);
+  assert.equal(events(cat, "pcTyping").length, 1);
+  assert.equal(events(idle, "pcTyping").length, 0);
+  assert.equal(events(ann, "pcTyping").length, 0);
+  t.service.clearCurrent(ann);
+  assert.equal(ann.currentPrivate, null);
+  assert.deepEqual(events(bob, "pcTyping").at(-1), { privateChannelId: id, username: "ann", typing: false });
+});
+
+test("joinRooms joins every channel room and sends pcList to that socket", () => {
+  const { t, id } = chat();
+  const other = t.create("bob", "other");
+  const bob = t.connect("bob");
+  const second = t.connect("bob");
+  t.service.joinRooms(bob);
+  assert.ok(bob.rooms.has(`pc:${id}`));
+  assert.ok(bob.rooms.has(`pc:${other}`));
+  assert.deepEqual(events(bob, "pcList")[0].channels.map(c => c.id).sort(), [id, other].sort());
+  assert.equal(second.emitted.length, 0);
+});
+
+test("attach wraps every pc event with session, payload and rate limit checks", () => {
+  const limited = [];
+  let allow = true;
+  const t = makeService({ deps: { checkRateLimit: (email, key, max, windowMs) => { limited.push([email, key, max, windowMs]); return allow; } } });
+  const ann = t.connect("ann");
+  t.service.attach(ann);
+  for (const event of ["pcCreate", "pcOpen", "pcSend", "pcEdit", "pcDelete", "pcPin", "pcReact", "pcRead", "pcTyping",
+    "pcInvite", "pcInviteSearch", "pcInviteCancel", "pcInviteRespond", "pcRemove", "pcSetManager", "pcUpdate", "pcLeave",
+    "pcDestroy", "pcMembers"]) assert.equal(typeof ann.handlers[event], "function", event);
+  const call = (event, payload) => {
+    let reply;
+    ann.handlers[event](payload, result => { reply = result; });
+    return reply;
+  };
+  const created = call("pcCreate", { name: "friends" });
+  assert.equal(created.success, true);
+  assert.deepEqual(limited[0], ["ann@x", "pc-action", 150, 60_000]);
+  const channelId = created.channel.id;
+  assert.equal(call("pcOpen", { channelId }).success, true);
+  assert.equal(ann.currentPrivate, channelId);
+  assert.ok(call("pcSend", { channelId, text: "hi" }).messageId);
+  assert.deepEqual(call("pcSend", "nope"), { success: false, error: "invalid request" });
+  assert.deepEqual(call("pcInvite", { channelId, username: "ann" }), { success: false, error: "already a member" });
+  assert.equal(ann.handlers.pcSend({ channelId, text: "no ack" }), undefined);
+  allow = false;
+  assert.deepEqual(call("pcInvite", { channelId, username: "bob" }), { success: false, error: "slow down" });
+  allow = true;
+  t.banned.add("ann@x");
+  assert.equal(call("pcSend", { channelId, text: "hi" }).success, false);
+  t.banned.delete("ann@x");
+  t.sessions.delete(ann.appSessionId);
+  assert.equal(call("pcSend", { channelId, text: "hi" }).success, false);
+  const broken = makeService({ deps: { validateContent() { throw new Error("internal detail"); } } });
+  const bob = broken.connect("bob");
+  broken.service.attach(bob);
+  let reply;
+  const id = broken.create("bob");
+  bob.handlers.pcSend({ channelId: id, text: "x" }, result => { reply = result; });
+  assert.deepEqual(reply, { success: false, error: "could not complete private channel action" });
 });

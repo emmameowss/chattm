@@ -267,10 +267,14 @@ export function createPrivateChannelService(deps) {
     }
     return result;
   }
-  function emitMember(email, event, payload, channelId) {
+  function emitMember(email, event, payload, channelId, only = () => true) {
     if (channelId != null && !store.getMember(channelId, email)) return;
-    for (const socket of liveSockets(email)) socket.emit(event, payload);
+    for (const socket of liveSockets(email)) if (only(socket)) socket.emit(event, payload);
   }
+  function emitMembers(channelId, event, build) {
+    for (const member of store.listMembers(channelId)) emitMember(member.email, event, build(member.email), channelId);
+  }
+  const viewing = (email, channelId) => liveSockets(email).some(socket => socket.currentPrivate === channelId);
   function listFor(email) {
     return {
       channels: store.listForMember(email).map(c => ({ id: c.id, name: c.name, topic: c.topic, rank: c.rank, unread: c.unread })),
@@ -282,8 +286,72 @@ export function createPrivateChannelService(deps) {
   function membersChanged(channelId) {
     for (const member of store.listMembers(channelId)) emitMember(member.email, "pcMembersChanged", { channelId }, channelId);
   }
-  function systemLine(channelId, email, text) {
-    store.addMessage({ id: newId(), channelId, ownerEmail: email, time: now(), payload: { system: true, text } });
+  function reactionsFor(messageId, viewer) {
+    const reactions = store.reactions(messageId).map(reaction => ({ ...reaction, username: username(reaction.email) }));
+    return deps.summarizeReactions(reactions, viewer);
+  }
+  function replyFor(message, viewer) {
+    if (!message.replyTo) return null;
+    const reply = store.getMessage(message.replyTo);
+    if (!reply || reply.channelId !== message.channelId) return { id: message.replyTo, deleted: true };
+    return { id: reply.id, deleted: false, username: reply.username ?? null, text: reply.text ?? null, image: reply.image ?? null,
+      color: reply.color ?? null, avatar: reply.avatar ?? null, isToken: !!reply.isToken, verified: !!reply.verified,
+      redVerified: !!reply.redVerified,
+      ...(hasBlock(viewer, reply.ownerEmail) ? { authorBlocked: true, username: "blocked", avatar: null,
+        color: "var(--muted)", isToken: false, verified: false, redVerified: false } : {}) };
+  }
+  function publicMessage(message, viewer) {
+    const system = !!message.system;
+    const authorBlocked = !system && hasBlock(viewer, message.ownerEmail);
+    return {
+      id: message.id,
+      privateChannelId: message.channelId,
+      username: message.username ?? null,
+      profileUsername: system ? null : username(message.ownerEmail),
+      text: message.text ?? null,
+      image: message.image ?? null,
+      time: message.time,
+      color: message.color ?? null,
+      avatar: message.avatar ?? null,
+      isToken: !!message.isToken,
+      verified: !!message.verified,
+      redVerified: !!message.redVerified,
+      mentions: message.mentions ?? [],
+      replyTo: replyFor(message, viewer),
+      editedAt: message.editedAt,
+      pinned: message.pinnedAt != null,
+      reactions: system ? [] : reactionsFor(message.id, viewer),
+      system,
+      via: message.via ?? null,
+      mine: message.ownerEmail === viewer,
+      authorBlocked,
+      ...(authorBlocked ? { avatar: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
+    };
+  }
+  function post(channelId, email, payload) {
+    const message = store.addMessage({ id: newId(), channelId, ownerEmail: email, time: now(), payload });
+    for (const member of store.listMembers(channelId)) {
+      emitMember(member.email, "pcMessage", publicMessage(message, member.email), channelId);
+      if (member.email === email) continue;
+      if (viewing(member.email, channelId)) store.markRead(channelId, member.email, message.time);
+      else updateList(member.email);
+    }
+    return message;
+  }
+  const systemLine = (channelId, email, text) => post(channelId, email, { system: true, text });
+  function broadcastTyping(channelId, email, typing) {
+    const payload = { privateChannelId: channelId, username: username(email), typing };
+    for (const member of store.listMembers(channelId)) {
+      if (member.email === email || hasBlock(member.email, email)) continue;
+      emitMember(member.email, "pcTyping", payload, channelId, socket => socket.currentPrivate === channelId);
+    }
+  }
+  function stopTyping(socket) {
+    if (socket.currentPrivate) broadcastTyping(socket.currentPrivate, socket.userEmail, false);
+  }
+  function clearCurrent(socket) {
+    stopTyping(socket);
+    socket.currentPrivate = null;
   }
 
   function membership(email, channelId) {
@@ -317,7 +385,7 @@ export function createPrivateChannelService(deps) {
     for (const socket of io.sockets.sockets.values()) {
       if (socket.userEmail !== email && getSession(socket.appSessionId)?.email !== email) continue;
       socket.leave(room(channelId));
-      if (socket.currentPrivate === channelId) socket.currentPrivate = null;
+      if (socket.currentPrivate === channelId) clearCurrent(socket);
     }
     emitMember(email, "pcRemoved", { channelId });
     updateList(email);
@@ -531,6 +599,173 @@ export function createPrivateChannelService(deps) {
     };
   }
 
+  function liveMessage(email, messageId) {
+    const message = typeof messageId === "string" ? store.getMessage(messageId) : null;
+    if (!message || message.system || !store.getMember(message.channelId, email)) fail("message not found", 404);
+    return { message, ...membership(email, message.channelId) };
+  }
+  function postingCheck(email) {
+    const blocked = deps.postingError(email, getRole(email));
+    if (blocked) fail(blocked);
+  }
+  function mentionsIn(text, channelId) {
+    const names = new Set();
+    for (const [, name] of (text || "").matchAll(/@([a-zA-Z0-9_]+)/g)) {
+      const email = getEmailByUsername(name);
+      if (email && store.getMember(channelId, email)) names.add(username(email));
+    }
+    return [...names];
+  }
+
+  function open(socket, email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    deps.leaveChannel(socket);
+    deps.stopDmTyping(socket);
+    if (socket.currentPrivate !== channel.id) stopTyping(socket);
+    socket.currentDm = null;
+    socket.currentPrivate = channel.id;
+    socket.join(room(channel.id));
+    const history = store.history(channel.id);
+    if (history.length) store.markRead(channel.id, email, history.at(-1).time);
+    updateList(email);
+    return { channel: summary(channel.id, email), rank, messages: history.map(message => publicMessage(message, email)),
+      pins: store.pinned(channel.id).map(message => publicMessage(message, email)) };
+  }
+
+  function send(email, payload, { via = null } = {}) {
+    const { channel } = membership(email, payload.channelId);
+    postingCheck(email);
+    const text = payload.text ?? "";
+    const image = payload.image ?? null;
+    if (typeof text !== "string") fail("message must be text", 400);
+    if (image !== null && typeof image !== "string") fail("invalid media", 400);
+    deps.validateContent(text, image);
+    if (text.startsWith("/")) fail("commands are unavailable in private channels", 400);
+    if (!text.trim() && !image) fail("message is empty", 400);
+    let replyTo = null;
+    if (payload.replyTo != null) {
+      if (typeof payload.replyTo !== "string") fail("invalid reply", 400);
+      const reply = store.getMessage(payload.replyTo);
+      if (!reply || reply.channelId !== channel.id) fail("reply must be in this channel", 400);
+      replyTo = reply.id;
+    }
+    deps.consumeCooldown(email);
+    const profile = identity(email);
+    const message = post(channel.id, email, { username: profile.username, color: profile.color, avatar: profile.avatar,
+      isToken: profile.isToken, verified: profile.verified, redVerified: profile.redVerified,
+      text: text || null, image, replyTo, mentions: mentionsIn(text, channel.id), via });
+    return { messageId: message.id };
+  }
+
+  function edit(email, payload) {
+    const { message } = liveMessage(email, payload.messageId);
+    if (message.ownerEmail !== email) fail("you can only edit your own messages");
+    postingCheck(email);
+    if (typeof payload.text !== "string") fail("message must be text", 400);
+    if (!payload.text.trim() && !message.image) fail("message is empty", 400);
+    deps.validateContent(payload.text, null);
+    store.editMessage(message.id, payload.text.trim() ? payload.text : null, now());
+    const updated = store.getMessage(message.id);
+    emitMembers(message.channelId, "pcMessageEdited", () => ({ privateChannelId: message.channelId, messageId: message.id,
+      text: updated.text, editedAt: updated.editedAt }));
+    return {};
+  }
+
+  function emitPins(channelId) {
+    const pinned = store.pinned(channelId);
+    emitMembers(channelId, "pcPins", viewer => ({ privateChannelId: channelId,
+      pins: pinned.map(message => publicMessage(message, viewer)) }));
+  }
+
+  function del(email, payload) {
+    const { message, rank } = liveMessage(email, payload.messageId);
+    if (message.ownerEmail !== email && !isManager(rank)) fail("you can only delete your own messages");
+    store.deleteMessage(message.id);
+    emitMembers(message.channelId, "pcMessageDeleted", () => ({ privateChannelId: message.channelId, messageId: message.id }));
+    if (message.pinnedAt != null) emitPins(message.channelId);
+    for (const member of store.listMembers(message.channelId)) {
+      if (member.email !== message.ownerEmail) updateList(member.email);
+    }
+    return {};
+  }
+
+  function pin(email, payload) {
+    const { message, channel, rank } = liveMessage(email, payload.messageId);
+    if (!canDo(channel, rank, "pin")) fail("you can't pin messages in this channel");
+    if (typeof payload.pinned !== "boolean") fail("invalid pin request", 400);
+    if ((message.pinnedAt != null) === payload.pinned) return {};
+    store.setPinned(message.id, payload.pinned ? now() : null);
+    emitPins(channel.id);
+    return {};
+  }
+
+  function react(email, payload) {
+    const { message } = liveMessage(email, payload.messageId);
+    if (!deps.isValidReactionEmoji(payload.emoji)) fail("use a single emoji or an existing :custom: emoji", 400);
+    postingCheck(email);
+    if (hasBlock(email, message.ownerEmail) || hasBlock(message.ownerEmail, email)) fail("message not found", 404);
+    const result = store.toggleReaction(message.id, email, payload.emoji, deps.maxReactions);
+    if (result === "limit") fail(`a message can have up to ${deps.maxReactions} different reactions`, 400);
+    emitMembers(message.channelId, "pcReactions", viewer => ({ privateChannelId: message.channelId, messageId: message.id,
+      reactions: reactionsFor(message.id, viewer) }));
+    return {};
+  }
+
+  function read(email, payload) {
+    const { channel } = membership(email, payload.channelId);
+    if (!Number.isSafeInteger(payload.time) || payload.time < 0) fail("invalid read position", 400);
+    store.markRead(channel.id, email, Math.min(payload.time, now()));
+    updateList(email);
+    return {};
+  }
+
+  function typing(socket, email, payload) {
+    const { channel } = membership(email, payload.channelId);
+    if (socket.currentPrivate !== channel.id || typeof payload.typing !== "boolean") fail("invalid typing request", 400);
+    if (payload.typing) {
+      postingCheck(email);
+      if (deps.invisible?.(email)) return {};
+    }
+    broadcastTyping(channel.id, email, payload.typing);
+    return {};
+  }
+
+  function socketActor(socket) {
+    const session = getSession(socket.appSessionId);
+    if (!session || session.email !== socket.userEmail) fail("session expired", 401);
+    if (deps.sessionAllowed && !deps.sessionAllowed(session)) fail("session expired", 401);
+    if (isBanned(session.email)) fail("banned");
+    return session.email;
+  }
+
+  function joinRooms(socket) {
+    const email = socketActor(socket);
+    for (const channelId of store.channelIdsOf(email)) socket.join(room(channelId));
+    emitMember(email, "pcList", listFor(email), null, found => found === socket);
+  }
+
+  function attach(socket) {
+    const on = (event, handler) => socket.on(event, (payload = {}, ack) => {
+      if (typeof ack !== "function") return;
+      try {
+        const email = socketActor(socket);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) fail("invalid request", 400);
+        if (!deps.checkRateLimit(email, "pc-action", 150, 60_000)) fail("slow down", 429);
+        ack({ success: true, ...handler(email, payload) });
+      } catch (error) {
+        ack({ success: false, error: error.statusCode ? error.message : "could not complete private channel action" });
+      }
+    });
+    const events = { pcCreate: create, pcSend: (email, payload) => send(email, payload), pcEdit: edit, pcDelete: del,
+      pcPin: pin, pcReact: react, pcRead: read, pcInvite: invite, pcInviteSearch: inviteSearch,
+      pcInviteCancel: cancelInvite, pcInviteRespond: respond, pcRemove: remove, pcSetManager: setManager,
+      pcUpdate: update, pcLeave: leave, pcDestroy: destroy, pcMembers: members,
+      pcOpen: (email, payload) => open(socket, email, payload),
+      pcTyping: (email, payload) => typing(socket, email, payload) };
+    for (const [event, handler] of Object.entries(events)) on(event, handler);
+    socket.on("disconnect", () => stopTyping(socket));
+  }
+
   function removeEverywhere(email) {
     for (const found of store.invitesFor(email)) {
       store.deleteInvite(found.id);
@@ -542,7 +777,11 @@ export function createPrivateChannelService(deps) {
   }
 
   return {
-    actions: { create, invite, inviteSearch, cancelInvite, respond, remove, setManager, update, leave, destroy, members },
+    attach,
+    joinRooms,
+    clearCurrent,
+    actions: { create, invite, inviteSearch, cancelInvite, respond, remove, setManager, update, leave, destroy, members,
+      open, send, edit, del, pin, react, read, typing },
     emitMember,
     removeEverywhere,
   };
