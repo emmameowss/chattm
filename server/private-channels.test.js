@@ -1012,6 +1012,25 @@ test("reportEvidence refuses non-members", () => {
   failsWith(() => t.service.reportEvidence({ email: "ann@x" }, 5), 404);
 });
 
+test("reportEvidence refuses a session that is no longer allowed", () => {
+  const t = makeService({ deps: { sessionAllowed: user => !user.revoked } });
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  const reported = t.actions.send("bob@x", { channelId: id, text: "two" }).messageId;
+  failsWith(() => t.service.reportEvidence({ email: "ann@x", revoked: true }, reported), 401, "session expired");
+  assert.equal(t.service.reportEvidence({ email: "ann@x" }, reported).targetKey, reported);
+});
+
+test("exportFor keeps own messages from channels the user left with a null name", () => {
+  const { t, id } = reportSetup();
+  t.actions.leave("bob@x", { channelId: id });
+  const data = t.service.exportFor("bob@x");
+  assert.deepEqual(data.privateChannels, []);
+  assert.equal(data.privateMessages.length, 1);
+  assert.equal(data.privateMessages[0].text, "two");
+  assert.equal(data.privateMessages[0].channelName, null);
+});
+
 test("exportFor excludes other members' messages", () => {
   const { t, id } = reportSetup();
   const data = t.service.exportFor("bob@x");
@@ -1031,4 +1050,93 @@ test("reports table accepts private_message", () => {
     VALUES ('a@x', 'private_message', 'm1', 'spam', 'open', 1, 1)`);
   assert.doesNotThrow(() => insert.run());
   assert.match(db.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'reports'").get().sql, /'dm_message', 'private_message'/);
+});
+
+test("clearCurrent and open are mutually exclusive with public and DM views", () => {
+  const calls = [];
+  let service;
+  const t = makeService({ deps: {
+    leaveChannel: socket => { calls.push("leave"); socket.currentChannel = null; service.clearCurrent(socket); },
+    stopDmTyping: () => calls.push("stopDm"),
+  } });
+  service = t.service;
+  const one = t.create("ann");
+  const two = t.create("ann", "two");
+  const ann = t.connect("ann");
+  ann.currentChannel = "main";
+  ann.currentDm = "dm1";
+  t.actions.open(ann, "ann@x", { channelId: one });
+  assert.deepEqual(calls, ["leave", "stopDm"]);
+  assert.equal(ann.currentChannel, null);
+  assert.equal(ann.currentDm, null);
+  assert.equal(ann.currentPrivate, one);
+  t.actions.open(ann, "ann@x", { channelId: two });
+  assert.equal(ann.currentPrivate, two);
+  t.service.clearCurrent(ann);
+  assert.equal(ann.currentPrivate, null);
+});
+
+test("removeEverywhere runs depart for every channel", () => {
+  const t = makeService();
+  const owned = t.create("bob", "owned");
+  t.seat(owned, "bob", "ann");
+  const joined = t.create("ann", "joined");
+  t.seat(joined, "ann", "bob");
+  const alone = t.create("bob", "alone");
+  const bob = t.connect("bob");
+  t.service.joinRooms(bob);
+  t.service.removeEverywhere("bob@x");
+  assert.deepEqual(t.store.channelIdsOf("bob@x"), []);
+  assert.equal(t.store.getChannel(alone), null);
+  assert.equal(t.store.getChannel(owned).creatorEmail, "ann@x");
+  assert.ok(t.lines(owned).includes("bob left"));
+  assert.ok(t.lines(owned).includes("ann is now the creator"));
+  assert.ok(t.lines(joined).includes("bob left"));
+  assert.equal(bob.rooms.size, 0);
+  assert.deepEqual(t.audits.at(-1), ["bob@x", "private.delete", alone]);
+});
+
+test("refreshOpen re-sends the open channel's history to that user's viewing sockets", () => {
+  const { t, id } = chat();
+  t.actions.send("bob@x", { channelId: id, text: "hello" });
+  const ann = t.connect("ann");
+  const idle = t.connect("ann");
+  const bob = t.connect("bob");
+  t.actions.open(ann, "ann@x", { channelId: id });
+  t.actions.open(bob, "bob@x", { channelId: id });
+  t.blocks.add("ann@x|bob@x");
+  t.service.refreshOpen("ann@x");
+  const [payload] = events(ann, "pcHistory");
+  assert.equal(payload.privateChannelId, id);
+  assert.ok(payload.messages.some(m => m.authorBlocked && m.text === "hello"));
+  assert.deepEqual(payload.pins, []);
+  assert.equal(events(idle, "pcHistory").length, 0);
+  assert.equal(events(bob, "pcHistory").length, 0);
+});
+
+test("api lists, reads and sends for members only", () => {
+  const { t, id } = chat();
+  assert.deepEqual(t.service.api.list("bob@x").map(c => c.id), [id]);
+  assert.deepEqual(t.service.api.list("zed@x"), []);
+  const sent = t.service.api.send("bob@x", { channelId: id, text: "via mcp", replyTo: null }, { via: "mcp" });
+  assert.equal(t.store.getMessage(sent.messageId).via, "mcp");
+  const history = t.service.api.history("ann@x", id);
+  const last = history.at(-1);
+  assert.equal(last.text, "via mcp");
+  assert.equal(last.via, "mcp");
+  assert.equal(last.mine, false);
+  failsWith(() => t.service.api.history("zed@x", id), 404, "channel not found");
+  failsWith(() => t.service.api.send("zed@x", { channelId: id, text: "hi" }, { via: "mcp" }), 404, "channel not found");
+});
+
+test("searchUsernames matches a case-insensitive prefix with LIKE wildcards escaped", () => {
+  db.saveUsername("alpha@x", "Alpha");
+  db.saveUsername("alpine@x", "alpine");
+  db.saveUsername("beta@x", "beta");
+  db.saveUsername("pct@x", "al%x");
+  db.saveUsername("under@x", "al_y");
+  assert.deepEqual(db.searchUsernames("AL", 10).map(r => r.username), ["al%x", "al_y", "Alpha", "alpine"]);
+  assert.deepEqual(db.searchUsernames("al%", 10), [{ username: "al%x", email: "pct@x" }]);
+  assert.deepEqual(db.searchUsernames("al_", 10).map(r => r.username), ["al_y"]);
+  assert.equal(db.searchUsernames("al", 2).length, 2);
 });

@@ -966,6 +966,12 @@ export function getEmailByUsername(username) {
   return stmts.getEmailByUsername.get(username)?.email ?? null;
 }
 
+export function searchUsernames(query, limit) {
+  const pattern = `${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return db.prepare(`SELECT username, email FROM usernames WHERE username LIKE ? ESCAPE '\\'
+    ORDER BY username COLLATE NOCASE LIMIT ?`).all(pattern, limit);
+}
+
 export function isUsernameTaken(username, exceptEmail) {
   return !!stmts.usernameTakenBy.get(username, exceptEmail ?? "");
 }

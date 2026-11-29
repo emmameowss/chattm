@@ -783,6 +783,7 @@ export function createPrivateChannelService(deps) {
   }
 
   function reportEvidence(user, messageId) {
+    if (deps.sessionAllowed && !deps.sessionAllowed(user)) fail("session expired", 401);
     const { message, channel } = liveMessage(user.email, messageId);
     if (message.ownerEmail === user.email) fail("you cannot report your own message", 400);
     return { targetKey: message.id, targetEmail: message.ownerEmail, targetUsername: message.username,
@@ -795,21 +796,42 @@ export function createPrivateChannelService(deps) {
     const names = new Map(channels.map(channel => [channel.id, channel.name]));
     return {
       privateChannels: channels.map(channel => ({ name: channel.name, rank: channel.rank })),
-      privateMessages: store.ownMessages(email).filter(message => !message.system && names.has(message.channelId))
-        .map(message => ({ id: message.id, channelName: names.get(message.channelId), sentAt: message.time,
+      privateMessages: store.ownMessages(email).filter(message => !message.system)
+        .map(message => ({ id: message.id, channelName: names.get(message.channelId) ?? null, sentAt: message.time,
           text: message.text ?? null, image: message.image ?? null })),
     };
   }
+
+  function refreshOpen(email) {
+    for (const socket of liveSockets(email)) {
+      const channelId = socket.currentPrivate;
+      if (!channelId || !store.getMember(channelId, email)) continue;
+      socket.emit("pcHistory", { privateChannelId: channelId,
+        messages: store.history(channelId).map(message => publicMessage(message, email)),
+        pins: store.pinned(channelId).map(message => publicMessage(message, email)) });
+    }
+  }
+
+  const api = {
+    list: email => listFor(email).channels,
+    history: (email, channelId) => {
+      const { channel } = membership(email, channelId);
+      return store.history(channel.id).map(message => publicMessage(message, email));
+    },
+    send: (email, payload, options) => send(email, payload, options),
+  };
 
   return {
     attach,
     joinRooms,
     clearCurrent,
+    refreshOpen,
     actions: { create, invite, inviteSearch, cancelInvite, respond, remove, setManager, update, leave, destroy, members,
       open, send, edit, del, pin, react, read, typing },
     emitMember,
     removeEverywhere,
     reportEvidence,
     exportFor,
+    api,
   };
 }
