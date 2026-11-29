@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { readFile } from "fs/promises";
 import { existsSync } from "fs";
+import { randomUUID } from "node:crypto";
 import { createPrivateChannelStore } from "./private-channels.js";
 
 const dbPath = process.env.DB_PATH || "./chat.db"
@@ -1850,6 +1851,18 @@ export function deleteUserData(email) {
         isToken: false, verified: false, redVerified: false });
       db.prepare("UPDATE dm_messages SET payload_json = ? WHERE id = ?").run(JSON.stringify(payload), row.id);
     }
+    const pcOwner = `deleted:${randomUUID()}`;
+    for (const row of db.prepare("SELECT id, payload_json FROM pc_messages WHERE owner_email = ? AND deleted = 0").all(email)) {
+      const payload = JSON.parse(row.payload_json);
+      if (!payload.system) {
+        Object.assign(payload, { username: "deleted user", avatar: null, color: null,
+          isToken: false, verified: false, redVerified: false });
+      }
+      db.prepare("UPDATE pc_messages SET payload_json = ? WHERE id = ?").run(JSON.stringify(payload), row.id);
+    }
+    db.prepare("UPDATE pc_messages SET owner_email = ? WHERE owner_email = ?").run(pcOwner, email);
+    db.prepare("DELETE FROM pc_reactions WHERE email = ?").run(email);
+    db.prepare("DELETE FROM pc_reads WHERE email = ?").run(email);
     for (const table of ["message_reactions", "profiles", "usernames", "avatars", "colors", "verified_users",
       "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
       "verification_notifications", "dm_reads", "mcp_connections"]) {

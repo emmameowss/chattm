@@ -1140,3 +1140,34 @@ test("searchUsernames matches a case-insensitive prefix with LIKE wildcards esca
   assert.deepEqual(db.searchUsernames("al_", 10).map(r => r.username), ["al_y"]);
   assert.equal(db.searchUsernames("al", 2).length, 2);
 });
+
+test("deleteUserData anonymizes private channel messages and drops reactions and reads", () => {
+  const { pcStore } = db;
+  pcStore.createChannel({ id: "del-c1", name: "gone", creatorEmail: "keep@x", now: 1 });
+  pcStore.addMember("del-c1", "leaver@x", "member", 2);
+  pcStore.addMessage({ id: "del-m1", channelId: "del-c1", ownerEmail: "leaver@x", time: 3, payload: {
+    username: "leaver", avatar: "https://a/x.png", color: "#ff0000", isToken: true, verified: true, redVerified: true, text: "bye" } });
+  pcStore.addMessage({ id: "del-m2", channelId: "del-c1", ownerEmail: "keep@x", time: 4, payload: { username: "keep", text: "hi" } });
+  pcStore.toggleReaction("del-m2", "leaver@x", "👍", 20);
+  pcStore.toggleReaction("del-m2", "keep@x", "👍", 20);
+  pcStore.markRead("del-c1", "leaver@x", 4);
+  pcStore.removeMember("del-c1", "leaver@x");
+  pcStore.markRead("del-c1", "leaver@x", 4);
+  db.deleteUserData("leaver@x");
+  const message = pcStore.getMessage("del-m1");
+  assert.equal(message.username, "deleted user");
+  assert.equal(message.avatar, null);
+  assert.equal(message.color, null);
+  assert.equal(message.isToken, false);
+  assert.equal(message.verified, false);
+  assert.equal(message.redVerified, false);
+  assert.equal(message.text, "bye");
+  assert.notEqual(message.ownerEmail, "leaver@x");
+  assert.deepEqual(pcStore.ownMessages("leaver@x"), []);
+  const count = (table, column) => db.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE ${column} = ?`).get("leaver@x").n;
+  assert.equal(count("pc_reactions", "email"), 0);
+  assert.equal(count("pc_reads", "email"), 0);
+  assert.equal(count("pc_messages", "owner_email"), 0);
+  assert.equal(pcStore.reactions("del-m2").length, 1);
+  assert.equal(pcStore.getMessage("del-m2").username, "keep");
+});
