@@ -593,7 +593,8 @@ export function createPrivateChannelService(deps) {
     return {
       members: store.listMembers(channel.id).map(member => {
         const profile = identity(member.email);
-        return { username: profile.username, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt };
+        return { username: profile.username, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt,
+          promotedAt: member.promotedAt };
       }),
       invites: store.invitesForChannel(channel.id).map(found => ({ id: found.id, username: username(found.inviteeEmail),
         inviter: username(found.inviterEmail), mine: found.inviterEmail === email, createdAt: found.createdAt })),

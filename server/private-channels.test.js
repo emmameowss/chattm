@@ -562,6 +562,9 @@ test("members lists ranks, invites and permissions for members only", () => {
   t.actions.invite("ann@x", { channelId: id, username: "mia" });
   const result = t.actions.members("bob@x", { channelId: id });
   assert.deepEqual(result.members.map(m => [m.username, m.rank]), [["ann", "creator"], ["bob", "member"]]);
+  assert.equal(result.members[1].promotedAt, null);
+  t.actions.setManager("ann@x", { channelId: id, username: "bob", manager: true });
+  assert.equal(typeof t.actions.members("bob@x", { channelId: id }).members[1].promotedAt, "number");
   assert.deepEqual(result.invites.map(i => [i.username, i.inviter]), [["mia", "ann"]]);
   assert.equal(result.rank, "member");
   assert.deepEqual(result.permissions, { invite: "managers", topic: "managers", pin: "managers" });

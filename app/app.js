@@ -753,6 +753,8 @@ function showUsernameSetupPanel(initialError = "") {
   let privateRank = null;
   let privatePermissions = {};
   let privateMembers = [];
+  let privateChannelInvites = [];
+  let pcSettingsChannel = null;
   let privateTyping = false;
 
   function dmRequest(event, payload) {
@@ -918,6 +920,7 @@ function showUsernameSetupPanel(initialError = "") {
   }
   async function switchDm(id) {
     if (currentDm === id && !switchingDm) { markDmRead(); return; }
+    closePcSettings();
     const request = ++viewRequest;
     switchingDm = true;
     emitTyping(false);
@@ -996,6 +999,7 @@ function showUsernameSetupPanel(initialError = "") {
     updateTypingIndicator();
   });
   socket.on("disconnect", () => {
+    closePcSettings();
     currentDm = null;
     currentPrivate = null;
     privateRank = null;
@@ -1950,11 +1954,13 @@ function showUsernameSetupPanel(initialError = "") {
     loadSessions();
   }
 
-  let privacySettings = { dmPrivacy: "everyone", showLastSeen: true };
+  let privacySettings = { dmPrivacy: "everyone", showLastSeen: true, allowChannelInvites: true };
   const syncDmPrivacy = bindSegmented(document.querySelector("#settings-dm-privacy"), () => privacySettings.dmPrivacy,
     (value) => savePrivacy({ dmPrivacy: value }));
   const lastSeenSwitch = bindPrefSwitch("setting-last-seen", () => privacySettings.showLastSeen,
     (value) => savePrivacy({ showLastSeen: value }));
+  const channelInvitesSwitch = bindPrefSwitch("setting-channel-invites", () => privacySettings.allowChannelInvites,
+    (value) => savePrivacy({ allowChannelInvites: value }));
 
   async function savePrivacy(change) {
     const previous = privacySettings;
@@ -1968,6 +1974,7 @@ function showUsernameSetupPanel(initialError = "") {
     }
     syncDmPrivacy();
     lastSeenSwitch.checked = privacySettings.showLastSeen;
+    channelInvitesSwitch.checked = privacySettings.allowChannelInvites;
   }
 
   async function loadPrivacySettings() {
@@ -1976,6 +1983,7 @@ function showUsernameSetupPanel(initialError = "") {
       ({ settings: privacySettings } = await accountRequest("getPrivacySettings"));
       syncDmPrivacy();
       lastSeenSwitch.checked = privacySettings.showLastSeen;
+      channelInvitesSwitch.checked = privacySettings.allowChannelInvites;
     } catch (error) {
       showToast(error.message, "error");
     }
@@ -3130,6 +3138,7 @@ function showUsernameSetupPanel(initialError = "") {
 
   function switchChannel(name) {
     if (name === currentChannel && !currentDm && !currentPrivate && !switchingDm) return;
+    closePcSettings();
     viewRequest++;
     emitTyping(false);
     currentDm = null;
@@ -3160,13 +3169,16 @@ function showUsernameSetupPanel(initialError = "") {
       privateRank = result.rank;
       privatePermissions = result.permissions;
       privateMembers = result.members;
+      privateChannelInvites = result.invites;
       renderPinnedBar();
       renderPrivateMembers();
+      renderPcSettings();
     }).catch(() => {});
   }
 
   async function switchPrivate(id) {
     if (currentPrivate === id && !switchingDm) return;
+    closePcSettings();
     const request = ++viewRequest;
     switchingDm = true;
     emitTyping(false);
@@ -3230,6 +3242,7 @@ function showUsernameSetupPanel(initialError = "") {
     privateInvites = invites;
     renderChannels();
     if (currentPrivate && channelTopicForm.hidden) renderChannelHeader();
+    renderPcSettings();
     updateTabTitle();
   });
 
@@ -3313,6 +3326,368 @@ function showUsernameSetupPanel(initialError = "") {
   let channelTopics = {};
 
   const channelSettingsBtn = document.querySelector("#channel-settings-btn");
+
+  const pcSettingsEl = document.querySelector("#pc-settings");
+  const pcSettingsBackdrop = document.querySelector("#pc-settings-backdrop");
+  const pcTabs = [...document.querySelectorAll(".pc-tab")];
+  const pcPanels = [...document.querySelectorAll(".pc-panel")];
+  const pcSettingsForm = document.querySelector("#pc-settings-form");
+  const pcNameInput = document.querySelector("#pc-settings-name-input");
+  const pcTopicInput = document.querySelector("#pc-settings-topic-input");
+  const pcSaveBtn = document.querySelector("#pc-settings-save");
+  const pcInviteEl = document.querySelector("#pc-invite");
+  const pcInviteOpenBtn = document.querySelector("#pc-invite-open");
+  const pcInviteSearch = document.querySelector("#pc-invite-search");
+  const pcInviteStatus = document.querySelector("#pc-invite-status");
+  const pcInviteResults = document.querySelector("#pc-invite-results");
+  let pcSettingsTab = "members";
+  let pcSettingsReturnFocus = null;
+  let pcInviteReturnFocus = null;
+  let pcInviteTimer = null;
+  let pcInviteRequest = 0;
+  let pcFormValues = { name: "", topic: "" };
+
+  function isPrivateManager() { return privateRank === "creator" || privateRank === "manager"; }
+  function isMe(name) { return name.toLowerCase() === username.toLowerCase(); }
+
+  function privateSuccessor(members) {
+    const others = members.filter(m => !isMe(m.username));
+    const managers = others.filter(m => m.rank === "manager")
+      .sort((a, b) => (a.promotedAt ?? 0) - (b.promotedAt ?? 0) || a.joinedAt - b.joinedAt);
+    if (managers.length) return managers[0].username;
+    return [...others].sort((a, b) => a.joinedAt - b.joinedAt)[0]?.username ?? null;
+  }
+
+  function showPcTab(name, focus = false) {
+    if (name === "permissions" && !isPrivateManager()) name = "members";
+    pcSettingsTab = name;
+    for (const tab of pcTabs) {
+      const active = tab.dataset.tab === name;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && focus) tab.focus();
+    }
+    for (const panel of pcPanels) panel.hidden = panel.dataset.tab !== name;
+  }
+
+  function fillPcForm(channel, force = false) {
+    if (force || pcNameInput.value === pcFormValues.name) pcNameInput.value = channel.name;
+    if (force || pcTopicInput.value === pcFormValues.topic) pcTopicInput.value = channel.topic || "";
+    pcFormValues = { name: channel.name, topic: channel.topic || "" };
+  }
+
+  function pcRequest(button, event, payload) {
+    button.disabled = true;
+    return dmRequest(event, payload).catch((error) => {
+      button.disabled = false;
+      showToast(error.message, "error");
+      return null;
+    });
+  }
+
+  function pcRowButton(label, ariaLabel, danger = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.setAttribute("aria-label", ariaLabel);
+    if (danger) button.className = "settings-danger";
+    return button;
+  }
+
+  function pcTag(text, muted = false) {
+    const tag = document.createElement("span");
+    tag.className = muted ? "pc-tag pc-tag-muted" : "pc-tag";
+    tag.textContent = text;
+    return tag;
+  }
+
+  function pcMemberRow(channel, member) {
+    const row = document.createElement("div");
+    row.className = "settings-blocked-row pc-member-row";
+    const name = document.createElement("span");
+    name.className = "settings-blocked-name";
+    name.textContent = member.username;
+    row.append(makeDmAvatar(member), name);
+    if (member.rank !== "member") row.appendChild(pcTag(member.rank));
+    const actions = document.createElement("div");
+    actions.className = "pc-member-actions";
+    if (!isMe(member.username) && privateRank === "creator" && member.rank !== "creator") {
+      const promote = member.rank !== "manager";
+      const toggle = pcRowButton(promote ? "make manager" : "remove manager",
+        `${promote ? "make" : "stop making"} ${member.username} a manager`);
+      toggle.addEventListener("click", () => pcRequest(toggle, "pcSetManager",
+        { channelId: channel.id, username: member.username, manager: promote }));
+      actions.appendChild(toggle);
+    }
+    if (!isMe(member.username) && member.rank === "member" && isPrivateManager()) {
+      const remove = pcRowButton("remove", `remove ${member.username}`, true);
+      remove.addEventListener("click", async () => {
+        const ok = await showModal({ message: `remove ${member.username} from ${channel.name}? they'll need a new invite to come back.`, confirmLabel: "remove" });
+        if (ok) pcRequest(remove, "pcRemove", { channelId: channel.id, username: member.username });
+      });
+      actions.appendChild(remove);
+    }
+    if (actions.childElementCount) row.appendChild(actions);
+    return row;
+  }
+
+  function pcInviteRow(invite) {
+    const row = document.createElement("div");
+    row.className = "settings-blocked-row pc-member-row";
+    const name = document.createElement("span");
+    name.className = "settings-blocked-name";
+    name.textContent = invite.username;
+    row.append(makeDmAvatar({ username: invite.username }), name, pcTag(`invited by ${invite.inviter}`, true));
+    if (isPrivateManager() || invite.mine) {
+      const actions = document.createElement("div");
+      actions.className = "pc-member-actions";
+      const cancel = pcRowButton("cancel", `cancel the invite for ${invite.username}`, true);
+      cancel.addEventListener("click", () => pcRequest(cancel, "pcInviteCancel", { inviteId: invite.id }));
+      actions.appendChild(cancel);
+      row.appendChild(actions);
+    }
+    return row;
+  }
+
+  function renderPcSettings() {
+    if (!pcSettingsChannel) return;
+    const channel = activePrivate();
+    if (!channel || channel.id !== pcSettingsChannel) {
+      closePcSettings();
+      return;
+    }
+    const manager = isPrivateManager();
+    const count = privateMembers.length;
+    document.querySelector("#pc-settings-name").textContent = channel.name;
+    document.querySelector("#pc-settings-summary").textContent = count ? `private · ${count} ${count === 1 ? "member" : "members"}` : "private";
+    document.querySelector("#pc-tab-permissions").hidden = !manager;
+    if (pcSettingsTab === "permissions" && !manager) showPcTab("members");
+
+    pcInviteOpenBtn.hidden = !canPrivate("invite");
+    if (pcInviteOpenBtn.hidden) closePcInvite(false);
+    document.querySelector("#pc-members-heading").textContent = `members · ${count}`;
+    document.querySelector("#pc-members-list").replaceChildren(...privateMembers.map(member => pcMemberRow(channel, member)));
+    const invitesHeading = document.querySelector("#pc-invites-heading");
+    invitesHeading.textContent = `pending invites · ${privateChannelInvites.length}`;
+    invitesHeading.hidden = !privateChannelInvites.length;
+    document.querySelector("#pc-invites-list").replaceChildren(...privateChannelInvites.map(pcInviteRow));
+
+    for (const sync of pcPermissionSyncs) sync();
+
+    fillPcForm(channel);
+    pcNameInput.disabled = !manager;
+    pcTopicInput.disabled = !canPrivate("topic");
+    pcSaveBtn.parentElement.hidden = pcNameInput.disabled && pcTopicInput.disabled;
+    document.querySelector("#pc-destroy").hidden = privateRank !== "creator";
+    let hint = "leaving removes you from the channel. you'll need a new invite to come back.";
+    if (privateRank === "creator" && count) {
+      const successor = privateSuccessor(privateMembers);
+      hint = successor ? `leaving hands the channel to ${successor}. deleting removes it and all its messages for everyone.`
+        : "you're the only member, so leaving deletes the channel and all its messages.";
+    }
+    document.querySelector("#pc-danger-hint").textContent = hint;
+  }
+
+  function openPcSettings() {
+    const channel = activePrivate();
+    if (!channel) return;
+    pcSettingsChannel = channel.id;
+    pcSettingsReturnFocus = document.activeElement;
+    fillPcForm(channel, true);
+    pcSettingsEl.hidden = false;
+    pcSettingsBackdrop.hidden = false;
+    showPcTab("members");
+    renderPcSettings();
+    loadPrivateMembers(channel.id);
+    pcTabs.find(tab => tab.dataset.tab === pcSettingsTab).focus();
+  }
+
+  function closePcSettings() {
+    if (!pcSettingsChannel) return;
+    closePcInvite(false);
+    pcSettingsChannel = null;
+    pcSettingsEl.hidden = true;
+    pcSettingsBackdrop.hidden = true;
+    if (pcSettingsReturnFocus?.isConnected) pcSettingsReturnFocus.focus();
+    pcSettingsReturnFocus = null;
+  }
+
+  const pcPermissionSyncs = [...document.querySelectorAll(".pc-segmented")].map((group) => {
+    const key = group.dataset.permission;
+    return bindSegmented(group, () => privatePermissions[key] || "managers", (value) => setPcPermission(key, value));
+  });
+
+  async function setPcPermission(key, value) {
+    const channelId = pcSettingsChannel;
+    if (!channelId || privatePermissions[key] === value) return;
+    privatePermissions = { ...privatePermissions, [key]: value };
+    try {
+      await dmRequest("pcUpdate", { channelId, permissions: { [key]: value } });
+    } catch (error) {
+      showToast(error.message, "error");
+      loadPrivateMembers(channelId);
+    }
+  }
+
+  for (const tab of pcTabs) {
+    tab.addEventListener("click", () => showPcTab(tab.dataset.tab));
+    tab.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      const visible = pcTabs.filter(t => !t.hidden);
+      const next = visible[(visible.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + visible.length) % visible.length];
+      showPcTab(next.dataset.tab, true);
+    });
+  }
+
+  channelSettingsBtn.addEventListener("click", openPcSettings);
+  document.querySelector("#pc-settings-close").addEventListener("click", closePcSettings);
+  pcSettingsBackdrop.addEventListener("click", closePcSettings);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !pcSettingsChannel || e.defaultPrevented) return;
+    if (document.querySelector("#modal-overlay").style.display === "flex") return;
+    e.preventDefault();
+    if (!pcInviteEl.hidden) closePcInvite();
+    else closePcSettings();
+  });
+
+  pcSettingsForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const channel = activePrivate();
+    if (!channel || channel.id !== pcSettingsChannel) return;
+    const payload = { channelId: channel.id };
+    const name = pcNameInput.value.trim().toLowerCase().replace(/\s+/g, "-");
+    const topic = pcTopicInput.value.replace(/\s+/g, " ").trim();
+    if (!pcNameInput.disabled && name !== channel.name) payload.name = name;
+    if (!pcTopicInput.disabled && topic !== (channel.topic || "")) payload.topic = topic || null;
+    if (Object.keys(payload).length === 1) return;
+    pcSaveBtn.disabled = true;
+    try {
+      await dmRequest("pcUpdate", payload);
+      const saved = activePrivate();
+      if (saved && saved.id === pcSettingsChannel) fillPcForm(saved, true);
+      showToast("channel settings saved", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+    pcSaveBtn.disabled = false;
+  });
+
+  const pcLeaveBtn = document.querySelector("#pc-leave");
+  pcLeaveBtn.addEventListener("click", async () => {
+    const channel = activePrivate();
+    if (!channel) return;
+    let message = `leave ${channel.name}? you'll need a new invite to come back.`;
+    if (privateRank === "creator") {
+      const fresh = await pcRequest(pcLeaveBtn, "pcMembers", { channelId: channel.id });
+      if (!fresh) return;
+      pcLeaveBtn.disabled = false;
+      const successor = privateSuccessor(fresh.members);
+      message = successor ? `leave ${channel.name}? ${successor} will become the creator.`
+        : `you're the last member of ${channel.name}, so leaving deletes it and all its messages.`;
+    }
+    if (!(await showModal({ message, confirmLabel: "leave" }))) return;
+    try {
+      await dmRequest("pcLeave", { channelId: channel.id });
+      closePcSettings();
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  document.querySelector("#pc-destroy").addEventListener("click", async () => {
+    const channel = activePrivate();
+    if (!channel) return;
+    const ok = await showModal({ message: `delete ${channel.name}? this removes the channel and all its messages for everyone, and can't be undone.`, confirmLabel: "delete" });
+    if (!ok) return;
+    try {
+      await dmRequest("pcDestroy", { channelId: channel.id });
+      closePcSettings();
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  function openPcInvite() {
+    const channel = activePrivate();
+    if (!channel || !canPrivate("invite")) return;
+    pcInviteReturnFocus = document.activeElement;
+    document.querySelector("#pc-invite-title").textContent = `invite people to ${channel.name}`;
+    pcInviteSearch.value = "";
+    pcInviteResults.replaceChildren();
+    pcInviteStatus.textContent = "type a username to search.";
+    pcInviteEl.hidden = false;
+    pcInviteSearch.focus();
+  }
+
+  function closePcInvite(restoreFocus = true) {
+    if (pcInviteEl.hidden) return;
+    clearTimeout(pcInviteTimer);
+    pcInviteRequest++;
+    pcInviteEl.hidden = true;
+    if (restoreFocus && pcInviteReturnFocus?.isConnected) pcInviteReturnFocus.focus();
+    pcInviteReturnFocus = null;
+  }
+
+  function pcSearchResultRow(channelId, result) {
+    const row = document.createElement("div");
+    row.className = "settings-blocked-row";
+    const name = document.createElement("span");
+    name.className = "settings-blocked-name";
+    name.textContent = result.username;
+    row.append(makeDmAvatar({ username: result.username }), name);
+    if (!result.available) {
+      const reason = document.createElement("span");
+      reason.className = "pc-invite-reason";
+      reason.textContent = result.reason;
+      row.appendChild(reason);
+      return row;
+    }
+    const invite = pcRowButton("invite", `invite ${result.username}`);
+    invite.addEventListener("click", async () => {
+      if (!(await pcRequest(invite, "pcInvite", { channelId, username: result.username }))) return;
+      const sent = document.createElement("span");
+      sent.className = "pc-invite-reason";
+      sent.textContent = "invited";
+      invite.replaceWith(sent);
+    });
+    row.appendChild(invite);
+    return row;
+  }
+
+  async function searchPcInvite(query, request) {
+    const channelId = pcSettingsChannel;
+    try {
+      const { results } = await dmRequest("pcInviteSearch", { channelId, query });
+      if (request !== pcInviteRequest) return;
+      pcInviteStatus.textContent = results.length ? "" : `no one found for "${query}".`;
+      pcInviteResults.replaceChildren(...results.map(result => pcSearchResultRow(channelId, result)));
+    } catch (error) {
+      if (request !== pcInviteRequest) return;
+      pcInviteResults.replaceChildren();
+      pcInviteStatus.textContent = error.message;
+    }
+  }
+
+  pcInviteSearch.addEventListener("input", () => {
+    clearTimeout(pcInviteTimer);
+    const request = ++pcInviteRequest;
+    const query = pcInviteSearch.value.trim();
+    if (!query) {
+      pcInviteResults.replaceChildren();
+      pcInviteStatus.textContent = "type a username to search.";
+      return;
+    }
+    pcInviteStatus.textContent = "searching…";
+    pcInviteTimer = setTimeout(() => searchPcInvite(query, request), 250);
+  });
+  pcInviteOpenBtn.addEventListener("click", openPcInvite);
+  document.querySelector("#pc-invite-close").addEventListener("click", () => closePcInvite());
+  pcInviteEl.addEventListener("click", (e) => {
+    if (e.target === pcInviteEl) closePcInvite();
+  });
 
   function canEditTopic() {
     return !currentPrivate && ["mod", "admin", "owner"].includes(role);

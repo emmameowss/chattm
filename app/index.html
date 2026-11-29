@@ -350,6 +350,12 @@
                                     <span class="settings-row-label">show when I was last online</span>
                                     <input type="checkbox" role="switch" id="setting-last-seen" class="settings-switch" />
                                 </label>
+                                <h4 class="settings-subheading">private channels</h4>
+                                <label class="settings-switch-row">
+                                    <span class="settings-row-label">allow channel invites</span>
+                                    <input type="checkbox" role="switch" id="setting-channel-invites" class="settings-switch" />
+                                </label>
+                                <p class="settings-hint">when this is off, no one can invite you to a private channel.</p>
                                 <h4 class="settings-subheading">blocked users</h4>
                                 <p class="settings-hint">blocked users can't message you, and their messages and reactions are hidden from you.</p>
                                 <form id="settings-block-form" class="settings-inline-form">
@@ -409,6 +415,86 @@
                         </section>
                     </div>
                 </div>
+            </div>
+        </div>
+        <div id="pc-settings-backdrop" hidden></div>
+        <div id="pc-settings" role="dialog" aria-modal="true" aria-labelledby="pc-settings-title" hidden>
+            <header class="pc-settings-header">
+                <div>
+                    <h2 id="pc-settings-title"><i class="ti ti-lock" aria-hidden="true"></i> <span id="pc-settings-name"></span></h2>
+                    <p id="pc-settings-summary"></p>
+                </div>
+                <button type="button" id="pc-settings-close" aria-label="close channel settings"><i class="ti ti-x" aria-hidden="true"></i></button>
+            </header>
+            <div class="pc-tabs" role="tablist" aria-label="channel settings">
+                <button type="button" role="tab" id="pc-tab-members" class="pc-tab" data-tab="members" aria-controls="pc-panel-members">members</button>
+                <button type="button" role="tab" id="pc-tab-permissions" class="pc-tab" data-tab="permissions" aria-controls="pc-panel-permissions">permissions</button>
+                <button type="button" role="tab" id="pc-tab-settings" class="pc-tab" data-tab="settings" aria-controls="pc-panel-settings">settings</button>
+            </div>
+            <div class="pc-panels">
+                <section id="pc-panel-members" class="pc-panel" role="tabpanel" aria-labelledby="pc-tab-members" data-tab="members">
+                    <button type="button" id="pc-invite-open" class="settings-primary"><i class="ti ti-user-plus" aria-hidden="true"></i> invite people</button>
+                    <h4 id="pc-members-heading" class="settings-subheading settings-subheading-first"></h4>
+                    <div id="pc-members-list" class="settings-list"></div>
+                    <h4 id="pc-invites-heading" class="settings-subheading"></h4>
+                    <div id="pc-invites-list" class="settings-list"></div>
+                </section>
+                <section id="pc-panel-permissions" class="pc-panel" role="tabpanel" aria-labelledby="pc-tab-permissions" data-tab="permissions" hidden>
+                    <div class="pc-permission">
+                        <span class="settings-row-label" id="pc-perm-invite-label">invite people</span>
+                        <div class="settings-segmented pc-segmented" data-permission="invite" role="radiogroup" aria-labelledby="pc-perm-invite-label">
+                            <button type="button" role="radio" data-value="managers">managers</button>
+                            <button type="button" role="radio" data-value="everyone">everyone</button>
+                        </div>
+                    </div>
+                    <div class="pc-permission">
+                        <span class="settings-row-label" id="pc-perm-topic-label">change topic</span>
+                        <div class="settings-segmented pc-segmented" data-permission="topic" role="radiogroup" aria-labelledby="pc-perm-topic-label">
+                            <button type="button" role="radio" data-value="managers">managers</button>
+                            <button type="button" role="radio" data-value="everyone">everyone</button>
+                        </div>
+                    </div>
+                    <div class="pc-permission">
+                        <span class="settings-row-label" id="pc-perm-pin-label">pin messages</span>
+                        <div class="settings-segmented pc-segmented" data-permission="pin" role="radiogroup" aria-labelledby="pc-perm-pin-label">
+                            <button type="button" role="radio" data-value="managers">managers</button>
+                            <button type="button" role="radio" data-value="everyone">everyone</button>
+                        </div>
+                    </div>
+                    <p class="settings-hint">only the creator and managers can see and change these. managers can always delete other people's messages.</p>
+                </section>
+                <section id="pc-panel-settings" class="pc-panel" role="tabpanel" aria-labelledby="pc-tab-settings" data-tab="settings" hidden>
+                    <form id="pc-settings-form" class="pc-settings-form">
+                        <label class="settings-field">
+                            <span class="settings-field-label">name</span>
+                            <input type="text" id="pc-settings-name-input" maxlength="24" autocomplete="off" />
+                        </label>
+                        <label class="settings-field">
+                            <span class="settings-field-label">topic</span>
+                            <input type="text" id="pc-settings-topic-input" maxlength="200" placeholder="add a topic" autocomplete="off" />
+                        </label>
+                        <div class="settings-save-row">
+                            <button type="submit" id="pc-settings-save" class="settings-primary">save</button>
+                        </div>
+                    </form>
+                    <h4 class="settings-subheading settings-danger-heading">danger zone</h4>
+                    <div class="settings-button-row">
+                        <button type="button" id="pc-leave" class="settings-danger"><i class="ti ti-logout" aria-hidden="true"></i> leave channel</button>
+                        <button type="button" id="pc-destroy" class="settings-danger"><i class="ti ti-trash" aria-hidden="true"></i> delete channel</button>
+                    </div>
+                    <p id="pc-danger-hint" class="settings-hint"></p>
+                </section>
+            </div>
+        </div>
+        <div id="pc-invite" role="dialog" aria-modal="true" aria-labelledby="pc-invite-title" hidden>
+            <div id="pc-invite-box">
+                <header class="pc-settings-header">
+                    <h2 id="pc-invite-title"></h2>
+                    <button type="button" id="pc-invite-close" aria-label="close invite dialog"><i class="ti ti-x" aria-hidden="true"></i></button>
+                </header>
+                <input type="text" id="pc-invite-search" placeholder="search usernames" aria-label="search usernames" autocomplete="off" maxlength="80" />
+                <p id="pc-invite-status" class="settings-hint" aria-live="polite"></p>
+                <div id="pc-invite-results" class="settings-list"></div>
             </div>
         </div>
         <div id="username-setup-backdrop" style="display: none"></div>
