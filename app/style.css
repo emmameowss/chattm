@@ -3181,7 +3181,8 @@ body.login-page::after {
     background: var(--border);
 }
 
-#add-channel-btn {
+#add-channel-btn,
+#add-private-channel-btn {
     margin-top: 6px;
     padding: 6px 8px;
     width: 100%;
@@ -3196,9 +3197,105 @@ body.login-page::after {
     justify-content: center;
 }
 
-#add-channel-btn:hover {
+#add-private-channel-btn {
+    white-space: normal;
+    line-height: 1.3;
+}
+
+.add-private-icon {
+    display: none;
+}
+
+#add-channel-btn:hover,
+#add-private-channel-btn:hover {
     border-color: var(--pink);
     color: var(--pink);
+}
+
+.channel-item-private {
+    text-align: left;
+    justify-content: flex-start;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+}
+
+.channel-item-private .channel-name::before {
+    content: none;
+}
+
+.channel-item-private .channel-name,
+.channel-invite .channel-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.channel-item-private:focus-visible,
+.channel-invite-btn:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: 2px;
+}
+
+.channel-lock {
+    flex-shrink: 0;
+    font-size: 12px;
+    opacity: 0.6;
+}
+
+.channel-invites-header {
+    margin-top: 6px;
+    padding: 4px 8px 0;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.channel-invite {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    box-sizing: border-box;
+    padding: 0 4px 0 8px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
+}
+
+.channel-invite .channel-name {
+    flex: 1;
+}
+
+.channel-invite-btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 13px;
+}
+
+.channel-invite-join {
+    color: var(--pink);
+}
+
+.channel-header-lock {
+    margin-right: 4px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+li.msg-system {
+    max-width: 640px;
+    padding: 4px 0 4px 46px;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--muted);
 }
 
 li.msg {
@@ -5311,7 +5408,30 @@ body.admin-page::after {
         font-size: 11px;
     }
 
-    #add-channel-btn {
+    .channel-invites-header {
+        flex: 0 0 auto;
+        margin-top: 0;
+        padding: 0 4px;
+    }
+
+    .add-private-label {
+        display: none;
+    }
+
+    .add-private-icon {
+        display: inline;
+        font-size: 14px;
+    }
+
+    .channel-invite {
+        flex: 0 0 auto;
+        min-height: 26px;
+        white-space: nowrap;
+        font-size: 11px;
+    }
+
+    #add-channel-btn,
+    #add-private-channel-btn {
         flex: 0 0 auto;
         width: auto;
         height: 26px;
@@ -5695,7 +5815,7 @@ html.dm-view #char-counter {
     html.dm-enabled #channels {
         height: 68px;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto auto;
         overflow: hidden;
         align-content: start;
         row-gap: 3px;
@@ -5710,6 +5830,11 @@ html.dm-view #char-counter {
 
     html.dm-enabled #add-channel-btn {
         grid-column: 2;
+        grid-row: 1;
+    }
+
+    html.dm-enabled #add-private-channel-btn {
+        grid-column: 3;
         grid-row: 1;
     }
 

@@ -573,6 +573,7 @@
             <form id="channel-topic-form" class="channel-topic-form" hidden>
                 <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
             </form>
+            <button type="button" id="channel-settings-btn" class="channel-topic-edit" aria-label="channel settings" hidden><i class="ti ti-settings" aria-hidden="true"></i></button>
             <div id="message-search">
                 <form id="message-search-form" role="search">
                     <button type="button" id="message-search-toggle" aria-label="search messages" aria-expanded="false" aria-controls="message-search-input"><i class="ti ti-search" aria-hidden="true"></i></button>
@@ -604,6 +605,10 @@
             <div id="channels-list"></div>
             <button type="button" id="add-channel-btn" style="display: none">
                 + new channel
+            </button>
+            <button type="button" id="add-private-channel-btn" title="new private channel">
+                <span class="add-private-label">+ new private channel</span>
+                <i class="ti ti-lock-plus add-private-icon" aria-hidden="true"></i>
             </button>
             <section id="direct-messages" hidden aria-label="direct messages">
                 <div id="dm-list-header">direct messages</div>

@@ -514,7 +514,8 @@ function showUsernameSetupPanel(initialError = "") {
 
   function updateTabTitle() {
     const count = notificationPrefs.tabUnread
-      ? unread + dmConversations.reduce((total, c) => total + c.unread, 0)
+      ? unread + dmConversations.reduce((total, c) => total + c.unread, 0) +
+        privateChannels.reduce((total, c) => total + c.unread, 0)
       : 0;
     document.title = count ? `(${count}) chat™` : "chat™";
   }
@@ -702,21 +703,31 @@ function showUsernameSetupPanel(initialError = "") {
 
   function renderMutedChannels() {
     const list = document.querySelector("#settings-muted-channels");
-    list.replaceChildren(...channelList.map((name) => {
+    const entries = [
+      ...channelList.map((name) => ({ key: name, name: `#${name}`, locked: false })),
+      ...sortedPrivateChannels().map((channel) => ({ key: `pc:${channel.id}`, name: channel.name, locked: true })),
+    ];
+    list.replaceChildren(...entries.map(({ key, name, locked }) => {
       const row = document.createElement("label");
       row.className = "settings-switch-row";
       const label = document.createElement("span");
       label.className = "settings-row-label";
-      label.textContent = `#${name}`;
+      if (locked) {
+        const lock = document.createElement("i");
+        lock.className = "ti ti-lock channel-lock";
+        lock.setAttribute("aria-hidden", "true");
+        label.appendChild(lock);
+      }
+      label.appendChild(document.createTextNode(name));
       const input = document.createElement("input");
       input.type = "checkbox";
       input.setAttribute("role", "switch");
       input.className = "settings-switch";
-      input.checked = mutedChannels.has(name);
-      input.setAttribute("aria-label", `mute mentions in #${name}`);
+      input.checked = mutedChannels.has(key);
+      input.setAttribute("aria-label", `mute mentions in ${locked ? "private channel " : ""}${name}`);
       input.addEventListener("change", () => {
-        if (input.checked) mutedChannels.add(name);
-        else mutedChannels.delete(name);
+        if (input.checked) mutedChannels.add(key);
+        else mutedChannels.delete(key);
         localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
       });
       row.append(label, input);
@@ -736,6 +747,12 @@ function showUsernameSetupPanel(initialError = "") {
   let sendPending = false;
   let latestDmSeq = 0;
   let lastReadSent = 0;
+  let privateChannels = [];
+  let privateInvites = [];
+  let currentPrivate = null;
+  let privateRank = null;
+  let privatePermissions = {};
+  let privateTyping = false;
 
   function dmRequest(event, payload) {
     return new Promise((resolve, reject) => {
@@ -746,6 +763,11 @@ function showUsernameSetupPanel(initialError = "") {
     });
   }
   function activeDm() { return dmConversations.find(c => c.id === currentDm); }
+  function activePrivate() { return privateChannels.find(c => c.id === currentPrivate); }
+  function sortedPrivateChannels() { return [...privateChannels].sort((a, b) => a.name.localeCompare(b.name)); }
+  function canPrivate(action) {
+    return privateRank === "creator" || privateRank === "manager" || privatePermissions[action] === "everyone";
+  }
   function updateComposer() {
     const blocked = activeDm()?.blocked;
     const disabled = sendPending || switchingDm || accountMuted ||
@@ -904,6 +926,8 @@ function showUsernameSetupPanel(initialError = "") {
       if (request !== viewRequest) return;
       if (!dmConversations.some(c => c.id === id)) dmConversations.push(result.conversation);
       currentDm = id;
+      currentPrivate = null;
+      privateRank = null;
       switchingDm = false;
       latestDmSeq = result.conversation.latestSeq;
       lastReadSent = 0;
@@ -923,6 +947,10 @@ function showUsernameSetupPanel(initialError = "") {
   function emitTyping(typing) {
     if (currentDm) {
       dmRequest("dmTyping", { conversationId: currentDm, typing }).catch(() => {});
+    } else if (currentPrivate) {
+      if (privateTyping === typing) return;
+      privateTyping = typing;
+      dmRequest("pcTyping", { channelId: currentPrivate, typing }).catch(() => {});
     } else if (!switchingDm) socket.emit(typing ? "typing" : "stopTyping");
   }
   socket.on("dmList", conversations => {
@@ -968,11 +996,18 @@ function showUsernameSetupPanel(initialError = "") {
   });
   socket.on("disconnect", () => {
     currentDm = null;
+    currentPrivate = null;
+    privateRank = null;
+    privateTyping = false;
     switchingDm = false;
     viewRequest++;
     dmConversations = [];
+    privateChannels = [];
+    privateInvites = [];
     document.documentElement.classList.remove("dm-view");
     renderDmList();
+    renderChannels();
+    renderChannelHeader();
     // Do not leave private content displayed after a revoked connection.
     renderHistory([]);
   });
@@ -2719,13 +2754,13 @@ function showUsernameSetupPanel(initialError = "") {
   }
 
   socket.on("typing", (name) => {
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     typingUsers.add(name);
     updateTypingIndicator();
   });
 
   socket.on("stopTyping", (name) => {
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     typingUsers.delete(name);
     updateTypingIndicator();
   });
@@ -2742,7 +2777,7 @@ function showUsernameSetupPanel(initialError = "") {
   let pendingJump = null;
 
   socket.on("history", (messages) => {
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     renderHistory(messages);
     socket.emit("getPins");
     if (pendingJump) {
@@ -2884,7 +2919,7 @@ function showUsernameSetupPanel(initialError = "") {
       closeSearch();
       return;
     }
-    const scopeChannel = searchAll.checked ? null : currentChannel;
+    const scopeChannel = searchAll.checked || currentPrivate ? null : currentChannel;
     const request = ++searchRequest;
     socket.emit("searchMessages", { query, channel: scopeChannel }, (response) => {
       if (request !== searchRequest) return;
@@ -2895,7 +2930,7 @@ function showUsernameSetupPanel(initialError = "") {
 
   function jumpToSearchResult(message) {
     closeSearch();
-    if (currentDm || switchingDm || message.channel !== currentChannel) {
+    if (currentDm || currentPrivate || switchingDm || message.channel !== currentChannel) {
       pendingJump = message.id;
       switchChannel(message.channel);
       return;
@@ -2966,7 +3001,7 @@ function showUsernameSetupPanel(initialError = "") {
     const text = message.text ? message.text.replace(/\s+/g, " ").trim() : "sent an attachment";
     document.querySelector("#pinned-bar-text").textContent = text;
     document.querySelector("#pinned-bar-jump").title = `${message.username}: ${text}`;
-    pinnedUnpin.hidden = !["mod", "admin", "owner"].includes(role);
+    pinnedUnpin.hidden = currentPrivate ? !canPrivate("pin") : !["mod", "admin", "owner"].includes(role);
   }
 
   document.querySelector("#pinned-bar-jump").addEventListener("click", () => {
@@ -2979,29 +3014,30 @@ function showUsernameSetupPanel(initialError = "") {
   });
 
   pinnedUnpin.addEventListener("click", () => {
-    if (pinnedMessage) socket.emit("setPinned", { messageId: pinnedMessage.id, pinned: false });
+    if (pinnedMessage) setPinned(pinnedMessage.id, false);
   });
 
   socket.on("pins", ({ channel, messages }) => {
-    if (currentDm || channel !== currentChannel) return;
+    if (currentDm || currentPrivate || channel !== currentChannel) return;
     pinnedMessage = messages[0] ?? null;
     renderPinnedBar();
   });
 
   socket.on("pinsChanged", (channel) => {
-    if (!currentDm && channel === currentChannel) socket.emit("getPins");
+    if (!currentDm && !currentPrivate && channel === currentChannel) socket.emit("getPins");
   });
 
   // ─── Channels ───────────────────────────────────────────────────────────────
   const channelsListEl = document.querySelector("#channels-list");
   const addChannelBtn = document.querySelector("#add-channel-btn");
+  const addPrivateChannelBtn = document.querySelector("#add-private-channel-btn");
 
   function renderChannels() {
     channelsListEl.innerHTML = "";
     channelList.forEach((name) => {
       const item = document.createElement("div");
       item.className =
-        "channel-item" + (!currentDm && name === currentChannel ? " active" : "");
+        "channel-item" + (!currentDm && !currentPrivate && name === currentChannel ? " active" : "");
       const label = document.createElement("span");
       label.className = "channel-name";
       label.textContent = name;
@@ -3024,13 +3060,80 @@ function showUsernameSetupPanel(initialError = "") {
       }
       channelsListEl.appendChild(item);
     });
+    for (const channel of sortedPrivateChannels()) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "channel-item channel-item-private" + (channel.id === currentPrivate ? " active" : "");
+      item.setAttribute("aria-label", `private channel ${channel.name}${channel.unread ? `, ${channel.unread} unread messages` : ""}`);
+      const lock = document.createElement("i");
+      lock.className = "ti ti-lock channel-lock";
+      lock.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "channel-name";
+      label.textContent = channel.name;
+      item.append(lock, label);
+      if (channel.unread > 0) {
+        const badge = document.createElement("span");
+        badge.className = "dm-unread";
+        badge.textContent = channel.unread > 99 ? "99+" : channel.unread;
+        item.appendChild(badge);
+      }
+      item.addEventListener("click", () => switchPrivate(channel.id));
+      channelsListEl.appendChild(item);
+    }
+    if (!privateInvites.length) return;
+    const header = document.createElement("div");
+    header.className = "channel-invites-header";
+    header.textContent = "invites";
+    channelsListEl.appendChild(header);
+    for (const invite of privateInvites) {
+      const row = document.createElement("div");
+      row.className = "channel-invite";
+      row.title = `invited by ${invite.inviter}`;
+      const lock = document.createElement("i");
+      lock.className = "ti ti-lock channel-lock";
+      lock.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "channel-name";
+      label.textContent = invite.channelName;
+      const join = document.createElement("button");
+      join.type = "button";
+      join.className = "channel-invite-btn channel-invite-join";
+      join.innerHTML = '<i class="ti ti-check" aria-hidden="true"></i>';
+      join.title = "join";
+      join.setAttribute("aria-label", `join ${invite.channelName}, invited by ${invite.inviter}`);
+      const decline = document.createElement("button");
+      decline.type = "button";
+      decline.className = "channel-invite-btn";
+      decline.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+      decline.title = "decline";
+      decline.setAttribute("aria-label", `decline invite to ${invite.channelName}`);
+      const respond = async (accept) => {
+        join.disabled = true;
+        decline.disabled = true;
+        try {
+          await dmRequest("pcInviteRespond", { inviteId: invite.id, accept });
+          if (accept) switchPrivate(invite.channelId);
+        } catch (error) {
+          join.disabled = false;
+          decline.disabled = false;
+          showToast(error.message, "error");
+        }
+      };
+      join.addEventListener("click", () => respond(true));
+      decline.addEventListener("click", () => respond(false));
+      row.append(lock, label, join, decline);
+      channelsListEl.appendChild(row);
+    }
   }
 
   function switchChannel(name) {
-    if (name === currentChannel && !currentDm && !switchingDm) return;
+    if (name === currentChannel && !currentDm && !currentPrivate && !switchingDm) return;
     viewRequest++;
     emitTyping(false);
     currentDm = null;
+    currentPrivate = null;
+    privateRank = null;
     switchingDm = false;
     document.documentElement.classList.remove("dm-view");
     resetConversationUi();
@@ -3050,6 +3153,149 @@ function showUsernameSetupPanel(initialError = "") {
     if (name) socket.emit("createChannel", name);
   });
 
+  function loadPrivatePermissions(channelId) {
+    dmRequest("pcMembers", { channelId }).then((result) => {
+      if (currentPrivate !== channelId) return;
+      privateRank = result.rank;
+      privatePermissions = result.permissions;
+      renderPinnedBar();
+    }).catch(() => {});
+  }
+
+  async function switchPrivate(id) {
+    if (currentPrivate === id && !switchingDm) return;
+    const request = ++viewRequest;
+    switchingDm = true;
+    emitTyping(false);
+    updateComposer();
+    try {
+      const result = await dmRequest("pcOpen", { channelId: id });
+      if (request !== viewRequest) return;
+      currentDm = null;
+      currentPrivate = id;
+      privateRank = result.rank;
+      privatePermissions = {};
+      privateTyping = false;
+      switchingDm = false;
+      if (result.channel) {
+        privateChannels = [...privateChannels.filter(c => c.id !== id), result.channel];
+      }
+      document.documentElement.classList.remove("dm-view");
+      resetConversationUi();
+      renderHistory(result.messages);
+      pinnedMessage = result.pins.at(-1) ?? null;
+      closeTopicEditor();
+      renderChannelHeader();
+      renderChannels();
+      renderDmList();
+      loadPrivatePermissions(id);
+    } catch (error) {
+      if (request !== viewRequest) return;
+      switchingDm = false;
+      updateComposer();
+      showToast(error.message, "error");
+    }
+  }
+
+  function renderPrivateHistory(messages) {
+    const draft = editing ? { id: editing, text: document.querySelector(".msg-edit-input")?.value } : null;
+    closeEditor();
+    renderHistory(messages);
+    if (replyingTo && !messages.some(m => m.id === replyingTo.id)) cancelReply();
+    if (draft && messages.some(m => m.id === draft.id)) openEditor(draft.id, draft.text);
+  }
+
+  addPrivateChannelBtn.addEventListener("click", async () => {
+    const raw = await showModal({
+      message: "private channel name (a-z, 0-9, - ; max 24)",
+      withInput: true,
+    });
+    const name = (raw ?? "").trim().toLowerCase().replace(/\s+/g, "-");
+    if (!name) return;
+    try {
+      const result = await dmRequest("pcCreate", { name });
+      switchPrivate(result.channel.id);
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  socket.on("pcList", ({ channels, invites }) => {
+    privateChannels = channels;
+    privateInvites = invites;
+    renderChannels();
+    if (currentPrivate && channelTopicForm.hidden) renderChannelHeader();
+    updateTabTitle();
+  });
+
+  socket.on("pcRemoved", ({ channelId }) => {
+    if (channelId !== currentPrivate) return;
+    const name = activePrivate()?.name || "that channel";
+    switchChannel("main");
+    showToast(`you're no longer in ${name}`);
+  });
+
+  socket.on("pcMembersChanged", ({ channelId }) => {
+    if (channelId === currentPrivate && !switchingDm) loadPrivatePermissions(channelId);
+  });
+
+  socket.on("pcHistory", ({ privateChannelId, messages, pins }) => {
+    if (privateChannelId !== currentPrivate || switchingDm) return;
+    renderPrivateHistory(messages);
+    pinnedMessage = pins.at(-1) ?? null;
+    renderPinnedBar();
+  });
+
+  socket.on("pcMessage", (message) => {
+    const id = message.privateChannelId;
+    if (id === currentPrivate && !switchingDm) {
+      if (!renderedHistory.some(m => m.id === message.id)) {
+        renderedHistory.push(message);
+        renderMessage(message);
+      }
+      if (document.hidden && !message.mine) {
+        unread++;
+        updateTabTitle();
+      }
+    } else if (!message.mine && id !== currentPrivate) {
+      const channel = privateChannels.find(c => c.id === id);
+      if (channel) {
+        channel.unread = (channel.unread || 0) + 1;
+        renderChannels();
+        updateTabTitle();
+      }
+    }
+    if (!message.mine && !message.authorBlocked && message.mentions?.some((m) => m.toLowerCase() === username.toLowerCase()) && !mutedChannels.has(`pc:${id}`)) {
+      if (notificationPrefs.soundMentions && alertsAllowed()) beep();
+      const name = privateChannels.find(c => c.id === id)?.name || "a private channel";
+      notifyBackground(`${message.username} mentioned you in ${name}`, message.text, () => switchPrivate(id));
+    }
+  });
+
+  socket.on("pcMessageDeleted", ({ privateChannelId, messageId }) => {
+    if (privateChannelId !== currentPrivate || switchingDm) return;
+    renderPrivateHistory(renderedHistory.filter(m => m.id !== messageId).map(m =>
+      m.replyTo?.id === messageId ? { ...m, replyTo: { id: messageId, deleted: true } } : m));
+  });
+
+  socket.on("pcPins", ({ privateChannelId, pins }) => {
+    if (privateChannelId !== currentPrivate || switchingDm) return;
+    const pinnedIds = new Set(pins.map(m => m.id));
+    for (const message of renderedHistory) {
+      if (!!message.pinned === pinnedIds.has(message.id)) continue;
+      message.pinned = pinnedIds.has(message.id);
+      applyMessageUpdate(message);
+    }
+    pinnedMessage = pins.at(-1) ?? null;
+    renderPinnedBar();
+  });
+
+  socket.on("pcTyping", ({ privateChannelId, username: name, typing }) => {
+    if (privateChannelId !== currentPrivate || switchingDm) return;
+    if (typing) typingUsers.add(name); else typingUsers.delete(name);
+    updateTypingIndicator();
+  });
+
   socket.on("channels", (names) => {
     channelList = names;
     renderChannels();
@@ -3061,17 +3307,28 @@ function showUsernameSetupPanel(initialError = "") {
   const channelTopicInput = document.querySelector("#channel-topic-input");
   let channelTopics = {};
 
+  const channelSettingsBtn = document.querySelector("#channel-settings-btn");
+
   function canEditTopic() {
-    return ["mod", "admin", "owner"].includes(role);
+    return !currentPrivate && ["mod", "admin", "owner"].includes(role);
   }
 
   function renderChannelHeader() {
     const name = document.querySelector("#channel-header-name");
-    const hash = document.createElement("span");
-    hash.className = "channel-header-hash";
-    hash.textContent = "#";
-    name.replaceChildren(hash, document.createTextNode(currentChannel));
-    const topic = channelTopics[currentChannel] || "";
+    const privateChannel = activePrivate();
+    if (privateChannel) {
+      const lock = document.createElement("i");
+      lock.className = "ti ti-lock channel-header-lock";
+      lock.setAttribute("aria-label", "private channel");
+      name.replaceChildren(lock, document.createTextNode(privateChannel.name));
+    } else {
+      const hash = document.createElement("span");
+      hash.className = "channel-header-hash";
+      hash.textContent = "#";
+      name.replaceChildren(hash, document.createTextNode(currentChannel));
+    }
+    channelSettingsBtn.hidden = !privateChannel;
+    const topic = (privateChannel ? privateChannel.topic : channelTopics[currentChannel]) || "";
     const editable = canEditTopic();
     channelTopicEl.textContent = topic || (editable ? "add a topic" : "");
     channelTopicEl.title = topic;
@@ -3143,7 +3400,7 @@ function showUsernameSetupPanel(initialError = "") {
   renderChannelHeader();
 
   socket.on("switchedChannel", (name) => {
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     currentChannel = name;
     closeTopicEditor();
     renderChannelHeader();
@@ -3162,7 +3419,7 @@ function showUsernameSetupPanel(initialError = "") {
     const file = fileInput.files[0];
     const text = textInput.value;
     if (!text && !file) return;
-    const destination = { conversationId: currentDm, channel: currentChannel };
+    const destination = { conversationId: currentDm, channel: currentChannel, privateChannelId: currentPrivate };
     const replyTo = replyingTo?.id || null;
     sendPending = true;
     updateComposer();
@@ -3181,12 +3438,16 @@ function showUsernameSetupPanel(initialError = "") {
       }
       if (destination.conversationId) {
         await dmRequest("dmSend", { conversationId: destination.conversationId, text, attachmentId, replyTo });
+      } else if (destination.privateChannelId) {
+        if (currentDm || switchingDm || currentPrivate !== destination.privateChannelId) throw new Error("channel changed; please resend your message");
+        await dmRequest("pcSend", { channelId: destination.privateChannelId, text: outgoingText, image, replyTo });
       } else {
         // A public upload must not move into a DM or a different channel.
-        if (currentDm || switchingDm || currentChannel !== destination.channel) throw new Error("channel changed; please resend your message");
+        if (currentDm || currentPrivate || switchingDm || currentChannel !== destination.channel) throw new Error("channel changed; please resend your message");
         socket.emit("message", { username, channel: destination.channel, text: outgoingText, image, replyTo });
       }
-      if (currentDm === destination.conversationId && currentChannel === destination.channel) {
+      if (currentDm === destination.conversationId && currentChannel === destination.channel &&
+        currentPrivate === destination.privateChannelId) {
         if (textInput.value === text) textInput.value = "";
         if (fileInput.files[0] === file) fileInput.value = "";
         updateCharCounter();
@@ -3296,7 +3557,7 @@ function showUsernameSetupPanel(initialError = "") {
   });
   socket.on("message", (data) => {
     // ignore stray messages from another channel (race during a switch)
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     if (data.channel && data.channel !== currentChannel) return;
     if (isSystemMessage(data)) return;
     renderedHistory.push(data);
@@ -3432,7 +3693,9 @@ function showUsernameSetupPanel(initialError = "") {
         showToast("message is empty", "error");
         return;
       }
-      socket.emit("editMessage", { messageId: id, text });
+      if (currentPrivate) {
+        dmRequest("pcEdit", { messageId: id, text }).catch(error => showToast(error.message, "error"));
+      } else socket.emit("editMessage", { messageId: id, text });
     });
     resize();
     input.focus();
@@ -3440,12 +3703,23 @@ function showUsernameSetupPanel(initialError = "") {
   }
 
   function canEditMessage(message) {
+    if (currentPrivate) return !message.system && message.mine;
     return !currentDm && !message.conversationId && !message.system && !!username &&
       message.username?.toLowerCase() === username.toLowerCase();
   }
 
   socket.on("messageUpdated", (updated) => {
-    if (currentDm || switchingDm || updated.channel !== currentChannel) return;
+    if (currentDm || currentPrivate || switchingDm || updated.channel !== currentChannel) return;
+    applyEdit(updated);
+  });
+
+  socket.on("pcMessageEdited", ({ privateChannelId, messageId, text, editedAt }) => {
+    if (privateChannelId !== currentPrivate || switchingDm) return;
+    const image = renderedHistory.find((m) => m.id === messageId)?.image ?? null;
+    applyEdit({ id: messageId, text, editedAt, image });
+  });
+
+  function applyEdit(updated) {
     const index = renderedHistory.findIndex((m) => m.id === updated.id);
     if (index === -1) return;
     const stick = atBottom;
@@ -3460,7 +3734,7 @@ function showUsernameSetupPanel(initialError = "") {
       if (ref && fresh) ref.replaceWith(fresh);
     }
     if (stick) scrollToBottom();
-  });
+  }
 
   function jumpToMessage(id) {
     const li = document.querySelector(`li[data-id="${id}"]`);
@@ -3634,7 +3908,7 @@ function showUsernameSetupPanel(initialError = "") {
       chip.append(makeReactionEmoji(reaction.emoji), count);
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
-        socket.emit("toggleReaction", { messageId: data.id, emoji: reaction.emoji });
+        reactTo(data.id, reaction.emoji);
       });
       bar.appendChild(chip);
     }
@@ -3673,7 +3947,14 @@ function showUsernameSetupPanel(initialError = "") {
   }
 
   function reactTo(messageId, emoji) {
-    socket.emit("toggleReaction", { messageId, emoji });
+    if (currentPrivate) {
+      dmRequest("pcReact", { messageId, emoji }).catch(error => showToast(error.message, "error"));
+    } else socket.emit("toggleReaction", { messageId, emoji });
+  }
+  function setPinned(messageId, pinned) {
+    if (currentPrivate) {
+      dmRequest("pcPin", { messageId, pinned }).catch(error => showToast(error.message, "error"));
+    } else socket.emit("setPinned", { messageId, pinned });
   }
   const reactionPicker = document.createElement("div");
   reactionPicker.id = "reaction-picker";
@@ -3811,8 +4092,17 @@ function showUsernameSetupPanel(initialError = "") {
   socket.on("emoji", renderQuickReactionSettings);
   socket.on("emojiUpdate", renderQuickReactionSettings);
 
-  socket.on("reactionUpdate", ({ messageId, reactions }) => {
-    if (currentDm || switchingDm) return;
+  socket.on("reactionUpdate", (update) => {
+    if (currentDm || currentPrivate || switchingDm) return;
+    applyReactions(update);
+  });
+
+  socket.on("pcReactions", (update) => {
+    if (update.privateChannelId !== currentPrivate || switchingDm) return;
+    applyReactions(update);
+  });
+
+  function applyReactions({ messageId, reactions }) {
     const message = renderedHistory.find((m) => m.id === messageId);
     if (message) message.reactions = reactions;
     const bar = document.querySelector(`li[data-id="${CSS.escape(messageId)}"] .msg-reactions`);
@@ -3820,7 +4110,7 @@ function showUsernameSetupPanel(initialError = "") {
     const stick = atBottom;
     bar.replaceWith(buildReactions({ id: messageId, reactions }));
     if (stick) scrollToBottom();
-  });
+  }
 
   function makeRedCheckBadge(
     size,
@@ -3916,6 +4206,16 @@ function showUsernameSetupPanel(initialError = "") {
   }
 
   function renderMessage(data) {
+    if (data.system && data.privateChannelId) {
+      const li = document.createElement("li");
+      li.className = "msg-system";
+      li.dataset.id = data.id;
+      li.textContent = data.text;
+      li.title = new Date(data.time).toLocaleString();
+      lastMsgMeta = null;
+      appendMessage(li);
+      return;
+    }
     const profileUsername = data.profileUsername || data.username;
     const ausername = data.authorBlocked ? "blocked" : data.username;
     const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername);
@@ -4049,6 +4349,7 @@ function showUsernameSetupPanel(initialError = "") {
 
   function openMessageContextMenu(li, message, canDelete) {
     if (message.conversationId) canDelete = message.mine;
+    else if (currentPrivate) canDelete = !message.system && (message.mine || privateRank === "creator" || privateRank === "manager");
     const menu = document.querySelector("#message-context-menu");
     const rect = li.getBoundingClientRect();
     const replyBtn = document.querySelector("#ctx-reply-btn");
@@ -4066,7 +4367,7 @@ function showUsernameSetupPanel(initialError = "") {
     };
 
     const reportBtn = document.querySelector("#ctx-report-btn");
-    const canReport = !message.system && (message.conversationId ? !message.mine : message.username?.toLowerCase() !== username?.toLowerCase());
+    const canReport = !message.system && (message.conversationId || message.privateChannelId ? !message.mine : message.username?.toLowerCase() !== username?.toLowerCase());
     reportBtn.style.display = canReport ? "" : "none";
     reportBtn.onclick = () => {
       openReportForm({ message });
@@ -4081,14 +4382,15 @@ function showUsernameSetupPanel(initialError = "") {
     };
 
     const pinBtn = document.querySelector("#ctx-pin-btn");
-    const canPin = !message.conversationId && !message.system && !currentDm && ["mod", "admin", "owner"].includes(role);
+    const canPin = !message.conversationId && !message.system && !currentDm &&
+      (currentPrivate ? canPrivate("pin") : ["mod", "admin", "owner"].includes(role));
     pinBtn.style.display = canPin ? "" : "none";
     pinBtn.innerHTML = message.pinned
       ? '<i class="ti ti-pinned-off"></i> unpin message'
       : '<i class="ti ti-pin"></i> pin message';
     pinBtn.onclick = () => {
       menu.classList.remove("open");
-      socket.emit("setPinned", { messageId: message.id, pinned: !message.pinned });
+      setPinned(message.id, !message.pinned);
     };
 
     const deleteBtn = document.querySelector("#ctx-delete-btn");
@@ -4097,6 +4399,8 @@ function showUsernameSetupPanel(initialError = "") {
       if (message.conversationId) {
         dmRequest("dmDelete", { conversationId: message.conversationId, messageId: message.id })
           .catch(error => showToast(error.message, "error"));
+      } else if (currentPrivate) {
+        dmRequest("pcDelete", { messageId: message.id }).catch(error => showToast(error.message, "error"));
       } else socket.emit("deleteMessage", message.id);
       menu.classList.remove("open");
     };
@@ -4117,7 +4421,7 @@ function showUsernameSetupPanel(initialError = "") {
   });
 
 socket.on("messageDeleted", (messageId) => {
-    if (currentDm || switchingDm) return;
+    if (currentDm || currentPrivate || switchingDm) return;
     const li = document.querySelector(`li[data-id="${messageId}"]`);
     if (!li) return;
     
@@ -4951,12 +5255,15 @@ socket.on("messageDeleted", (messageId) => {
     const title = document.querySelector("#report-dialog-title");
     form.reset();
     activeReportTarget = target.message
-      ? target.message.conversationId ? { dmMessageId: target.message.id } : { messageId: target.message.id }
+      ? target.message.conversationId ? { dmMessageId: target.message.id }
+        : target.message.privateChannelId ? { privateMessageId: target.message.id } : { messageId: target.message.id }
       : { targetUsername: target.targetUsername };
     if (target.message) {
       const preview = target.message.text || (target.message.image ? "image message" : "message");
       title.textContent = "report message";
-      const location = target.message.conversationId ? "a direct message" : `#${target.message.channel || currentChannel}`;
+      const privateName = privateChannels.find(c => c.id === target.message.privateChannelId)?.name;
+      const location = target.message.conversationId ? "a direct message"
+        : target.message.privateChannelId ? `private channel ${privateName || ""}`.trim() : `#${target.message.channel || currentChannel}`;
       summary.textContent = `by ${target.message.username || "unknown user"} in ${location}: ${preview.slice(0, 140)}`;
     } else {
       title.textContent = "report account";
@@ -4964,7 +5271,9 @@ socket.on("messageDeleted", (messageId) => {
     }
     document.querySelector("#report-privacy-note").textContent = target.message?.conversationId
       ? "moderators and admins will see this message, up to 3 messages before and after it, and their attachments."
-      : "only moderators and admins can see this report.";
+      : target.message?.privateChannelId
+        ? "moderators and admins will see this one message and the channel name, nothing else."
+        : "only moderators and admins can see this report.";
     if (!dialog.open) dialog.showModal();
     document.querySelector("#report-reason").focus();
   }
