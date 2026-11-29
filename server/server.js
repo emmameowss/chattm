@@ -86,6 +86,7 @@ import {
   getStoredUsername,
   saveUsername,
   getEmailByUsername,
+  searchUsernames,
   isUsernameTaken,
   getAvatar,
   setAvatar,
@@ -1491,6 +1492,7 @@ function banUser(actorEmail, targetEmail, reason) {
   const bannedIp = banIpFor(targetEmail);
   addBan(targetEmail, banReason, bannedIp);
   addIpBan(bannedIp);
+  privateChannels.removeEverywhere(targetEmail);
   forEachUserSocket(targetEmail, (s) => {
     s.emit("banned", banReason);
     s.skipLeaveMessage = true;
@@ -1893,13 +1895,15 @@ const userIdentity = email => {
     color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
 };
 
+const sessionAllowed = user => !isIpBanned(user.ip) && (!user.clerkSessionId || clerkSessionCache.get(user.clerkSessionId)?.active !== false);
+
 const directMessages = createDmService({
   store: dmStore, io, getSession, getRequestUser, getRole, isBanned, isMuted, invisible: isInvisible,
   getEmailByUsername, checkRateLimit, validateContent: validateMessageContent,
   consumeCooldown: consumeMessageCooldown, s3, getReportById,
   privateBucket: () => process.env.AWS_S3_PRIVATE_BUCKET && process.env.AWS_S3_PRIVATE_BUCKET !== process.env.AWS_S3_BUCKET
     ? process.env.AWS_S3_PRIVATE_BUCKET : null,
-  sessionAllowed: user => !isIpBanned(user.ip) && (!user.clerkSessionId || clerkSessionCache.get(user.clerkSessionId)?.active !== false),
+  sessionAllowed,
   ensureSessionActive: user => !user.clerkSessionId || isClerkSessionActive(user.clerkSessionId),
   canMessage: (from, to) => {
     const { dmPrivacy } = getUserSettings(to);
@@ -1918,6 +1922,7 @@ const directMessages = createDmService({
       socket.emit("blockStateChanged");
     });
     for (const channel of channels) emitUserList(channel);
+    privateChannels.refreshOpen(email);
   },
   peerProfile: email => {
     const profile = getProfileData(email);
@@ -1925,18 +1930,46 @@ const directMessages = createDmService({
       online: !isInvisible(email) && [...io.sockets.sockets.values()].some(socket => socket.userEmail === email && socket.username) };
   },
   leaveChannel(socket) {
-    const previous = socket.currentChannel;
-    if (previous) {
-      socket.to(roomOf(previous)).emit("stopTyping", socket.username);
-      socket.leave(roomOf(previous));
-      socket.currentChannel = null;
-      emitUserList(previous);
-    }
+    leavePublicChannel(socket);
+    privateChannels.clearCurrent(socket);
   },
 });
+
+function leavePublicChannel(socket) {
+  const previous = socket.currentChannel;
+  if (previous) {
+    socket.to(roomOf(previous)).emit("stopTyping", socket.username);
+    socket.leave(roomOf(previous));
+    socket.currentChannel = null;
+    emitUserList(previous);
+  }
+}
+
 const privateChannels = createPrivateChannelService({
-  store: pcStore, io, getSession, isBanned, getRole, identity: userIdentity, getEmailByUsername,
+  store: pcStore, io, getSession, isBanned, getRole, identity: userIdentity, getEmailByUsername, searchUsernames,
   hasBlock: (a, b) => dmStore.hasBlock(a, b),
+  allowsInvites: email => getUserSettings(email).allowChannelInvites,
+  sessionAllowed, postingError, checkRateLimit, invisible: isInvisible,
+  validateContent: validateMessageContent, consumeCooldown: consumeMessageCooldown,
+  isValidReactionEmoji, maxReactions: MAX_REACTION_EMOJI, summarizeReactions,
+  leaveChannel: leavePublicChannel,
+  stopDmTyping: socket => directMessages.stopTyping(socket),
+  audit(email, action, channelId) {
+    try {
+      addActionLog({
+        actorEmail: email,
+        actorUsername: getStoredUsername(email),
+        actorRole: getRole(email),
+        action,
+        category: "content",
+        target: channelId,
+        outcome: "success",
+        details: {},
+      });
+    } catch (error) {
+      console.error("failed to record private channel action:", error);
+    }
+  },
 });
 function mcpMessage(message, email) {
   return {
@@ -2079,6 +2112,36 @@ const mcpService = createMcpService({
       const sent = directMessages.api.send(email, { conversationId: conversation.id, text, replyTo: replyTo ?? null }, { via: "mcp" });
       return { sent: true, to: conversation.peer.username, message_id: sent.messageId };
     },
+    listPrivateChannels: (email) => privateChannels.api.list(email).map((channel) => ({
+      channel_id: channel.id,
+      name: channel.name,
+      topic: channel.topic,
+      rank: channel.rank,
+      unread: channel.unread,
+    })),
+    readPrivateChannel(email, channelId) {
+      const channel = privateChannels.api.list(email).find((c) => c.id === channelId);
+      const messages = privateChannels.api.history(email, channelId);
+      return {
+        channel_id: channelId,
+        name: channel?.name ?? null,
+        messages: messages.map((message) => ({
+          id: message.id,
+          author: message.system ? null : message.mine ? "you" : message.authorBlocked ? "blocked" : message.username,
+          system: message.system,
+          sent_at: new Date(message.time).toISOString(),
+          text: message.authorBlocked ? "" : message.text ?? "",
+          image: message.authorBlocked ? null : message.image ?? null,
+          reply_to: message.replyTo?.id ?? null,
+          sent_through_mcp: message.via === "mcp",
+          edited: message.editedAt != null,
+        })),
+      };
+    },
+    sendPrivateMessage(email, channelId, text, replyTo) {
+      const sent = privateChannels.api.send(email, { channelId, text, replyTo: replyTo ?? null }, { via: "mcp" });
+      return { sent: true, channel_id: channelId, message_id: sent.messageId };
+    },
     moderationInfo(target) {
       const mute = getMute(target);
       const muted = !!mute && (mute.until === null || mute.until > Date.now());
@@ -2199,6 +2262,12 @@ io.on("connection", (socket) => {
     }
   });
   directMessages.attach(socket);
+  privateChannels.attach(socket);
+  try {
+    privateChannels.joinRooms(socket);
+  } catch (error) {
+    if (!error.statusCode) console.error("private channel rooms failed:", error);
+  }
   refreshDmProfiles();
   emitUserList();
 
@@ -2293,13 +2362,15 @@ io.on("connection", (socket) => {
   const accountError = message => Object.assign(new Error(message), { expose: true });
 
   ackHandler("getPrivacySettings", () => ({ settings: getUserSettings(socket.userEmail) }));
-  ackHandler("setPrivacySettings", ({ dmPrivacy, showLastSeen }) => {
+  ackHandler("setPrivacySettings", ({ dmPrivacy, showLastSeen, allowChannelInvites }) => {
     const current = getUserSettings(socket.userEmail);
     const next = {
       dmPrivacy: dmPrivacy === undefined ? current.dmPrivacy : dmPrivacy,
       showLastSeen: showLastSeen === undefined ? current.showLastSeen : showLastSeen,
+      allowChannelInvites: allowChannelInvites === undefined ? current.allowChannelInvites : allowChannelInvites,
     };
-    if (!["everyone", "verified", "nobody"].includes(next.dmPrivacy) || typeof next.showLastSeen !== "boolean") {
+    if (!["everyone", "verified", "nobody"].includes(next.dmPrivacy) || typeof next.showLastSeen !== "boolean"
+      || typeof next.allowChannelInvites !== "boolean") {
       throw accountError("invalid privacy setting");
     }
     setUserSettings(socket.userEmail, next);
@@ -2651,8 +2722,9 @@ io.on("connection", (socket) => {
   socket.on("switchChannel", (name) => {
     if (typeof name !== "string" || !channelExists(name)) return;
     const prev = socket.currentChannel;
-    if (prev === name && !socket.currentDm) return;
+    if (prev === name && !socket.currentDm && !socket.currentPrivate) return;
     directMessages.stopTyping(socket);
+    privateChannels.clearCurrent(socket);
     socket.currentDm = null;
     if (prev) {
       socket.to(roomOf(prev)).emit("stopTyping", socket.username);
@@ -2742,6 +2814,7 @@ io.on("connection", (socket) => {
     // move anyone viewing the deleted channel back to main
     for (const [, s] of io.sockets.sockets) {
       if (s.currentChannel !== name) continue;
+      privateChannels.clearCurrent(s);
       s.leave(roomOf(name));
       s.join(roomOf("main"));
       s.currentChannel = "main";
@@ -3220,6 +3293,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, 502, { error: "couldn't delete your sign-in account; nothing was changed. try again." });
       return;
     }
+    privateChannels.removeEverywhere(email);
     try {
       addActionLog({
         actorEmail: email,

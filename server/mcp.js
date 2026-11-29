@@ -349,6 +349,30 @@ export function createMcpService(deps) {
       annotations: writes,
     }, ({ username: name, text, reply_to_message_id: replyTo }) => data.sendDirectMessage(ctx.email, name, text, replyTo));
 
+    tool("list_private_channels", {
+      title: "List private channels",
+      description: "The private channels you are a member of, with your rank and unread count.",
+      annotations: readOnly,
+    }, () => ({ channels: data.listPrivateChannels(ctx.email) }));
+
+    tool("read_private_channel", {
+      title: "Read a private channel",
+      description: "Recent messages in a private channel you are a member of, oldest first.",
+      inputSchema: { channel_id: z.string().min(1).max(80) },
+      annotations: readOnly,
+    }, ({ channel_id: channelId }) => data.readPrivateChannel(ctx.email, channelId));
+
+    tool("send_private_message", {
+      title: "Send a private channel message",
+      description: "Post a message in a private channel you are a member of. It shows a \"sent through MCP\" label.",
+      inputSchema: {
+        channel_id: z.string().min(1).max(80),
+        text: z.string().min(1).max(2000),
+        reply_to_message_id: z.string().max(80).optional(),
+      },
+      annotations: writes,
+    }, ({ channel_id: channelId, text, reply_to_message_id: replyTo }) => data.sendPrivateMessage(ctx.email, channelId, text, replyTo));
+
     tool("update_profile", {
       title: "Update my profile",
       description: "Change your username, pronouns or bio. Leave out anything you don't want to change.",
