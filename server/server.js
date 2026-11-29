@@ -23,6 +23,7 @@ import {
   getVerificationNotifications,
   dismissVerificationNotification,
   dmStore,
+  pcStore,
   deleteSessionsByClerkId,
   addActionLog,
   getActionLogs,
@@ -124,6 +125,7 @@ import {
   removeHidden,
 } from "./db.js";
 import { createDmService } from "./dm.js";
+import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
@@ -1885,6 +1887,12 @@ function consumeMessageCooldown(email) {
   lastmessage[email] = now;
 }
 
+const userIdentity = email => {
+  const badges = shownBadges(email, { owner: getRole(email) === "owner", verified: isVerified(email), redVerified: isRedVerified(email) });
+  return { username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
+    color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
+};
+
 const directMessages = createDmService({
   store: dmStore, io, getSession, getRequestUser, getRole, isBanned, isMuted, invisible: isInvisible,
   getEmailByUsername, checkRateLimit, validateContent: validateMessageContent,
@@ -1899,11 +1907,7 @@ const directMessages = createDmService({
     if (dmPrivacy === "verified") return isVerified(from) || isRedVerified(from);
     return false;
   },
-  identity: email => {
-    const badges = shownBadges(email, { owner: getRole(email) === "owner", verified: isVerified(email), redVerified: isRedVerified(email) });
-    return { username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
-      color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
-  },
+  identity: userIdentity,
   blockChanged(email) {
     const channels = new Set();
     forEachUserSocket(email, socket => {
@@ -1929,6 +1933,10 @@ const directMessages = createDmService({
       emitUserList(previous);
     }
   },
+});
+const privateChannels = createPrivateChannelService({
+  store: pcStore, io, getSession, isBanned, getRole, identity: userIdentity, getEmailByUsername,
+  hasBlock: (a, b) => dmStore.hasBlock(a, b),
 });
 function mcpMessage(message, email) {
   return {
@@ -3166,7 +3174,7 @@ httpServer.on("request", async (req, res) => {
       sendJson(res, 429, { error: "you can download your data 5 times an hour" });
       return;
     }
-    const data = exportUserData(user.email);
+    const data = { ...exportUserData(user.email), ...privateChannels.exportFor(user.email) };
     res.writeHead(200, {
       "content-type": "application/json",
       "cache-control": "no-store",
@@ -3628,8 +3636,9 @@ httpServer.on("request", async (req, res) => {
       if (!reporterUsername) {
         reporterUsername = [...io.sockets.sockets.values()].find(socket => normalizeEmail(socket.userEmail) === reporterEmail)?.username || reporterEmail.split("@")[0];
       }
-      const targets = ["messageId", "targetUsername", "dmMessageId"].filter(key => payload[key] !== undefined);
+      const targets = ["messageId", "targetUsername", "dmMessageId", "privateMessageId"].filter(key => payload[key] !== undefined);
       const targetType = typeof payload.dmMessageId === "string" ? "dm_message"
+        : typeof payload.privateMessageId === "string" ? "private_message"
         : typeof payload.messageId === "string" ? "message" : typeof payload.targetUsername === "string" ? "account" : null;
       if (!targetType || targets.length !== 1) {
         sendJson(res, 400, { error: "report exactly one message or account" });
@@ -3646,6 +3655,13 @@ httpServer.on("request", async (req, res) => {
           return;
         }
         const evidence = directMessages.reportEvidence(user, payload.dmMessageId);
+        ({ targetKey, targetEmail, targetUsername, snapshot } = evidence);
+      } else if (targetType === "private_message") {
+        if (user.clerkSessionId && !await isClerkSessionActive(user.clerkSessionId)) {
+          sendJson(res, 401, { error: "session expired" });
+          return;
+        }
+        const evidence = privateChannels.reportEvidence(user, payload.privateMessageId);
         ({ targetKey, targetEmail, targetUsername, snapshot } = evidence);
       } else if (targetType === "message") {
         const messageId = payload.messageId.trim();

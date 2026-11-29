@@ -782,6 +782,25 @@ export function createPrivateChannelService(deps) {
     updateList(email);
   }
 
+  function reportEvidence(user, messageId) {
+    const { message, channel } = liveMessage(user.email, messageId);
+    if (message.ownerEmail === user.email) fail("you cannot report your own message", 400);
+    return { targetKey: message.id, targetEmail: message.ownerEmail, targetUsername: message.username,
+      snapshot: { messageId: message.id, authorUsername: message.username, text: message.text ?? null,
+        image: message.image ?? null, time: message.time, channelName: channel.name } };
+  }
+
+  function exportFor(email) {
+    const channels = store.listForMember(email);
+    const names = new Map(channels.map(channel => [channel.id, channel.name]));
+    return {
+      privateChannels: channels.map(channel => ({ name: channel.name, rank: channel.rank })),
+      privateMessages: store.ownMessages(email).filter(message => !message.system && names.has(message.channelId))
+        .map(message => ({ id: message.id, channelName: names.get(message.channelId), sentAt: message.time,
+          text: message.text ?? null, image: message.image ?? null })),
+    };
+  }
+
   return {
     attach,
     joinRooms,
@@ -790,5 +809,7 @@ export function createPrivateChannelService(deps) {
       open, send, edit, del, pin, react, read, typing },
     emitMember,
     removeEverywhere,
+    reportEvidence,
+    exportFor,
   };
 }

@@ -79,7 +79,7 @@ function renderRows() {
     const time = element('td', 'admin-report-time', formatDate(report.createdAt));
     const issue = element('td', 'admin-report-issue');
     issue.append(element('strong', '', reasons[report.reason] || report.reason));
-    issue.append(element('small', '', report.targetType === 'dm_message' ? 'direct message report' : report.targetType === 'message' ? 'message report' : 'account report'));
+    issue.append(element('small', '', report.targetType === 'dm_message' ? 'direct message report' : report.targetType === 'private_message' ? 'private channel message report' : report.targetType === 'message' ? 'message report' : 'account report'));
     const reporter = element('td', 'admin-report-person');
     reporter.append(element('strong', '', report.reporterUsername || report.reporterEmail));
     if (report.reporterUsername) reporter.append(element('small', '', report.reporterEmail));
@@ -235,7 +235,7 @@ function renderReportDetails(report) {
   const summary = detailSection('report');
   detailField(summary, 'report ID', `#${report.id}`);
   detailField(summary, 'submitted', formatDate(report.createdAt, true));
-  detailField(summary, 'type', report.targetType === 'dm_message' ? 'direct message' : report.targetType === 'message' ? 'message' : 'account');
+  detailField(summary, 'type', report.targetType === 'dm_message' ? 'direct message' : report.targetType === 'private_message' ? 'private channel message' : report.targetType === 'message' ? 'message' : 'account');
   detailField(summary, 'reason', reasons[report.reason] || report.reason);
   if (report.note) {
     const note = element('p', 'admin-report-submitted-note', report.note);
@@ -256,6 +256,16 @@ function renderReportDetails(report) {
     const evidence = detailSection('reported message');
     detailField(evidence, 'author', snapshot.authorUsername || report.targetUsername || 'unknown');
     detailField(evidence, 'channel', snapshot.channel || 'main');
+    detailField(evidence, 'sent', formatDate(snapshot.time, true));
+    renderReportedMessage(evidence, snapshot);
+    sections.push(evidence);
+  }
+
+  if (report.targetType === 'private_message') {
+    const snapshot = report.snapshot || {};
+    const evidence = detailSection('reported message');
+    detailField(evidence, 'author', snapshot.authorUsername || report.targetUsername || 'unknown');
+    detailField(evidence, 'channel', snapshot.channelName || 'unknown');
     detailField(evidence, 'sent', formatDate(snapshot.time, true));
     renderReportedMessage(evidence, snapshot);
     sections.push(evidence);

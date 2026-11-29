@@ -187,6 +187,19 @@ if (!reportsSchema.includes("'dm_message'")) {
   })();
 }
 
+const reportsPrivateSchema = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'reports'").get().sql;
+if (!reportsPrivateSchema.includes("'private_message'")) {
+  db.transaction(() => {
+    const previousSequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'reports'").get()?.seq || 0;
+    db.exec(reportsPrivateSchema.replace(/CREATE TABLE "?reports"?/, 'CREATE TABLE reports_pc_migration')
+      .replace("'dm_message'", "'dm_message', 'private_message'"));
+    db.exec(`INSERT INTO reports_pc_migration SELECT * FROM reports;
+      DROP TABLE reports;
+      ALTER TABLE reports_pc_migration RENAME TO reports;`);
+    db.prepare("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'reports'").run(previousSequence);
+  })();
+}
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS action_logs_time_idx ON action_logs (occurred_at DESC, id DESC);
   CREATE INDEX IF NOT EXISTS action_logs_category_time_idx ON action_logs (category, occurred_at DESC, id DESC);

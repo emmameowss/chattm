@@ -976,3 +976,59 @@ test("user who typed then switches channels sends typing false once", () => {
     { privateChannelId: id, username: "ann", typing: false },
   ]);
 });
+
+function reportSetup() {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.seat(id, "ann", "cat");
+  t.actions.send("ann@x", { channelId: id, text: "one" });
+  const reported = t.actions.send("bob@x", { channelId: id, text: "two", image: null }).messageId;
+  t.actions.send("cat@x", { channelId: id, text: "three" });
+  return { t, id, reported };
+}
+
+test("reportEvidence returns only the reported message", () => {
+  const { t, id, reported } = reportSetup();
+  const evidence = t.service.reportEvidence({ email: "ann@x" }, reported);
+  const stored = t.store.getMessage(reported);
+  assert.equal(evidence.targetKey, reported);
+  assert.equal(evidence.targetEmail, "bob@x");
+  assert.equal(evidence.targetUsername, "bob");
+  assert.deepEqual(evidence.snapshot, {
+    messageId: reported, authorUsername: "bob", text: "two", image: null, time: stored.time, channelName: "friends",
+  });
+  assert.equal("context" in evidence.snapshot, false);
+  assert.equal("channelId" in evidence.snapshot, false);
+  const own = t.store.history(id).find(m => m.ownerEmail === "ann@x" && !m.system).id;
+  failsWith(() => t.service.reportEvidence({ email: "ann@x" }, own), 400, "you cannot report your own message");
+  const system = t.store.history(id).find(m => m.system).id;
+  failsWith(() => t.service.reportEvidence({ email: "ann@x" }, system), 404, "message not found");
+});
+
+test("reportEvidence refuses non-members", () => {
+  const { t, reported } = reportSetup();
+  failsWith(() => t.service.reportEvidence({ email: "zed@x" }, reported), 404);
+  failsWith(() => t.service.reportEvidence({ email: "ann@x" }, 5), 404);
+});
+
+test("exportFor excludes other members' messages", () => {
+  const { t, id } = reportSetup();
+  const data = t.service.exportFor("bob@x");
+  assert.deepEqual(data.privateChannels, [{ name: "friends", rank: "member" }]);
+  assert.equal(data.privateMessages.length, 1);
+  const [message] = data.privateMessages;
+  assert.deepEqual(Object.keys(message).sort(), ["channelName", "id", "image", "sentAt", "text"]);
+  assert.equal(message.text, "two");
+  assert.equal(message.channelName, "friends");
+  assert.equal(data.privateMessages.some(m => m.text === "one" || m.text === "three"), false);
+  assert.deepEqual(t.service.exportFor("zed@x"), { privateChannels: [], privateMessages: [] });
+  assert.ok(id);
+});
+
+test("reports table accepts private_message", () => {
+  const insert = db.db.prepare(`INSERT INTO reports (reporter_email, target_type, target_key, reason, status, created_at, updated_at)
+    VALUES ('a@x', 'private_message', 'm1', 'spam', 'open', 1, 1)`);
+  assert.doesNotThrow(() => insert.run());
+  assert.match(db.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'reports'").get().sql, /'dm_message', 'private_message'/);
+});
