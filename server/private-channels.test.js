@@ -198,7 +198,7 @@ test("deleteChannel removes every row", () => {
   assert.equal(s.getChannel("c2").id, "c2");
 });
 
-function makeService({ roles = {}, banned = new Set(), blocks = new Set(), optedOut = new Set() } = {}) {
+function makeService({ roles = {}, banned = new Set(), blocks = new Set(), optedOut = new Set(), directory } = {}) {
   const database = new Database(":memory:");
   const store = createPrivateChannelStore(database);
   const sockets = new Map();
@@ -221,6 +221,9 @@ function makeService({ roles = {}, banned = new Set(), blocks = new Set(), opted
     checkRateLimit: () => true,
     identity: email => ({ username: email.split("@")[0], avatar: null, color: null, isToken: false, verified: false, redVerified: false }),
     getEmailByUsername: name => /^[a-z0-9]+$/i.test(name) ? emailFor(name.toLowerCase()) : null,
+    ...(directory ? { searchUsernames: (query, limit) => directory
+      .filter(name => name.toLowerCase().startsWith(query.toLowerCase())).slice(0, limit)
+      .map(name => ({ username: name, email: emailFor(name) })) } : {}),
     hasBlock: (a, b) => blocks.has(`${a}|${b}`),
     allowsInvites: email => !optedOut.has(email),
     isValidReactionEmoji: () => true,
@@ -490,6 +493,17 @@ test("inviteSearch marks unavailable users without saying why beyond the generic
   assert.deepEqual(search("no such!"), []);
   failsWith(() => t.actions.inviteSearch("bob@x", { channelId: id, query: "mia" }), 403);
   failsWith(() => t.actions.inviteSearch("zed@x", { channelId: id, query: "mia" }), 404);
+});
+
+test("inviteSearch matches by username prefix when searchUsernames is given", () => {
+  const t = makeService({ directory: ["mia", "milo", "sam"] });
+  const id = t.create("ann");
+  t.optedOut.add("milo@x");
+  assert.deepEqual(t.actions.inviteSearch("ann@x", { channelId: id, query: "MI" }).results, [
+    { username: "mia", available: true, reason: null },
+    { username: "milo", available: false, reason: "doesn't accept invites" },
+  ]);
+  assert.deepEqual(t.actions.inviteSearch("ann@x", { channelId: id, query: "zz" }).results, []);
 });
 
 test("update renames with a system line and checks topic permission", () => {

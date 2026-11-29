@@ -382,10 +382,14 @@ export function createPrivateChannelService(deps) {
     if (!canDo(channel, rank, "invite")) fail("you can't invite people to this channel");
     if (typeof payload.query !== "string" || payload.query.length > 80) fail("invalid search", 400);
     const query = payload.query.trim();
-    const found = query ? getEmailByUsername(query) : null;
-    if (!found) return { results: [] };
-    const reason = refusal(channel.id, found);
-    return { results: [{ username: username(found), available: !reason, reason }] };
+    if (!query) return { results: [] };
+    const exact = getEmailByUsername(query);
+    const matches = deps.searchUsernames ? deps.searchUsernames(query, 10)
+      : exact ? [{ username: username(exact), email: exact }] : [];
+    return { results: matches.slice(0, 10).map(match => {
+      const reason = refusal(channel.id, match.email);
+      return { username: match.username, available: !reason, reason };
+    }) };
   }
 
   function findInvite(inviteId) {
