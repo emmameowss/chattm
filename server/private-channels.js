@@ -332,6 +332,10 @@ export function createPrivateChannelService(deps) {
     const member = store.getMember(channelId, email);
     if (!member) return;
     store.removeMember(channelId, email);
+    for (const sent of store.invitesForChannel(channelId).filter(found => found.inviterEmail === email)) {
+      store.deleteInvite(sent.id);
+      updateList(sent.inviteeEmail);
+    }
     const remaining = store.listMembers(channelId);
     if (!remaining.length) {
       dropChannel(channelId, email);

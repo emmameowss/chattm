@@ -506,6 +506,34 @@ test("inviteSearch matches by username prefix when searchUsernames is given", ()
   assert.deepEqual(t.actions.inviteSearch("ann@x", { channelId: id, query: "zz" }).results, []);
 });
 
+function outgoingInviteSetup() {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.actions.update("ann@x", { channelId: id, permissions: { invite: "everyone" } });
+  const { inviteId } = t.actions.invite("bob@x", { channelId: id, username: "cat" });
+  const cat = t.connect("cat");
+  const ann = t.connect("ann");
+  return { t, id, inviteId, cat, ann };
+}
+
+test("leaving drops the departing member's outgoing invites", () => {
+  const { t, id, inviteId, cat, ann } = outgoingInviteSetup();
+  t.actions.leave("bob@x", { channelId: id });
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.equal(t.store.pendingSentCount("bob@x"), 0);
+  assert.deepEqual(cat.emitted.at(-1), ["pcList", { channels: [], invites: [] }]);
+  assert.ok(ann.emitted.some(([e, p]) => e === "pcMembersChanged" && p.channelId === id));
+});
+
+test("removeEverywhere drops the banned member's outgoing invites", () => {
+  const { t, id, inviteId, cat } = outgoingInviteSetup();
+  t.service.removeEverywhere("bob@x");
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.equal(t.store.pendingSentCount("bob@x"), 0);
+  assert.deepEqual(cat.emitted.at(-1), ["pcList", { channels: [], invites: [] }]);
+});
+
 test("update renames with a system line and checks topic permission", () => {
   const t = makeService();
   const id = t.create("ann");
