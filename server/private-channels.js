@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 const channelColumns = {
   name: "name",
   topic: "topic",
@@ -6,6 +8,29 @@ const channelColumns = {
   topicPerm: "topic_perm",
   pinPerm: "pin_perm",
 };
+
+const namePattern = /^[a-z0-9-]{1,24}$/;
+const maxTopicLength = 200;
+const maxSeats = 50;
+const maxPendingSent = 10;
+const staffRoles = ["mod", "admin", "owner"];
+const permissionKeys = { invite: "invitePerm", topic: "topicPerm", pin: "pinPerm" };
+const permissionValues = ["managers", "everyone"];
+
+function fail(message, statusCode = 403) { throw Object.assign(new Error(message), { statusCode }); }
+
+const isManager = rank => rank === "creator" || rank === "manager";
+
+export function canDo(channel, rank, perm) {
+  return isManager(rank) || channel[permissionKeys[perm]] === "everyone";
+}
+
+function channelName(raw) {
+  if (typeof raw !== "string") fail("invalid channel name (use a-z, 0-9, - ; max 24)", 400);
+  const name = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!namePattern.test(name)) fail("invalid channel name (use a-z, 0-9, - ; max 24)", 400);
+  return name;
+}
 
 const rankOrder = `CASE rank WHEN 'creator' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END`;
 
@@ -222,5 +247,295 @@ export function createPrivateChannelStore(database) {
         .run(channelId, email, time);
     },
     unreadCount,
+  };
+}
+
+export function createPrivateChannelService(deps) {
+  const { store, io, getSession, isBanned, getRole, identity, getEmailByUsername, hasBlock, allowsInvites } = deps;
+  const now = deps.now ?? Date.now;
+  const newId = deps.newId ?? randomUUID;
+  const room = channelId => `pc:${channelId}`;
+  const username = email => identity(email).username;
+
+  function liveSockets(email) {
+    const result = [];
+    for (const socket of io.sockets.sockets.values()) {
+      const session = getSession(socket.appSessionId);
+      if (session?.email !== email || isBanned(email)) continue;
+      if (deps.sessionAllowed && !deps.sessionAllowed(session)) continue;
+      result.push(socket);
+    }
+    return result;
+  }
+  function emitMember(email, event, payload, channelId) {
+    if (channelId != null && !store.getMember(channelId, email)) return;
+    for (const socket of liveSockets(email)) socket.emit(event, payload);
+  }
+  function listFor(email) {
+    return {
+      channels: store.listForMember(email).map(c => ({ id: c.id, name: c.name, topic: c.topic, rank: c.rank, unread: c.unread })),
+      invites: store.invitesFor(email).map(invite => ({ id: invite.id, channelId: invite.channelId,
+        channelName: store.getChannel(invite.channelId)?.name ?? "", inviter: username(invite.inviterEmail) })),
+    };
+  }
+  const updateList = email => emitMember(email, "pcList", listFor(email));
+  function membersChanged(channelId) {
+    for (const member of store.listMembers(channelId)) emitMember(member.email, "pcMembersChanged", { channelId }, channelId);
+  }
+  function systemLine(channelId, email, text) {
+    store.addMessage({ id: newId(), channelId, ownerEmail: email, time: now(), payload: { system: true, text } });
+  }
+
+  function membership(email, channelId) {
+    if (typeof channelId !== "string") fail("channel not found", 404);
+    const channel = store.getChannel(channelId);
+    const member = channel && store.getMember(channelId, email);
+    if (!member) fail("channel not found", 404);
+    return { channel, rank: member.rank };
+  }
+  function account(name) {
+    if (typeof name !== "string" || !name || name.length > 80) fail("invalid account", 400);
+    const email = getEmailByUsername(name);
+    if (!email) fail("no account with that username", 404);
+    return email;
+  }
+  function blockedByMembers(channelId, email) {
+    return store.listMembers(channelId).some(member => hasBlock(member.email, email) || hasBlock(email, member.email));
+  }
+  function refusal(channelId, email) {
+    if (store.getMember(channelId, email)) return "already a member";
+    if (store.findInvite(channelId, email)) return "already invited";
+    if (isBanned(email) || blockedByMembers(channelId, email)) return "unavailable";
+    if (!allowsInvites(email)) return "doesn't accept invites";
+    return null;
+  }
+  function summary(channelId, email) {
+    return listFor(email).channels.find(c => c.id === channelId);
+  }
+
+  function evict(channelId, email) {
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.userEmail !== email && getSession(socket.appSessionId)?.email !== email) continue;
+      socket.leave(room(channelId));
+      if (socket.currentPrivate === channelId) socket.currentPrivate = null;
+    }
+    emitMember(email, "pcRemoved", { channelId });
+    updateList(email);
+  }
+  function dropChannel(channelId, email) {
+    const invitees = store.invitesForChannel(channelId).map(invite => invite.inviteeEmail);
+    store.deleteChannel(channelId);
+    deps.audit?.(email, "private.delete", channelId);
+    for (const invitee of invitees) updateList(invitee);
+  }
+  function depart(channelId, email, reason, actorEmail = email) {
+    const member = store.getMember(channelId, email);
+    if (!member) return;
+    store.removeMember(channelId, email);
+    const remaining = store.listMembers(channelId);
+    if (!remaining.length) {
+      dropChannel(channelId, email);
+      evict(channelId, email);
+      return;
+    }
+    systemLine(channelId, actorEmail, reason === "removed" ? `${username(actorEmail)} removed ${username(email)}` : `${username(email)} left`);
+    let successor = null;
+    if (member.rank === "creator") {
+      successor = store.nextCreator(channelId, email);
+      store.updateChannel(channelId, { creatorEmail: successor });
+      store.setRank(channelId, successor, "creator", now());
+      systemLine(channelId, successor, `${username(successor)} is now the creator`);
+    }
+    evict(channelId, email);
+    if (successor) updateList(successor);
+    membersChanged(channelId);
+  }
+
+  function create(email, payload) {
+    const name = channelName(payload.name);
+    const limit = staffRoles.includes(getRole(email)) ? 20 : 5;
+    if (store.countCreated(email) >= limit) fail(`you can have up to ${limit} private channels`);
+    const channel = store.createChannel({ id: newId(), name, creatorEmail: email, now: now() });
+    deps.audit?.(email, "private.create", channel.id);
+    for (const socket of liveSockets(email)) socket.join(room(channel.id));
+    updateList(email);
+    return { channel: summary(channel.id, email) };
+  }
+
+  function invite(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    if (!canDo(channel, rank, "invite")) fail("you can't invite people to this channel");
+    const invitee = account(payload.username);
+    const reason = refusal(channel.id, invitee);
+    if (reason) fail(reason, reason.startsWith("already") ? 409 : 403);
+    if (store.seatCount(channel.id) >= maxSeats) fail("this channel is full");
+    if (store.pendingSentCount(email) >= maxPendingSent) fail("you have too many pending invites");
+    const created = store.createInvite({ id: newId(), channelId: channel.id, inviteeEmail: invitee, inviterEmail: email, now: now() });
+    systemLine(channel.id, email, `${username(email)} invited ${username(invitee)}`);
+    updateList(invitee);
+    membersChanged(channel.id);
+    return { inviteId: created.id };
+  }
+
+  function inviteSearch(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    if (!canDo(channel, rank, "invite")) fail("you can't invite people to this channel");
+    if (typeof payload.query !== "string" || payload.query.length > 80) fail("invalid search", 400);
+    const query = payload.query.trim();
+    const found = query ? getEmailByUsername(query) : null;
+    if (!found) return { results: [] };
+    const reason = refusal(channel.id, found);
+    return { results: [{ username: username(found), available: !reason, reason }] };
+  }
+
+  function findInvite(inviteId) {
+    if (typeof inviteId !== "string") fail("invite not found", 404);
+    const found = store.getInvite(inviteId);
+    if (!found) fail("invite not found", 404);
+    return found;
+  }
+
+  function cancelInvite(email, payload) {
+    const found = findInvite(payload.inviteId);
+    const member = store.getMember(found.channelId, email);
+    if (!member) fail("invite not found", 404);
+    if (!isManager(member.rank) && found.inviterEmail !== email) fail("you can't cancel this invite");
+    store.deleteInvite(found.id);
+    updateList(found.inviteeEmail);
+    membersChanged(found.channelId);
+    return {};
+  }
+
+  function respond(email, payload) {
+    const found = findInvite(payload.inviteId);
+    if (found.inviteeEmail !== email) fail("invite not found", 404);
+    if (typeof payload.accept !== "boolean") fail("invalid response", 400);
+    store.deleteInvite(found.id);
+    const settle = () => {
+      updateList(email);
+      updateList(found.inviterEmail);
+      membersChanged(found.channelId);
+    };
+    if (payload.accept) {
+      if (isBanned(email) || blockedByMembers(found.channelId, email)) {
+        settle();
+        fail("unavailable");
+      }
+      if (!store.getMember(found.channelId, email)) {
+        store.addMember(found.channelId, email, "member", now());
+        systemLine(found.channelId, email, `${username(email)} joined`);
+      }
+      for (const socket of liveSockets(email)) socket.join(room(found.channelId));
+    }
+    settle();
+    return {};
+  }
+
+  function remove(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    if (!isManager(rank)) fail("you can't remove people from this channel");
+    const target = account(payload.username);
+    const member = store.getMember(channel.id, target);
+    if (!member) fail("not a member of this channel", 404);
+    if (member.rank !== "member") fail("only plain members can be removed; the creator must demote a manager first");
+    depart(channel.id, target, "removed", email);
+    return {};
+  }
+
+  function setManager(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    if (rank !== "creator") fail("only the creator can change managers");
+    if (typeof payload.manager !== "boolean") fail("invalid manager change", 400);
+    const target = account(payload.username);
+    const member = store.getMember(channel.id, target);
+    if (!member) fail("not a member of this channel", 404);
+    if (member.rank === "creator") fail("the creator is always in charge", 400);
+    const next = payload.manager ? "manager" : "member";
+    if (member.rank === next) return {};
+    store.setRank(channel.id, target, next, now());
+    systemLine(channel.id, email, `${username(target)} ${payload.manager ? "is now a manager" : "is no longer a manager"}`);
+    updateList(target);
+    membersChanged(channel.id);
+    return {};
+  }
+
+  function update(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    const fields = {};
+    if (payload.name !== undefined) {
+      if (!isManager(rank)) fail("only managers can rename the channel");
+      fields.name = channelName(payload.name);
+    }
+    if (payload.topic !== undefined) {
+      if (!canDo(channel, rank, "topic")) fail("you can't change the topic");
+      if (payload.topic !== null && typeof payload.topic !== "string") fail("invalid topic", 400);
+      const topic = (payload.topic ?? "").replace(/\s+/g, " ").trim();
+      if (topic.length > maxTopicLength) fail(`topics can be up to ${maxTopicLength} characters`, 400);
+      fields.topic = topic || null;
+    }
+    if (payload.permissions !== undefined) {
+      if (!isManager(rank)) fail("only managers can change permissions");
+      const permissions = payload.permissions;
+      if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) fail("invalid permissions", 400);
+      for (const [key, value] of Object.entries(permissions)) {
+        if (!permissionKeys[key] || !permissionValues.includes(value)) fail("invalid permissions", 400);
+        fields[permissionKeys[key]] = value;
+      }
+    }
+    if (!Object.keys(fields).length) return {};
+    store.updateChannel(channel.id, fields);
+    if (fields.name !== undefined && fields.name !== channel.name) {
+      systemLine(channel.id, email, `${username(email)} renamed the channel to ${fields.name}`);
+    }
+    if (fields.name !== undefined || fields.topic !== undefined) {
+      for (const member of store.listMembers(channel.id)) updateList(member.email);
+    }
+    membersChanged(channel.id);
+    return {};
+  }
+
+  function leave(email, payload) {
+    const { channel } = membership(email, payload.channelId);
+    depart(channel.id, email, "left");
+    return {};
+  }
+
+  function destroy(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    if (rank !== "creator") fail("only the creator can delete the channel");
+    const members = store.listMembers(channel.id).map(member => member.email);
+    dropChannel(channel.id, email);
+    for (const member of members) evict(channel.id, member);
+    return {};
+  }
+
+  function members(email, payload) {
+    const { channel, rank } = membership(email, payload.channelId);
+    return {
+      members: store.listMembers(channel.id).map(member => {
+        const profile = identity(member.email);
+        return { username: profile.username, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt };
+      }),
+      invites: store.invitesForChannel(channel.id).map(found => ({ id: found.id, username: username(found.inviteeEmail),
+        inviter: username(found.inviterEmail), mine: found.inviterEmail === email, createdAt: found.createdAt })),
+      rank,
+      permissions: { invite: channel.invitePerm, topic: channel.topicPerm, pin: channel.pinPerm },
+    };
+  }
+
+  function removeEverywhere(email) {
+    for (const found of store.invitesFor(email)) {
+      store.deleteInvite(found.id);
+      updateList(found.inviterEmail);
+      membersChanged(found.channelId);
+    }
+    for (const channelId of store.channelIdsOf(email)) depart(channelId, email, "banned");
+    updateList(email);
+  }
+
+  return {
+    actions: { create, invite, inviteSearch, cancelInvite, respond, remove, setManager, update, leave, destroy, members },
+    emitMember,
+    removeEverywhere,
   };
 }

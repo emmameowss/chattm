@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { createPrivateChannelStore } from "./private-channels.js";
+import { createPrivateChannelStore, createPrivateChannelService } from "./private-channels.js";
+
+process.env.DB_PATH = ":memory:";
+const db = await import("./db.js");
 
 function setup() {
   const database = new Database(":memory:");
@@ -193,4 +196,373 @@ test("deleteChannel removes every row", () => {
   }
   assert.equal(database.prepare("SELECT COUNT(*) n FROM pc_reactions").get().n, 0);
   assert.equal(s.getChannel("c2").id, "c2");
+});
+
+function makeService({ roles = {}, banned = new Set(), blocks = new Set(), optedOut = new Set() } = {}) {
+  const database = new Database(":memory:");
+  const store = createPrivateChannelStore(database);
+  const sockets = new Map();
+  const sessions = new Map();
+  const audits = [];
+  let clock = 100;
+  let ids = 0;
+  const emailFor = name => `${name}@x`;
+  const io = { sockets: { sockets }, to: () => ({ emit() {} }) };
+  const service = createPrivateChannelService({
+    store,
+    io,
+    getSession: id => sessions.get(id) ?? null,
+    sessionAllowed: () => true,
+    isBanned: email => banned.has(email),
+    getRole: email => roles[email] ?? "user",
+    postingError: () => null,
+    validateContent() {},
+    consumeCooldown() {},
+    checkRateLimit: () => true,
+    identity: email => ({ username: email.split("@")[0], avatar: null, color: null, isToken: false, verified: false, redVerified: false }),
+    getEmailByUsername: name => /^[a-z0-9]+$/i.test(name) ? emailFor(name.toLowerCase()) : null,
+    hasBlock: (a, b) => blocks.has(`${a}|${b}`),
+    allowsInvites: email => !optedOut.has(email),
+    isValidReactionEmoji: () => true,
+    maxReactions: 20,
+    summarizeReactions: () => [],
+    leaveChannel() {},
+    stopDmTyping() {},
+    audit: (email, action, channelId) => audits.push([email, action, channelId]),
+    now: () => ++clock,
+    newId: () => `id${++ids}`,
+  });
+  function connect(name, { session = true } = {}) {
+    const email = emailFor(name);
+    const socket = {
+      id: `s${sockets.size + 1}`, appSessionId: `sess-${name}-${sockets.size}`, userEmail: email,
+      rooms: new Set(), emitted: [], currentPrivate: null,
+      join(room) { this.rooms.add(room); },
+      leave(room) { this.rooms.delete(room); },
+      emit(event, payload) { this.emitted.push([event, payload]); },
+    };
+    if (session) sessions.set(socket.appSessionId, { email });
+    sockets.set(socket.id, socket);
+    return socket;
+  }
+  const { actions } = service;
+  const create = (name, channel = "friends") => actions.create(emailFor(name), { name: channel }).channel.id;
+  function seat(channelId, inviter, name) {
+    const { inviteId } = actions.invite(emailFor(inviter), { channelId, username: name });
+    actions.respond(emailFor(name), { inviteId, accept: true });
+  }
+  const lines = channelId => store.history(channelId).filter(m => m.system).map(m => m.text);
+  return { service, actions, store, emailFor, connect, create, seat, lines, audits, sessions, banned, blocks, optedOut };
+}
+
+function failsWith(fn, statusCode, message) {
+  assert.throws(fn, error => {
+    assert.equal(error.statusCode, statusCode);
+    if (message) assert.equal(error.message, message);
+    return true;
+  });
+}
+
+test("create enforces name rule and 5/20 limits", () => {
+  const t = makeService({ roles: { "mod@x": "mod" } });
+  failsWith(() => t.actions.create("ann@x", { name: "Bad Name!" }), 400);
+  failsWith(() => t.actions.create("ann@x", { name: "x".repeat(25) }), 400);
+  failsWith(() => t.actions.create("ann@x", {}), 400);
+  const first = t.actions.create("ann@x", { name: "friends" }).channel;
+  assert.deepEqual(first, { id: first.id, name: "friends", topic: null, rank: "creator", unread: 0 });
+  assert.deepEqual(t.audits[0], ["ann@x", "private.create", first.id]);
+  for (let i = 0; i < 4; i++) t.actions.create("ann@x", { name: "friends" });
+  failsWith(() => t.actions.create("ann@x", { name: "friends" }), 403, "you can have up to 5 private channels");
+  for (let i = 0; i < 5; i++) t.actions.create("mod@x", { name: "staff" });
+  assert.equal(t.actions.create("mod@x", { name: "staff" }).channel.name, "staff");
+  t.actions.destroy("ann@x", { channelId: first.id });
+  assert.equal(t.actions.create("ann@x", { name: "friends" }).channel.rank, "creator");
+});
+
+test("invite requires permission", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  failsWith(() => t.actions.invite("bob@x", { channelId: id, username: "cat" }), 403);
+  failsWith(() => t.actions.invite("zed@x", { channelId: id, username: "cat" }), 404);
+  failsWith(() => t.actions.update("bob@x", { channelId: id, permissions: { invite: "everyone" } }), 403);
+  t.actions.update("ann@x", { channelId: id, permissions: { invite: "everyone" } });
+  assert.equal(t.store.getChannel(id).invitePerm, "everyone");
+  const { inviteId } = t.actions.invite("bob@x", { channelId: id, username: "cat" });
+  assert.equal(t.store.getInvite(inviteId).inviterEmail, "bob@x");
+  assert.ok(t.lines(id).includes("bob invited cat"));
+});
+
+test("invite refuses blocks against any member, bans and opt-outs with generic reasons", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.blocks.add("bob@x|dan@x");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "dan" }), 403, "unavailable");
+  t.blocks.add("eli@x|bob@x");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "eli" }), 403, "unavailable");
+  t.banned.add("eve@x");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "eve" }), 403, "unavailable");
+  t.optedOut.add("fay@x");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "fay" }), 403, "doesn't accept invites");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "bob" }), 409, "already a member");
+  t.actions.invite("ann@x", { channelId: id, username: "gus" });
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "gus" }), 409, "already invited");
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "no such!" }), 404);
+});
+
+test("invite resolves usernames case-insensitively", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.actions.invite("ann@x", { channelId: id, username: "MIA" });
+  assert.ok(t.store.findInvite(id, "mia@x"));
+  assert.ok(t.lines(id).includes("ann invited mia"));
+});
+
+test("invite enforces 50 seats and 10 pending per inviter", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  for (let i = 1; i <= 49; i++) t.store.addMember(id, `u${i}@x`, "member", 1);
+  failsWith(() => t.actions.invite("ann@x", { channelId: id, username: "late" }), 403, "this channel is full");
+  const other = t.create("bob", "other");
+  for (let i = 1; i <= 10; i++) t.actions.invite("bob@x", { channelId: other, username: `p${i}` });
+  failsWith(() => t.actions.invite("bob@x", { channelId: other, username: "p11" }), 403, "you have too many pending invites");
+});
+
+test("respond accept seats the invitee and posts '<user> joined'", () => {
+  const t = makeService();
+  const ann = t.connect("ann");
+  const mia = t.connect("mia");
+  const id = t.create("ann");
+  const { inviteId } = t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  assert.deepEqual(mia.emitted.at(-1), ["pcList", { channels: [], invites: [{ id: inviteId, channelId: id, channelName: "friends", inviter: "ann" }] }]);
+  failsWith(() => t.actions.respond("bob@x", { inviteId, accept: true }), 404);
+  failsWith(() => t.actions.respond("mia@x", { inviteId, accept: "yes" }), 400);
+  ann.emitted.length = 0;
+  mia.emitted.length = 0;
+  t.actions.respond("mia@x", { inviteId, accept: true });
+  assert.equal(t.store.getMember(id, "mia@x").rank, "member");
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.ok(mia.rooms.has(`pc:${id}`));
+  assert.deepEqual(t.lines(id), ["ann invited mia", "mia joined"]);
+  assert.deepEqual(mia.emitted.find(([e]) => e === "pcList")[1].channels.map(c => c.id), [id]);
+  assert.ok(ann.emitted.some(([e]) => e === "pcList"));
+  assert.ok(ann.emitted.some(([e, p]) => e === "pcMembersChanged" && p.channelId === id));
+  failsWith(() => t.actions.respond("mia@x", { inviteId, accept: true }), 404);
+});
+
+test("respond decline removes the invite without seating", () => {
+  const t = makeService();
+  const ann = t.connect("ann");
+  const id = t.create("ann");
+  const { inviteId } = t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  ann.emitted.length = 0;
+  t.actions.respond("mia@x", { inviteId, accept: false });
+  assert.equal(t.store.getMember(id, "mia@x"), null);
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.ok(ann.emitted.some(([e]) => e === "pcList"));
+  assert.ok(ann.emitted.some(([e]) => e === "pcMembersChanged"));
+});
+
+test("accepting rechecks blocks against members who joined after the invite", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  const { inviteId } = t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  t.seat(id, "ann", "bob");
+  t.blocks.add("bob@x|mia@x");
+  failsWith(() => t.actions.respond("mia@x", { inviteId, accept: true }), 403, "unavailable");
+  assert.equal(t.store.getMember(id, "mia@x"), null);
+  assert.equal(t.store.getInvite(inviteId), null);
+});
+
+test("cancelInvite allows managers and the inviter only", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.seat(id, "ann", "cat");
+  t.actions.update("ann@x", { channelId: id, permissions: { invite: "everyone" } });
+  const { inviteId } = t.actions.invite("bob@x", { channelId: id, username: "mia" });
+  failsWith(() => t.actions.cancelInvite("cat@x", { inviteId }), 403);
+  failsWith(() => t.actions.cancelInvite("zed@x", { inviteId }), 404);
+  t.actions.cancelInvite("bob@x", { inviteId });
+  assert.equal(t.store.getInvite(inviteId), null);
+  const second = t.actions.invite("bob@x", { channelId: id, username: "mia" }).inviteId;
+  t.actions.cancelInvite("ann@x", { inviteId: second });
+  assert.equal(t.store.getInvite(second), null);
+});
+
+test("manager cannot remove a manager; creator can after demoting", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  for (const name of ["bob", "cat", "dan"]) t.seat(id, "ann", name);
+  t.actions.setManager("ann@x", { channelId: id, username: "bob", manager: true });
+  t.actions.setManager("ann@x", { channelId: id, username: "cat", manager: true });
+  failsWith(() => t.actions.remove("bob@x", { channelId: id, username: "cat" }), 403);
+  failsWith(() => t.actions.remove("ann@x", { channelId: id, username: "cat" }), 403);
+  failsWith(() => t.actions.remove("dan@x", { channelId: id, username: "bob" }), 403);
+  failsWith(() => t.actions.remove("bob@x", { channelId: id, username: "ann" }), 403);
+  t.actions.remove("bob@x", { channelId: id, username: "dan" });
+  assert.equal(t.store.getMember(id, "dan@x"), null);
+  t.actions.setManager("ann@x", { channelId: id, username: "cat", manager: false });
+  t.actions.remove("ann@x", { channelId: id, username: "CAT" });
+  assert.equal(t.store.getMember(id, "cat@x"), null);
+  failsWith(() => t.actions.remove("ann@x", { channelId: id, username: "cat" }), 404);
+  const lines = t.lines(id);
+  assert.ok(lines.includes("bob is now a manager"));
+  assert.ok(lines.includes("cat is no longer a manager"));
+  assert.ok(lines.includes("bob removed dan"));
+  assert.ok(lines.includes("ann removed cat"));
+});
+
+test("only creator can setManager and destroy", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.seat(id, "ann", "cat");
+  t.actions.setManager("ann@x", { channelId: id, username: "bob", manager: true });
+  failsWith(() => t.actions.setManager("bob@x", { channelId: id, username: "cat", manager: true }), 403);
+  failsWith(() => t.actions.destroy("bob@x", { channelId: id }), 403);
+  const bob = t.connect("bob");
+  bob.join(`pc:${id}`);
+  bob.currentPrivate = id;
+  const { inviteId } = t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  const mia = t.connect("mia");
+  t.actions.destroy("ann@x", { channelId: id });
+  assert.equal(t.store.getChannel(id), null);
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.equal(bob.rooms.has(`pc:${id}`), false);
+  assert.equal(bob.currentPrivate, null);
+  assert.ok(bob.emitted.some(([e, p]) => e === "pcRemoved" && p.channelId === id));
+  assert.deepEqual(mia.emitted.at(-1), ["pcList", { channels: [], invites: [] }]);
+  assert.deepEqual(t.audits.at(-1), ["ann@x", "private.delete", id]);
+});
+
+test("creator leaving hands over to oldest manager and posts '<user> is now the creator'", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  for (const name of ["bob", "cat", "dan"]) t.seat(id, "ann", name);
+  t.actions.setManager("ann@x", { channelId: id, username: "cat", manager: true });
+  t.actions.setManager("ann@x", { channelId: id, username: "dan", manager: true });
+  const ann = t.connect("ann");
+  ann.join(`pc:${id}`);
+  ann.currentPrivate = id;
+  const cat = t.connect("cat");
+  t.actions.leave("ann@x", { channelId: id });
+  assert.equal(t.store.getChannel(id).creatorEmail, "cat@x");
+  assert.equal(t.store.getMember(id, "cat@x").rank, "creator");
+  assert.equal(t.store.getMember(id, "ann@x"), null);
+  assert.deepEqual(t.lines(id).slice(-2), ["ann left", "cat is now the creator"]);
+  assert.equal(ann.rooms.has(`pc:${id}`), false);
+  assert.equal(ann.currentPrivate, null);
+  assert.ok(ann.emitted.some(([e, p]) => e === "pcRemoved" && p.channelId === id));
+  assert.equal(cat.emitted.find(([e]) => e === "pcList")[1].channels[0].rank, "creator");
+  t.actions.leave("cat@x", { channelId: id });
+  t.actions.leave("dan@x", { channelId: id });
+  assert.equal(t.store.getChannel(id).creatorEmail, "bob@x");
+  assert.ok(t.lines(id).includes("bob is now the creator"));
+});
+
+test("last member leaving deletes the channel", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  const mia = t.connect("mia");
+  t.actions.leave("ann@x", { channelId: id });
+  assert.equal(t.store.getChannel(id), null);
+  assert.equal(t.store.countCreated("ann@x"), 0);
+  assert.deepEqual(mia.emitted.at(-1), ["pcList", { channels: [], invites: [] }]);
+  failsWith(() => t.actions.leave("ann@x", { channelId: id }), 404);
+});
+
+test("inviteSearch marks unavailable users without saying why beyond the generic reasons", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.blocks.add("dan@x|bob@x");
+  t.optedOut.add("fay@x");
+  t.actions.invite("ann@x", { channelId: id, username: "gus" });
+  const search = query => t.actions.inviteSearch("ann@x", { channelId: id, query }).results;
+  assert.deepEqual(search("Dan"), [{ username: "dan", available: false, reason: "unavailable" }]);
+  assert.deepEqual(search("fay"), [{ username: "fay", available: false, reason: "doesn't accept invites" }]);
+  assert.deepEqual(search("bob"), [{ username: "bob", available: false, reason: "already a member" }]);
+  assert.deepEqual(search("gus"), [{ username: "gus", available: false, reason: "already invited" }]);
+  assert.deepEqual(search("mia"), [{ username: "mia", available: true, reason: null }]);
+  assert.deepEqual(search("no such!"), []);
+  failsWith(() => t.actions.inviteSearch("bob@x", { channelId: id, query: "mia" }), 403);
+  failsWith(() => t.actions.inviteSearch("zed@x", { channelId: id, query: "mia" }), 404);
+});
+
+test("update renames with a system line and checks topic permission", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  failsWith(() => t.actions.update("bob@x", { channelId: id, topic: "hi" }), 403);
+  failsWith(() => t.actions.update("bob@x", { channelId: id, name: "renamed" }), 403);
+  failsWith(() => t.actions.update("ann@x", { channelId: id, name: "Bad Name!" }), 400);
+  failsWith(() => t.actions.update("ann@x", { channelId: id, topic: "x".repeat(201) }), 400);
+  failsWith(() => t.actions.update("ann@x", { channelId: id, permissions: { invite: "anyone" } }), 400);
+  failsWith(() => t.actions.update("ann@x", { channelId: id, permissions: { delete: "everyone" } }), 400);
+  t.actions.update("ann@x", { channelId: id, name: "renamed", permissions: { topic: "everyone" } });
+  t.actions.update("bob@x", { channelId: id, topic: "  hello   there " });
+  const channel = t.store.getChannel(id);
+  assert.equal(channel.name, "renamed");
+  assert.equal(channel.topic, "hello there");
+  assert.equal(channel.topicPerm, "everyone");
+  assert.ok(t.lines(id).includes("ann renamed the channel to renamed"));
+});
+
+test("members lists ranks, invites and permissions for members only", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  t.actions.invite("ann@x", { channelId: id, username: "mia" });
+  const result = t.actions.members("bob@x", { channelId: id });
+  assert.deepEqual(result.members.map(m => [m.username, m.rank]), [["ann", "creator"], ["bob", "member"]]);
+  assert.deepEqual(result.invites.map(i => [i.username, i.inviter]), [["mia", "ann"]]);
+  assert.equal(result.rank, "member");
+  assert.deepEqual(result.permissions, { invite: "managers", topic: "managers", pin: "managers" });
+  failsWith(() => t.actions.members("zed@x", { channelId: id }), 404);
+});
+
+test("emitMember skips revoked sessions and non-members", () => {
+  const t = makeService();
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  const live = t.connect("bob");
+  const revoked = t.connect("bob", { session: false });
+  const outsider = t.connect("zed");
+  t.banned.add("cat@x");
+  const banned = t.connect("cat");
+  t.service.emitMember("bob@x", "ping", {}, id);
+  t.service.emitMember("zed@x", "ping", {}, id);
+  t.service.emitMember("cat@x", "ping", {});
+  assert.equal(live.emitted.length, 1);
+  assert.equal(revoked.emitted.length, 0);
+  assert.equal(outsider.emitted.length, 0);
+  assert.equal(banned.emitted.length, 0);
+  t.service.emitMember("zed@x", "ping", {});
+  assert.equal(outsider.emitted.length, 1);
+});
+
+test("removeEverywhere departs every channel and drops pending invites", () => {
+  const t = makeService();
+  const one = t.create("ann");
+  const two = t.create("bob", "two");
+  t.seat(one, "ann", "bob");
+  const three = t.create("cat", "three");
+  const { inviteId } = t.actions.invite("cat@x", { channelId: three, username: "bob" });
+  t.service.removeEverywhere("bob@x");
+  assert.equal(t.store.getMember(one, "bob@x"), null);
+  assert.equal(t.store.getChannel(two), null);
+  assert.equal(t.store.getInvite(inviteId), null);
+  assert.ok(t.lines(one).includes("bob left"));
+});
+
+test("allowChannelInvites defaults on and round trips", () => {
+  assert.equal(db.getUserSettings("invites@x").allowChannelInvites, true);
+  db.setUserSettings("invites@x", { allowChannelInvites: false });
+  assert.equal(db.getUserSettings("invites@x").allowChannelInvites, false);
+  db.setUserSettings("invites@x", { dmPrivacy: "nobody" });
+  assert.equal(db.getUserSettings("invites@x").allowChannelInvites, false);
+  assert.equal(db.getUserSettings("invites@x").dmPrivacy, "nobody");
 });
