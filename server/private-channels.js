@@ -347,7 +347,10 @@ export function createPrivateChannelService(deps) {
     }
   }
   function stopTyping(socket) {
-    if (socket.currentPrivate) broadcastTyping(socket.currentPrivate, socket.userEmail, false);
+    const channelId = socket.pcTypingIn;
+    if (!channelId) return;
+    socket.pcTypingIn = null;
+    broadcastTyping(channelId, socket.userEmail, false);
   }
   function clearCurrent(socket) {
     stopTyping(socket);
@@ -621,7 +624,7 @@ export function createPrivateChannelService(deps) {
     const { channel, rank } = membership(email, payload.channelId);
     deps.leaveChannel(socket);
     deps.stopDmTyping(socket);
-    if (socket.currentPrivate !== channel.id) stopTyping(socket);
+    stopTyping(socket);
     socket.currentDm = null;
     socket.currentPrivate = channel.id;
     socket.join(room(channel.id));
@@ -722,11 +725,14 @@ export function createPrivateChannelService(deps) {
   function typing(socket, email, payload) {
     const { channel } = membership(email, payload.channelId);
     if (socket.currentPrivate !== channel.id || typeof payload.typing !== "boolean") fail("invalid typing request", 400);
-    if (payload.typing) {
-      postingCheck(email);
-      if (deps.invisible?.(email)) return {};
+    if (!payload.typing) {
+      stopTyping(socket);
+      return {};
     }
-    broadcastTyping(channel.id, email, payload.typing);
+    postingCheck(email);
+    if (deps.invisible?.(email)) return {};
+    socket.pcTypingIn = channel.id;
+    broadcastTyping(channel.id, email, true);
     return {};
   }
 

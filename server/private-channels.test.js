@@ -937,3 +937,42 @@ test("attach wraps every pc event with session, payload and rate limit checks", 
   bob.handlers.pcSend({ channelId: id, text: "x" }, result => { reply = result; });
   assert.deepEqual(reply, { success: false, error: "could not complete private channel action" });
 });
+
+function typingSetup(deps) {
+  const t = makeService({ deps });
+  const id = t.create("ann");
+  t.seat(id, "ann", "bob");
+  const other = t.create("ann", "other");
+  const ann = t.connect("ann");
+  const bob = t.connect("bob");
+  t.actions.open(ann, "ann@x", { channelId: id });
+  t.actions.open(bob, "bob@x", { channelId: id });
+  return { t, id, other, ann, bob };
+}
+
+test("invisible user switching channels sends no typing events", () => {
+  const { t, id, other, ann, bob } = typingSetup({ invisible: email => email === "ann@x" });
+  t.actions.typing(ann, "ann@x", { channelId: id, typing: true });
+  t.actions.typing(ann, "ann@x", { channelId: id, typing: false });
+  t.actions.open(ann, "ann@x", { channelId: other });
+  t.service.clearCurrent(ann);
+  assert.equal(events(bob, "pcTyping").length, 0);
+});
+
+test("user who never typed switching channels sends no typing events", () => {
+  const { t, other, ann, bob } = typingSetup();
+  t.actions.open(ann, "ann@x", { channelId: other });
+  t.service.clearCurrent(ann);
+  assert.equal(events(bob, "pcTyping").length, 0);
+});
+
+test("user who typed then switches channels sends typing false once", () => {
+  const { t, id, other, ann, bob } = typingSetup();
+  t.actions.typing(ann, "ann@x", { channelId: id, typing: true });
+  t.actions.open(ann, "ann@x", { channelId: other });
+  t.service.clearCurrent(ann);
+  assert.deepEqual(events(bob, "pcTyping"), [
+    { privateChannelId: id, username: "ann", typing: true },
+    { privateChannelId: id, username: "ann", typing: false },
+  ]);
+});
