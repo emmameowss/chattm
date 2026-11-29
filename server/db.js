@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { readFile } from "fs/promises";
 import { existsSync } from "fs";
+import { createPrivateChannelStore } from "./private-channels.js";
 
 const dbPath = process.env.DB_PATH || "./chat.db"
 const db = new Database(dbPath);
@@ -1651,6 +1652,7 @@ export function createDmStore(database) {
   };
 }
 export const dmStore = createDmStore(db);
+export const pcStore = createPrivateChannelStore(db);
 
 export function deleteSessionsByClerkId(clerkSessionId) {
   db.prepare('DELETE FROM sessions WHERE clerk_session_id = ?').run(clerkSessionId);
