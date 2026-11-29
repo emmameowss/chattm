@@ -752,6 +752,7 @@ function showUsernameSetupPanel(initialError = "") {
   let currentPrivate = null;
   let privateRank = null;
   let privatePermissions = {};
+  let privateMembers = [];
   let privateTyping = false;
 
   function dmRequest(event, payload) {
@@ -3153,12 +3154,14 @@ function showUsernameSetupPanel(initialError = "") {
     if (name) socket.emit("createChannel", name);
   });
 
-  function loadPrivatePermissions(channelId) {
+  function loadPrivateMembers(channelId) {
     dmRequest("pcMembers", { channelId }).then((result) => {
       if (currentPrivate !== channelId) return;
       privateRank = result.rank;
       privatePermissions = result.permissions;
+      privateMembers = result.members;
       renderPinnedBar();
+      renderPrivateMembers();
     }).catch(() => {});
   }
 
@@ -3175,6 +3178,7 @@ function showUsernameSetupPanel(initialError = "") {
       currentPrivate = id;
       privateRank = result.rank;
       privatePermissions = {};
+      privateMembers = [];
       privateTyping = false;
       switchingDm = false;
       if (result.channel) {
@@ -3188,7 +3192,8 @@ function showUsernameSetupPanel(initialError = "") {
       renderChannelHeader();
       renderChannels();
       renderDmList();
-      loadPrivatePermissions(id);
+      renderPrivateMembers();
+      loadPrivateMembers(id);
     } catch (error) {
       if (request !== viewRequest) return;
       switchingDm = false;
@@ -3236,7 +3241,7 @@ function showUsernameSetupPanel(initialError = "") {
   });
 
   socket.on("pcMembersChanged", ({ channelId }) => {
-    if (channelId === currentPrivate && !switchingDm) loadPrivatePermissions(channelId);
+    if (channelId === currentPrivate && !switchingDm) loadPrivateMembers(channelId);
   });
 
   socket.on("pcHistory", ({ privateChannelId, messages, pins }) => {
@@ -4924,12 +4929,9 @@ socket.on("messageDeleted", (messageId) => {
     cachedAdminUsersWithEmails = users;
   });
 
-  socket.on("userlist", (users) => {
-    if (currentDm || switchingDm) return;
-    onlineUsernames = users
-      .filter((u) => u.online && !u.blockedByMe)
-      .map((u) => u.username)
-      .filter(Boolean);
+  const userPresence = new Map();
+
+  function renderUserlist(users) {
     const ul = document.querySelector("#userlist");
     ul.innerHTML = "";
 
@@ -4951,6 +4953,36 @@ socket.on("messageDeleted", (messageId) => {
       ul.appendChild(header);
       offline.forEach((u) => ul.appendChild(makeUserlistEntry(u)));
     }
+  }
+
+  function renderPrivateMembers() {
+    if (!currentPrivate) return;
+    onlineUsernames = privateMembers.map((m) => m.username);
+    renderUserlist(privateMembers.map((member) => {
+      const self = member.username.toLowerCase() === username.toLowerCase();
+      const presence = userPresence.get(member.username.toLowerCase());
+      return {
+        username: member.username,
+        avatar: member.avatar,
+        color: member.color,
+        online: self || !!presence?.online,
+        status: self ? myStatus : presence?.status,
+        blockedByMe: !!presence?.blockedByMe,
+      };
+    }));
+  }
+
+  socket.on("userlist", (users) => {
+    userPresence.clear();
+    for (const u of users) {
+      if (u.username) userPresence.set(u.username.toLowerCase(), { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe });
+    }
+    if (currentDm || currentPrivate || switchingDm) return;
+    onlineUsernames = users
+      .filter((u) => u.online && !u.blockedByMe)
+      .map((u) => u.username)
+      .filter(Boolean);
+    renderUserlist(users);
   });
 
   // file input stuff
@@ -5038,7 +5070,7 @@ socket.on("messageDeleted", (messageId) => {
     const usernameCmdMatch = value.match(
       /^\/(kick|mute|unmute|whois|ban)\s+([a-zA-Z0-9-]*)$/,
     );
-    if (usernameCmdMatch) {
+    if (usernameCmdMatch && !currentPrivate) {
       const [, cmd, partial] = usernameCmdMatch;
       const lower = partial.toLowerCase();
       const userMatch = onlineUsernames.find(
@@ -5090,7 +5122,7 @@ socket.on("messageDeleted", (messageId) => {
       }
     }
 
-    if (value.startsWith("/")) {
+    if (value.startsWith("/") && !currentPrivate) {
       const match = commands.find((c) => c.startsWith(value));
       if (match && match !== value) {
         showSuggestion(match, match);
