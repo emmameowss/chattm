@@ -261,7 +261,8 @@ export function renderProfile(root, data, mode, handlers = {}) {
     root.classList.add("has-theme");
     if (themeIsLight(theme, list)) root.classList.add("profile-light");
   }
-  root.style.background = background || "";
+  root.style.background = "";
+  root.style.backgroundImage = background || "";
 
   const banner = buildBanner(data, list, false);
   const head = el("div", "profile-head");

@@ -2424,10 +2424,18 @@ html.light .profile {
 }
 
 .profile.has-theme {
+    background-repeat: no-repeat;
+    background-position: 0 96px;
+    background-size: 100% calc(100% - 96px);
     --profile-text: #f6f6f6;
     --profile-muted: rgba(255, 255, 255, 0.82);
     --profile-panel: rgba(0, 0, 0, 0.3);
     --profile-ring: rgba(0, 0, 0, 0.35);
+}
+
+.profile-full.has-theme {
+    background-position: 0 150px;
+    background-size: 100% calc(100% - 150px);
 }
 
 .profile.has-theme.profile-light {
@@ -2615,6 +2623,23 @@ html.light .profile {
 
 .profile-full .profile-identity {
     grid-area: identity;
+}
+
+.profile.has-theme .profile-identity {
+    justify-self: start;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--profile-panel);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+.profile.has-theme .profile-status {
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
 }
 
 .profile-name-row {
