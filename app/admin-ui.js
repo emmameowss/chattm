@@ -24,6 +24,15 @@
   const focusOrigins = new WeakMap();
   const drawerExits = new WeakMap();
   const modalMotions = new WeakMap();
+  const scrollTimers = new WeakMap();
+
+  document.addEventListener('scroll', event => {
+    const target = event.target === document ? document.documentElement : event.target;
+    if (!(target instanceof Element)) return;
+    target.classList.add('is-scrolling');
+    clearTimeout(scrollTimers.get(target));
+    scrollTimers.set(target, setTimeout(() => target.classList.remove('is-scrolling'), 900));
+  }, { capture: true, passive: true });
 
   async function refreshReportCount() {
     if (!reportsNavLink) return;

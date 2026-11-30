@@ -3648,3 +3648,12 @@ body.admin-page input {
 .admin-announcement-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-announcement-actions .admin-announcement-save { border-color: var(--pink); color: var(--pink); }
 .admin-announcement-actions button:disabled { opacity: .6; cursor: wait; }
+
+.admin-page ::-webkit-scrollbar-thumb {
+    background: transparent;
+}
+
+.admin-page .is-scrolling::-webkit-scrollbar-thumb,
+.admin-page ::-webkit-scrollbar-thumb:hover {
+    background: var(--border);
+}
