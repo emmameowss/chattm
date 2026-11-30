@@ -133,7 +133,7 @@ import {
 import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
-import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction } from "./handles.js";
+import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
 import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
@@ -401,7 +401,7 @@ const commands = {
         socket.emit("commandError", "usage: /ban <username or email> [reason]", 'error');
         return;
       }
-      if (!target.includes("@")) {
+      if (!isEmailTarget(target)) {
         target = getEmailByHandle(target);
         if (!target) {
           recordStaffAction(socket, "ban", { target: args[0] || null, outcome: "failed", details: { reason: banReason, failure: "target user not found" } });
@@ -1521,7 +1521,20 @@ function syncClerkHandle(email, clerkUsername, { changedAt } = {}) {
   else if (action === "same" && !holder.confirmed) applyHandle(email, handle, { confirmed: 1 });
 }
 
-async function setHandleAs(email, input, { force = false } = {}) {
+const handleChangesInFlight = new Set();
+
+async function setHandleAs(email, input, options = {}) {
+  if (handleChangesInFlight.has(email)) throw actionError("your username is already being saved", 429);
+  if (!checkRateLimit(email, "handle-change", 10, 60 * 60 * 1000)) throw actionError("too many username changes, try again later", 429);
+  handleChangesInFlight.add(email);
+  try {
+    return await saveHandleChange(email, input, options);
+  } finally {
+    handleChangesInFlight.delete(email);
+  }
+}
+
+async function saveHandleChange(email, input, { force = false } = {}) {
   const handle = normalizeHandle(input);
   if (!isValidHandle(handle)) throw actionError("usernames are 4-20 characters: a-z, 0-9, _ or -");
   if (isHandleTaken(handle, email)) throw actionError(`the username "${handle}" is already taken`, 409);
@@ -1536,7 +1549,9 @@ async function setHandleAs(email, input, { force = false } = {}) {
     try {
       await clerk.users.updateUser(clerkId, { username: handle });
     } catch (e) {
-      throw actionError(e?.errors?.[0]?.longMessage || e?.errors?.[0]?.message || `the username "${handle}" is not available`, 409);
+      const { status, message } = clerkHandleError(e, handle);
+      if (status === 503) console.error("clerk username update failed:", e);
+      throw actionError(message, status);
     }
   }
   if (isHandleTaken(handle, email)) throw actionError(`the username "${handle}" is already taken`, 409);

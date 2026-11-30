@@ -37,9 +37,9 @@ function hideStatus() {
   e.textContent = "";
 }
 
-function getNameColor(name) {
+function getNameColor(name, handle) {
   if (!name) return "var(--muted)";
-  if (name.toLowerCase() === "emma") return "hotpink";
+  if (handle === "emma") return "hotpink";
   return `hsl(${nameHash(name) % 360}, 70%, var(--name-lightness))`;
 }
 
@@ -252,8 +252,8 @@ const BADGE_IMAGES = {
   verified: "https://cdn.chattm.app/verified.png",
 };
 
-function nameColorFor(color, name) {
-  return color || getNameColor(name);
+function nameColorFor(color, name, handle) {
+  return color || getNameColor(name, handle);
 }
 
 function applyFlagColor(el, color) {
@@ -404,7 +404,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
     const nameSpan = document.createElement("span");
     nameSpan.textContent = username;
-    applyFlagColor(nameSpan, nameColorFor(myColor, username));
+    applyFlagColor(nameSpan, nameColorFor(myColor, username, handle));
     btn.appendChild(nameSpan);
     const shownBadge = myShownBadge();
     if (shownBadge === "owner") {
@@ -903,7 +903,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     name.className = "dm-name";
     name.textContent = peer.blockedByMe ? "blocked" : peer.username;
     if (peer.blockedByMe) name.classList.add("blocked-name");
-    else applyFlagColor(name, nameColorFor(peer.color, peer.username));
+    else applyFlagColor(name, nameColorFor(peer.color, peer.username, peer.handle));
     container.appendChild(name);
     if (peer.blockedByMe) return;
     if (peer.isOwner) {
@@ -1598,7 +1598,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (value) chip.dataset.value = value;
     const swatch = document.createElement("span");
     swatch.className = "settings-chip-swatch";
-    swatch.style.background = value ? flags[value] : getNameColor(username);
+    swatch.style.background = value ? flags[value] : getNameColor(username, handle);
     chip.append(swatch, document.createTextNode(label));
     chip.addEventListener("click", () => {
       pendingChip = value;
@@ -1691,7 +1691,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function renderColorPreview() {
     document.querySelector("#settings-color-preview").replaceChildren(
-      buildDemoMessage(nameColorFor(pendingColor(), username), myShownBadge()));
+      buildDemoMessage(nameColorFor(pendingColor(), username, handle), myShownBadge()));
     const typed = !pendingChip && colorInput.value.trim();
     renderColorMoreButton();
     for (const chip of document.querySelectorAll("#settings-color-options .settings-chip[role='radio'], #settings-color-more .settings-chip")) {
@@ -1795,7 +1795,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   function renderBadgePreview() {
-    badgeDemo.replaceChildren(buildDemoMessage(nameColorFor(myColor, username), pendingBadge));
+    badgeDemo.replaceChildren(buildDemoMessage(nameColorFor(myColor, username, handle), pendingBadge));
 
     const unlocked = unlockedBadges();
     const option = badgeOptions.find((o) => o.value === pendingBadge);
@@ -1838,7 +1838,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     renderProfile(profilePreview, previewProfileData(), "preview", {
       isSelf: true,
       presets: nameColors,
-      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
+      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username, profile.handle)),
       renderBadges: profileBadge,
       renderEmoji: makeReactionEmoji,
     });
@@ -2568,7 +2568,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     return {
       self: handle,
       presets: window.NAME_COLORS,
-      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
+      decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username, profile.handle)),
       renderBadges: profileBadge,
       onMessage: messageFromProfile,
       onBlock: blockFromProfile,
@@ -2685,9 +2685,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("profileUpdated", targetUsername => refreshProfileView(targetUsername));
   socket.on("profileData", (data) => {
     if (!profileView) return;
-    if (data && !isProfileOpenFor(data.username)) return;
+    if (data && !isProfileOpenFor(data.handle ?? data.username)) return;
     const payload = data || { username: profileView.username, unavailable: true };
-    const isOwnProfile = payload.username.toLowerCase() === username?.toLowerCase();
+    const isOwnProfile = !!handle && payload.handle === handle;
     if (isOwnProfile && !payload.unavailable && !payload.blockedByMe) {
       myVerified = payload.verified;
       myRedVerified = payload.redVerified ?? false;
@@ -2996,7 +2996,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       const name = document.createElement("span");
       name.className = "search-result-name";
       name.textContent = message.username;
-      applyFlagColor(name, nameColorFor(message.color, message.username));
+      applyFlagColor(name, nameColorFor(message.color, message.username, message.handle));
       header.appendChild(name);
       const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
       const badge = makeVerificationBadge(shown, 12);
@@ -3103,7 +3103,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!message) return;
     const name = document.querySelector("#pinned-bar-name");
     name.textContent = message.username;
-    applyFlagColor(name, nameColorFor(message.color, message.username));
+    applyFlagColor(name, nameColorFor(message.color, message.username, message.handle));
     name.parentElement.querySelector(":scope > .badge-wrap")?.remove();
     const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
     const badge = makeVerificationBadge(shown, 12);
@@ -3452,7 +3452,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function isMe(name) { return !!handle && String(name).toLowerCase() === handle; }
 
   function privateSuccessor(members) {
-    const others = members.filter(m => !isMe(m.username));
+    const others = members.filter(m => !isMe(m.handle));
     const managers = others.filter(m => m.rank === "manager")
       .sort((a, b) => (a.promotedAt ?? 0) - (b.promotedAt ?? 0) || a.joinedAt - b.joinedAt);
     if (managers.length) return managers[0].username;
@@ -4106,7 +4106,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function applyMessageUpdate(message) {
     const li = document.querySelector(`li[data-id="${CSS.escape(message.id)}"]`);
     if (!li) return;
-    const color = nameColorFor(message.color, message.username);
+    const color = nameColorFor(message.color, message.username, message.handle);
     const content = li.querySelector(".msg-content");
     if (content) {
       const oldText = content.querySelector(":scope > .msg-text");
@@ -4197,8 +4197,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function canEditMessage(message) {
     if (currentPrivate) return !message.system && message.mine;
-    return !currentDm && !message.conversationId && !message.system && !!username &&
-      message.username?.toLowerCase() === username.toLowerCase();
+    return !currentDm && !message.conversationId && !message.system && !!handle &&
+      message.handle === handle;
   }
 
   socket.on("messageUpdated", (updated) => {
@@ -4269,7 +4269,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       const name = document.createElement("span");
       name.className = "reply-ref-username";
       if (rt.authorBlocked) name.classList.add("blocked-name");
-      else applyFlagColor(name, nameColorFor(rt.color, rt.username));
+      else applyFlagColor(name, nameColorFor(rt.color, rt.username, rt.handle));
       name.textContent = rt.username;
       ref.appendChild(name);
 
@@ -4711,18 +4711,19 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
     const profileUsername = data.profileUsername || data.handle || data.username;
     const ausername = data.authorBlocked ? "blocked" : data.username;
-    const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername);
+    const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername, data.handle);
 
     const isContinuation =
       displayPrefs.density !== "separate" &&
       lastMsgMeta &&
       lastMsgMeta.username === ausername &&
+      lastMsgMeta.handle === (data.handle ?? null) &&
       data.time - lastMsgMeta.time < 5 * 60 * 1000 &&
       !data.replyTo &&
       !data.via &&
       !lastMsgMeta.via;
 
-    lastMsgMeta = { username: ausername, time: data.time, via: data.via || null };
+    lastMsgMeta = { username: ausername, handle: data.handle ?? null, time: data.time, via: data.via || null };
 
     if (isContinuation) {
       const li = document.createElement("li");
@@ -4741,7 +4742,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       }
       li.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        openMessageContextMenu(li, data, ausername === username || isOwner);
+        openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner);
       });
       appendMessage(li);
       return;
@@ -4834,7 +4835,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
     li.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openMessageContextMenu(li, data, ausername === username || isOwner);
+      openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner);
     });
 
     appendMessage(li);
@@ -4933,7 +4934,7 @@ socket.on("messageDeleted", (messageId) => {
       const lastVisibleId = lastVisibleLi.dataset.id;
       const lastVisibleMsg = renderedHistory.find(m => m.id === lastVisibleId);
       if (lastVisibleMsg) {
-        lastMsgMeta = { username: lastVisibleMsg.username, time: lastVisibleMsg.time, via: lastVisibleMsg.via || null };
+        lastMsgMeta = { username: lastVisibleMsg.username, handle: lastVisibleMsg.handle ?? null, time: lastVisibleMsg.time, via: lastVisibleMsg.via || null };
       } else {
         lastMsgMeta = null;
       }
@@ -4957,6 +4958,7 @@ socket.on("messageDeleted", (messageId) => {
         
         const shouldStillBeContinuation = prevLi && prevMsg &&
           prevMsg.username === currentMsg.username &&
+          (prevMsg.handle ?? null) === (currentMsg.handle ?? null) &&
           currentMsg.time - prevMsg.time < 5 * 60 * 1000 &&
           !currentMsg.replyTo &&
           !currentMsg.via &&
@@ -4964,7 +4966,7 @@ socket.on("messageDeleted", (messageId) => {
         
         if (!shouldStillBeContinuation) {
           const nextSibling = currentLi.nextElementSibling;
-          const color = nameColorFor(currentMsg.color, currentMsg.username);
+          const color = nameColorFor(currentMsg.color, currentMsg.username, currentMsg.handle);
           
           const newLi = document.createElement("li");
           newLi.className = "msg";
@@ -5046,7 +5048,7 @@ socket.on("messageDeleted", (messageId) => {
           
           newLi.addEventListener("contextmenu", (e) => {
             e.preventDefault();
-            openMessageContextMenu(newLi, currentMsg, currentMsg.username === username || isOwner);
+            openMessageContextMenu(newLi, currentMsg, (!!handle && currentMsg.handle === handle) || isOwner);
           });
           
           currentLi.replaceWith(newLi);
@@ -5372,7 +5374,7 @@ socket.on("messageDeleted", (messageId) => {
     info.className = "ul-info";
     const nameEl = document.createElement("span");
     nameEl.className = "ul-name";
-    applyFlagColor(nameEl, nameColorFor(u.color, u.username));
+    applyFlagColor(nameEl, nameColorFor(u.color, u.username, u.handle));
     nameEl.textContent = u.username;
     info.appendChild(nameEl);
     if (u.isOwner)
@@ -5452,7 +5454,7 @@ socket.on("messageDeleted", (messageId) => {
 
   function renderPrivateMembers() {
     if (!currentPrivate) return;
-    onlineUsernames = privateMembers.map((m) => ({ handle: m.handle, name: m.username }));
+    onlineUsernames = privateMembers.filter((m) => m.handle).map((m) => ({ handle: m.handle, name: m.username }));
     renderUserlist(privateMembers.map((member) => {
       const self = isMe(member.handle);
       const presence = userPresence.get(member.handle);

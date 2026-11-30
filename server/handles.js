@@ -32,3 +32,16 @@ export function clerkHandleAction({ clerkHandle, email, holder }) {
   if (holder.email === email) return "same";
   return holder.confirmed ? "conflict" : "reassign";
 }
+
+export function isEmailTarget(input) {
+  const value = String(input ?? "").trim();
+  return value.includes("@") && !value.startsWith("@");
+}
+
+export function clerkHandleError(error, handle) {
+  const first = error?.errors?.[0];
+  const message = first?.longMessage || first?.message;
+  if (first?.code === "form_identifier_exists") return { status: 409, message: message || `the username "${handle}" is already taken` };
+  if (first && error.status === 422) return { status: 400, message: message || "that username isn't allowed" };
+  return { status: 503, message: "couldn't save your username right now, try again later" };
+}
