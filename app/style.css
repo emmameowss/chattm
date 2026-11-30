@@ -6027,7 +6027,7 @@ html.dm-view body::after {
 
 html.dm-view ul {
     right: 0;
-    top: 108px;
+    top: calc(var(--announcement-height, 0px) + 108px);
 }
 
 html.dm-view #composer-wrap {
@@ -6106,18 +6106,18 @@ html.dm-view #char-counter {
     }
 
     html.dm-enabled ul {
-        top: 95px;
+        top: calc(var(--announcement-height, 0px) + 95px);
     }
 
     html.dm-view #dm-header {
-        top: 95px;
+        top: calc(var(--announcement-height, 0px) + 95px);
         left: 0;
         height: 56px;
         padding: 5px 12px;
     }
 
     html.dm-view ul {
-        top: 151px;
+        top: calc(var(--announcement-height, 0px) + 151px);
     }
 }
 
@@ -6603,7 +6603,7 @@ html.dm-view #channel-header {
 }
 
 html:not(.dm-view) ul {
-    top: 96px;
+    top: calc(var(--announcement-height, 0px) + 96px);
 }
 
 #channel-header-name {
@@ -6909,7 +6909,7 @@ html:not(.dm-view) ul {
 
 #pinned-bar {
     position: fixed;
-    top: 96px;
+    top: calc(var(--announcement-height, 0px) + 96px);
     left: 180px;
     right: 180px;
     height: 36px;
@@ -6928,7 +6928,7 @@ html.dm-view #pinned-bar {
 }
 
 html.has-pin:not(.dm-view) ul {
-    top: 132px;
+    top: calc(var(--announcement-height, 0px) + 132px);
 }
 
 .pinned-bar-icon {
@@ -6993,22 +6993,22 @@ html.has-pin:not(.dm-view) ul {
 
 @media (max-width: 600px) {
     #pinned-bar {
-        top: 105px;
+        top: calc(var(--announcement-height, 0px) + 105px);
         left: 0;
         right: 0;
         padding: 0 8px 0 12px;
     }
 
     html.has-pin:not(.dm-view) ul {
-        top: 141px;
+        top: calc(var(--announcement-height, 0px) + 141px);
     }
 
     html.dm-enabled #pinned-bar {
-        top: 139px;
+        top: calc(var(--announcement-height, 0px) + 139px);
     }
 
     html.dm-enabled.has-pin:not(.dm-view) ul {
-        top: 175px;
+        top: calc(var(--announcement-height, 0px) + 175px);
     }
 
     #message-search.open #message-search-form input {
@@ -7023,14 +7023,14 @@ html.has-pin:not(.dm-view) ul {
     }
 
     html:not(.dm-view) ul {
-        top: 105px;
+        top: calc(var(--announcement-height, 0px) + 105px);
     }
 
     html.dm-enabled #channel-header {
-        top: 95px;
+        top: calc(var(--announcement-height, 0px) + 95px);
     }
 
     html.dm-enabled:not(.dm-view) ul {
-        top: 139px;
+        top: calc(var(--announcement-height, 0px) + 139px);
     }
 }
