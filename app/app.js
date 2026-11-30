@@ -977,7 +977,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (conversation) {
       renderDmPeer(conversation.peer);
       document.querySelector("#dm-block-status").textContent = conversation.blocked ? "messaging is blocked" : "";
-      onlineUsernames = conversation.blockedByMe || !conversation.peer.handle ? [] : [{ handle: conversation.peer.handle, name: conversation.peer.username }];
+      const peer = conversation.peer;
+      mentionCandidates = conversation.blockedByMe || !peer.handle ? [] : [{ handle: peer.handle, name: peer.username,
+        avatar: peer.avatar, color: peer.color, online: !!peer.online, status: peer.status, customStatus: peer.customStatus ?? null }];
     }
     updateTabTitle();
     renderBlockedUsers();
@@ -5343,14 +5345,167 @@ socket.on("messageDeleted", (messageId) => {
   });
 
   // user list client side stuff
-  let onlineUsernames = [];
+  let mentionCandidates = [];
+
+  function matchMentions(partial, limit) {
+    const lower = partial.toLowerCase();
+    const scored = [];
+    for (const candidate of mentionCandidates) {
+      const byHandle = candidate.handle.startsWith(lower);
+      const byName = !byHandle && String(candidate.name || "").toLowerCase().split(/[\s-]+/).some((word) => word.startsWith(lower));
+      if (byHandle || byName) scored.push({ candidate, rank: byHandle ? 0 : 1 });
+    }
+    scored.sort((a, b) => a.rank - b.rank ||
+      Number(b.candidate.online) - Number(a.candidate.online) ||
+      String(a.candidate.name).localeCompare(String(b.candidate.name)));
+    return scored.slice(0, limit).map((entry) => entry.candidate);
+  }
 
   function findUserByPrefix(partial) {
-    const lower = partial.toLowerCase();
-    if (!lower) return null;
-    return onlineUsernames.find((u) => u.handle.startsWith(lower) && u.handle !== lower) ??
-      onlineUsernames.find((u) => u.name.toLowerCase().startsWith(lower) && u.handle !== lower) ?? null;
+    if (!partial) return null;
+    return matchMentions(partial, 8).find((u) => u.handle !== partial.toLowerCase()) ?? null;
   }
+
+  const mentionPicker = document.createElement("div");
+  mentionPicker.id = "mention-picker";
+  mentionPicker.setAttribute("role", "listbox");
+  mentionPicker.setAttribute("aria-label", "people to mention");
+  mentionPicker.hidden = true;
+  document.body.appendChild(mentionPicker);
+  const mentionInput = document.querySelector("#message-input");
+  mentionInput.setAttribute("aria-autocomplete", "list");
+  mentionInput.setAttribute("aria-controls", "mention-picker");
+  mentionInput.setAttribute("aria-expanded", "false");
+  let mentionMatches = [];
+  let mentionActive = 0;
+
+  function activeCustomStatus(custom) {
+    if (!custom || (!custom.emoji && !custom.text)) return null;
+    if (custom.expiresAt != null && custom.expiresAt <= Date.now()) return null;
+    return custom;
+  }
+
+  function mentionRow(candidate, index) {
+    const row = document.createElement("div");
+    row.className = "mention-option" + (index === mentionActive ? " active" : "");
+    row.id = `mention-option-${index}`;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(index === mentionActive));
+    if (candidate.avatar) {
+      const img = document.createElement("img");
+      img.src = candidate.avatar;
+      img.alt = "";
+      img.className = "mention-avatar";
+      row.appendChild(img);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "mention-avatar mention-avatar-placeholder";
+      placeholder.textContent = (candidate.name || "?")[0];
+      placeholder.style.backgroundColor = `hsl(${nameHash(candidate.name || "?") % 360}, 55%, 38%)`;
+      row.appendChild(placeholder);
+    }
+    const name = document.createElement("span");
+    name.className = "mention-name";
+    name.textContent = candidate.name || candidate.handle;
+    row.appendChild(name);
+    if (isMe(candidate.handle)) {
+      const you = document.createElement("span");
+      you.className = "mention-you";
+      you.textContent = "(you)";
+      row.appendChild(you);
+    }
+    const presence = candidate.online ? candidate.status || "online" : "offline";
+    const dot = statusDot(presence);
+    dot.title = presence === "offline" ? "Offline" : statusLabel(presence);
+    row.appendChild(dot);
+    const handleEl = document.createElement("span");
+    handleEl.className = "mention-handle";
+    handleEl.textContent = `@${candidate.handle}`;
+    row.appendChild(handleEl);
+    const custom = activeCustomStatus(candidate.customStatus);
+    if (custom) {
+      const status = document.createElement("span");
+      status.className = "mention-status";
+      if (custom.emoji) status.appendChild(makeReactionEmoji(custom.emoji));
+      if (custom.text) status.appendChild(document.createTextNode(custom.text));
+      row.appendChild(status);
+    }
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    row.addEventListener("mouseenter", () => setMentionActive(index));
+    row.addEventListener("click", () => insertMention(candidate));
+    return row;
+  }
+
+  function renderMentionPicker() {
+    mentionPicker.replaceChildren(...mentionMatches.map(mentionRow));
+    mentionInput.setAttribute("aria-activedescendant", `mention-option-${mentionActive}`);
+  }
+
+  function setMentionActive(index) {
+    if (index === mentionActive) return;
+    mentionActive = index;
+    renderMentionPicker();
+    document.querySelector(`#mention-option-${index}`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  function openMentionPicker(partial) {
+    const matches = matchMentions(partial, 8);
+    if (!matches.length) {
+      closeMentionPicker();
+      return;
+    }
+    const same = matches.length === mentionMatches.length && matches.every((m, i) => m.handle === mentionMatches[i]?.handle);
+    if (!same) mentionActive = 0;
+    mentionMatches = matches;
+    renderMentionPicker();
+    mentionPicker.hidden = false;
+    mentionInput.setAttribute("aria-expanded", "true");
+  }
+
+  function closeMentionPicker() {
+    if (mentionPicker.hidden) return;
+    mentionPicker.hidden = true;
+    mentionMatches = [];
+    mentionActive = 0;
+    mentionInput.setAttribute("aria-expanded", "false");
+    mentionInput.removeAttribute("aria-activedescendant");
+  }
+
+  function insertMention(candidate) {
+    const cursor = mentionInput.selectionStart;
+    const before = mentionInput.value.slice(0, cursor);
+    const match = before.match(/@([a-zA-Z0-9_-]*)$/);
+    if (!match) return closeMentionPicker();
+    const start = cursor - match[1].length;
+    const after = mentionInput.value.slice(cursor).replace(/^[a-zA-Z0-9_-]*\s?/, "");
+    const inserted = `${candidate.handle} `;
+    mentionInput.value = mentionInput.value.slice(0, start) + inserted + after;
+    const caret = start + inserted.length;
+    mentionInput.setSelectionRange(caret, caret);
+    closeMentionPicker();
+    mentionInput.focus();
+    mentionInput.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  mentionInput.addEventListener("keydown", (event) => {
+    if (mentionPicker.hidden || !mentionMatches.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setMentionActive((mentionActive + step + mentionMatches.length) % mentionMatches.length);
+    } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      insertMention(mentionMatches[mentionActive]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeMentionPicker();
+    }
+  }, true);
+
+  mentionInput.addEventListener("blur", closeMentionPicker);
 
   function makeUserlistEntry(u) {
     const div = document.createElement("div");
@@ -5471,7 +5626,13 @@ socket.on("messageDeleted", (messageId) => {
 
   function renderPrivateMembers() {
     if (!currentPrivate) return;
-    onlineUsernames = privateMembers.filter((m) => m.handle).map((m) => ({ handle: m.handle, name: m.username }));
+    mentionCandidates = privateMembers.filter((m) => m.handle && !userPresence.get(m.handle)?.blockedByMe).map((m) => {
+      const presence = userPresence.get(m.handle);
+      const self = isMe(m.handle);
+      return { handle: m.handle, name: m.username, avatar: m.avatar, color: m.color,
+        online: self || !!presence?.online, status: self ? myStatus : presence?.status,
+        customStatus: self ? myCustomStatus : presence?.customStatus ?? null };
+    });
     renderUserlist(privateMembers.map((member) => {
       const self = isMe(member.handle);
       const presence = userPresence.get(member.handle);
@@ -5490,12 +5651,14 @@ socket.on("messageDeleted", (messageId) => {
   socket.on("userlist", (users) => {
     userPresence.clear();
     for (const u of users) {
-      if (u.handle) userPresence.set(u.handle, { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe });
+      if (u.handle) userPresence.set(u.handle, { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe, customStatus: u.customStatus ?? null });
     }
     if (currentDm || currentPrivate || switchingDm) return;
-    onlineUsernames = users
-      .filter((u) => u.online && !u.blockedByMe && u.handle)
-      .map((u) => ({ handle: u.handle, name: u.username }));
+    mentionCandidates = users
+      .filter((u) => !u.blockedByMe && u.handle)
+      .map((u) => ({ handle: u.handle, name: u.username, avatar: u.avatar, color: u.color,
+        online: !!u.online, status: u.status, customStatus: u.customStatus ?? null }));
+    if (!mentionPicker.hidden) mentionInput.dispatchEvent(new Event("input"));
     renderUserlist(users);
   });
 
@@ -5595,18 +5758,13 @@ socket.on("messageDeleted", (messageId) => {
     }
 
     const before = value.slice(0, cursor);
-    const mentionMatch = before.match(/@([a-zA-Z0-9_-]*)$/);
-    if (mentionMatch) {
-      const userMatch = findUserByPrefix(mentionMatch[1]);
-      if (userMatch) {
-        const full =
-          value.slice(0, cursor - mentionMatch[1].length) +
-          userMatch.handle + " " +
-          value.slice(cursor);
-        showSuggestion(`${userMatch.name} @${userMatch.handle}`, full);
-        return;
-      }
+    const mentionMatch = before.match(/(?:^|[^a-zA-Z0-9_-])@([a-zA-Z0-9_-]*)$/);
+    if (mentionMatch && !usernameCmdMatch) {
+      hideSuggestion();
+      openMentionPicker(mentionMatch[1]);
+      return;
     }
+    closeMentionPicker();
 
     // emoji shortcode autocomplete: match :partial before cursor
     const emojiMatch = before.match(/:([a-z0-9_-]*)$/);

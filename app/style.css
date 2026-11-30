@@ -3956,6 +3956,94 @@ a:hover {
     padding: 0 4px;
 }
 
+#mention-picker {
+    position: fixed;
+    bottom: 68px;
+    left: calc(var(--sidebar-width) + 16px);
+    width: min(460px, calc(100vw - var(--sidebar-width) - 32px));
+    max-height: 320px;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    padding: 4px;
+    z-index: 300;
+}
+
+#mention-picker[hidden] {
+    display: none;
+}
+
+html.replying #mention-picker {
+    bottom: 100px;
+}
+
+.mention-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.mention-option.active {
+    background: var(--pink-dim);
+}
+
+.mention-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    object-fit: cover;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #fff;
+}
+
+.mention-name {
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mention-you {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.mention-option .status-dot {
+    margin-right: 0;
+}
+
+.mention-handle {
+    color: var(--muted);
+    flex-shrink: 0;
+}
+
+.mention-status {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mention-status .reaction-emoji-img {
+    width: 16px;
+    height: 16px;
+}
+
 html.replying #bottom-hints {
     bottom: 100px;
 }
@@ -5725,6 +5813,12 @@ body.admin-page::after {
     #bottom-hints {
         bottom: 72px;
         left: 12px;
+    }
+
+    #mention-picker {
+        bottom: 72px;
+        left: 12px;
+        width: calc(100vw - 24px);
     }
 
     html.replying #bottom-hints {
