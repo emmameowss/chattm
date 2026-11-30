@@ -23,6 +23,34 @@ export function validateTheme(input, presetIds) {
   return { top: top.toLowerCase(), bottom: bottom.toLowerCase(), preset: null };
 }
 
+export const BACKGROUND_DIRECTIONS = ["180deg", "135deg", "90deg", "45deg", "radial"];
+
+export function validateCustomBackground(input) {
+  const custom = input && typeof input === "object" ? input : {};
+  const { colors, direction } = custom;
+  if (!Array.isArray(colors) || colors.length < 1 || colors.length > 5) throw new Error("Backgrounds need 1 to 5 colours");
+  if (!colors.every((color) => typeof color === "string" && HEX_COLOR.test(color))) {
+    throw new Error("Background colours must be hex like #aabbcc");
+  }
+  if (!BACKGROUND_DIRECTIONS.includes(direction)) throw new Error("Unknown background direction");
+  return { colors: colors.map((color) => color.toLowerCase()), direction };
+}
+
+export function validateBackground(input, presetIds) {
+  if (input === null || input === undefined) return null;
+  if (typeof input !== "object") throw new Error("Invalid background");
+  if (input.preset !== undefined) {
+    if (typeof input.preset !== "string" || !presetIds.has(input.preset)) throw new Error("Unknown background preset");
+    return { preset: input.preset };
+  }
+  return validateCustomBackground(input);
+}
+
+export function validateBackgroundStrength(input) {
+  if (!Number.isInteger(input) || input < 30 || input > 95) throw new Error("Strength must be between 30 and 95");
+  return input;
+}
+
 function clampFocus(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return 50;
   return Math.min(100, Math.max(0, Math.round(value)));

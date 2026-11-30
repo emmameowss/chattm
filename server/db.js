@@ -276,6 +276,15 @@ try {
   db.exec("ALTER TABLE user_settings ADD COLUMN allow_channel_invites INTEGER NOT NULL DEFAULT 1");
 } catch {}
 try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN background TEXT");
+} catch {}
+try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN background_strength INTEGER");
+} catch {}
+try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN saved_backgrounds TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
 } catch {}
 try {
@@ -1961,6 +1970,40 @@ export function getUserSettings(email) {
     badgeDisplay: row?.badge_display ?? null,
     allowChannelInvites: row ? !!row.allow_channel_invites : true,
   };
+}
+
+function parseJsonColumn(value, fallback) {
+  if (!value) return fallback;
+  try {
+    return JSON.parse(value) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function getBackgroundSettings(email) {
+  const row = db.prepare("SELECT background, background_strength, saved_backgrounds FROM user_settings WHERE email = ?").get(email);
+  const saved = parseJsonColumn(row?.saved_backgrounds, []);
+  return {
+    background: parseJsonColumn(row?.background, null),
+    strength: row?.background_strength ?? 70,
+    saved: Array.isArray(saved) ? saved : [],
+  };
+}
+
+export function setBackground(email, background) {
+  db.prepare(`INSERT INTO user_settings (email, background) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET background = excluded.background`).run(email, background ? JSON.stringify(background) : null);
+}
+
+export function setBackgroundStrength(email, strength) {
+  db.prepare(`INSERT INTO user_settings (email, background_strength) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET background_strength = excluded.background_strength`).run(email, strength);
+}
+
+export function setSavedBackgrounds(email, saved) {
+  db.prepare(`INSERT INTO user_settings (email, saved_backgrounds) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET saved_backgrounds = excluded.saved_backgrounds`).run(email, JSON.stringify(saved));
 }
 
 export function setBadgeDisplay(email, display) {

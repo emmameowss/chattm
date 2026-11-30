@@ -48,6 +48,10 @@ import {
   toggleReaction,
   getUserSettings,
   setUserSettings,
+  getBackgroundSettings,
+  setBackground,
+  setBackgroundStrength,
+  setSavedBackgrounds,
   exportUserData,
   deleteUserData,
   recordMcpUse,
@@ -151,10 +155,11 @@ import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
+const backgroundPresetIds = new Set([...themePresetIds, ...parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/backgrounds.js"), "utf8"))]);
 
 const httpServer = createServer();
 const io = new Server(httpServer, {
@@ -2707,6 +2712,48 @@ io.on("connection", (socket) => {
     }
     setUserSettings(socket.userEmail, next);
     return { settings: next };
+  });
+
+  const backgroundState = () => ({ settings: getBackgroundSettings(socket.userEmail) });
+  const backgroundError = (fn) => {
+    try {
+      return fn();
+    } catch (error) {
+      throw accountError(error.message);
+    }
+  };
+  const pushBackground = () => {
+    const state = backgroundState();
+    emitToUser(socket.userEmail, "backgroundSettings", state.settings);
+    return state;
+  };
+  ackHandler("getBackgroundSettings", () => backgroundState());
+  ackHandler("setBackground", ({ background }) => {
+    setBackground(socket.userEmail, backgroundError(() => validateBackground(background, backgroundPresetIds)));
+    return pushBackground();
+  });
+  ackHandler("setBackgroundStrength", ({ strength }) => {
+    setBackgroundStrength(socket.userEmail, backgroundError(() => validateBackgroundStrength(strength)));
+    return pushBackground();
+  });
+  ackHandler("saveCustomBackground", ({ id, colors, direction }) => {
+    const custom = backgroundError(() => validateCustomBackground({ colors, direction }));
+    const saved = getBackgroundSettings(socket.userEmail).saved;
+    if (id !== undefined) {
+      const index = saved.findIndex((entry) => entry.id === id);
+      if (index === -1) throw accountError("that background no longer exists");
+      saved[index] = { id, ...custom };
+    } else {
+      if (saved.length >= 10) throw accountError("you can save up to 10 backgrounds");
+      saved.push({ id: randomBytes(6).toString("hex"), ...custom });
+    }
+    setSavedBackgrounds(socket.userEmail, saved);
+    return { ...pushBackground(), id: id ?? saved[saved.length - 1].id };
+  });
+  ackHandler("deleteCustomBackground", ({ id }) => {
+    const saved = getBackgroundSettings(socket.userEmail).saved;
+    setSavedBackgrounds(socket.userEmail, saved.filter((entry) => entry.id !== id));
+    return pushBackground();
   });
 
   const mcpUrl = () => process.env.MCP_RESOURCE_URL ||
@@ -5756,7 +5803,11 @@ httpServer.on("request", async (req, res) => {
       return;
     }
     // authenticated, not banned, not in maintenance → fall through to index.html
-    const html = await renderPage("index.html", { CLERK_KEY: getClerkKey(req) });
+    const { background, strength } = getBackgroundSettings(user.email);
+    const html = await renderPage("index.html", {
+      CLERK_KEY: getClerkKey(req),
+      SITE_BACKGROUND: `<script>window.INITIAL_BACKGROUND = ${JSON.stringify({ background, strength }).replace(/</g, "\\u003c")}</script>`,
+    });
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
     res.end(html);
     return;

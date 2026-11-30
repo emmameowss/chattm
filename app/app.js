@@ -748,6 +748,271 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     accentGroup.appendChild(chip);
   }
   bindSegmented(accentGroup, () => displayPrefs.accent, (value) => setDisplayPref("accent", value));
+
+  const backgroundSolidsList = document.querySelector("#settings-background-solids");
+  const backgroundFlagsList = document.querySelector("#settings-background-flags");
+  const backgroundGradientsList = document.querySelector("#settings-background-gradients");
+  const backgroundSavedList = document.querySelector("#settings-background-saved");
+  const backgroundMoreButton = document.querySelector("#settings-background-more-toggle");
+  const backgroundMorePanel = document.querySelector("#settings-background-more");
+  const backgroundEditButton = document.querySelector("#settings-background-edit");
+  const backgroundNewButton = document.querySelector("#settings-background-new");
+  const backgroundEditorEl = document.querySelector("#settings-background-editor");
+  const backgroundPreview = document.querySelector("#settings-background-preview");
+  const backgroundStops = document.querySelector("#settings-background-stops");
+  const backgroundDeleteButton = document.querySelector("#settings-background-delete");
+  const backgroundStrengthInput = document.querySelector("#settings-background-strength");
+  const backgroundStrengthValue = document.querySelector("#settings-background-strength-value");
+  const backgroundHint = document.querySelector("#settings-background-hint");
+  let backgroundState = {
+    background: window.INITIAL_BACKGROUND?.background ?? null,
+    strength: window.INITIAL_BACKGROUND?.strength ?? 70,
+    saved: [],
+  };
+  let backgroundEditor = null;
+
+  const backgroundKey = (bg) => JSON.stringify(bg ? (bg.preset ? { preset: bg.preset } : { colors: bg.colors, direction: bg.direction }) : null);
+  const backgroundEmit = (event, payload) => new Promise((resolve) => socket.emit(event, payload, resolve));
+
+  function savedBackgroundInUse() {
+    const key = backgroundKey(backgroundState.background);
+    return backgroundState.saved.find((entry) => backgroundKey(entry) === key) || null;
+  }
+
+  function backgroundChip(bg, label) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.setAttribute("role", "radio");
+    chip.className = "settings-chip";
+    chip.dataset.backgroundKey = backgroundKey(bg);
+    const swatch = document.createElement("span");
+    swatch.className = "settings-chip-swatch";
+    swatch.style.background = window.backgroundCss(bg) || "var(--bg)";
+    chip.append(swatch, document.createTextNode(label));
+    chip.addEventListener("click", () => selectBackground(bg));
+    chip.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const chips = [...chip.parentElement.querySelectorAll("[data-background-key]")];
+      const step = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : -1;
+      const next = chips[(chips.indexOf(chip) + step + chips.length) % chips.length];
+      next.click();
+      next.focus();
+    });
+    return chip;
+  }
+
+  function syncBackgroundPicker() {
+    const key = backgroundKey(backgroundState.background);
+    const chips = [...document.querySelectorAll("#settings-background [data-background-key]")];
+    const anyActive = chips.some((chip) => chip.dataset.backgroundKey === key);
+    for (const chip of chips) {
+      const selected = chip.dataset.backgroundKey === key;
+      chip.classList.toggle("active", selected);
+      chip.setAttribute("aria-checked", String(selected));
+      chip.tabIndex = selected || (!anyActive && chip.dataset.backgroundKey === "null") ? 0 : -1;
+    }
+    const inMore = !!backgroundMorePanel.querySelector(".active");
+    backgroundMoreButton.classList.toggle("has-selection", inMore);
+    const saved = savedBackgroundInUse();
+    backgroundEditButton.parentElement.hidden = !backgroundState.background;
+    backgroundEditButton.querySelector("span").textContent = saved ? "edit" : "edit a copy";
+    backgroundStrengthInput.value = backgroundState.strength;
+    backgroundStrengthInput.disabled = !backgroundState.background;
+    backgroundStrengthValue.textContent = `${backgroundState.strength}%`;
+  }
+
+  function setBackgroundMoreOpen(open) {
+    backgroundMorePanel.hidden = !open;
+    backgroundMoreButton.setAttribute("aria-expanded", String(open));
+    backgroundMoreButton.querySelector("i").className = `ti ti-chevron-${open ? "up" : "down"}`;
+  }
+
+  function renderBackgroundPicker() {
+    backgroundSolidsList.replaceChildren(
+      backgroundChip(null, "none"),
+      ...(window.BACKGROUND_SOLIDS || []).map((solid) => backgroundChip({ preset: solid.value }, solid.label)),
+    );
+    const named = window.NAME_COLORS || [];
+    backgroundFlagsList.replaceChildren(
+      ...named.filter((color) => color.group === "main").map((color) => backgroundChip({ preset: color.value }, color.label)),
+      backgroundMoreButton,
+    );
+    const moreList = document.createElement("div");
+    moreList.className = "settings-chip-list";
+    moreList.setAttribute("role", "radiogroup");
+    moreList.setAttribute("aria-label", "more pride flags");
+    moreList.append(...named.filter((color) => color.group === "flags").map((color) => backgroundChip({ preset: color.value }, color.label)));
+    backgroundMorePanel.replaceChildren(moreList);
+    backgroundGradientsList.replaceChildren(
+      ...named.filter((color) => color.group === "gradients").map((color) => backgroundChip({ preset: color.value }, color.label)),
+    );
+    backgroundSavedList.replaceChildren(
+      ...backgroundState.saved.map((entry, index) => backgroundChip({ colors: entry.colors, direction: entry.direction }, `custom ${index + 1}`)),
+    );
+    backgroundNewButton.disabled = backgroundState.saved.length >= 10;
+    syncBackgroundPicker();
+  }
+
+  async function selectBackground(bg) {
+    const previous = backgroundState.background;
+    backgroundState.background = bg;
+    backgroundHint.textContent = "";
+    window.applySiteBackground(backgroundState);
+    syncBackgroundPicker();
+    const res = await backgroundEmit("setBackground", { background: bg });
+    if (res?.success) return;
+    backgroundState.background = previous;
+    window.applySiteBackground(backgroundState);
+    syncBackgroundPicker();
+    backgroundHint.textContent = res?.error || "background not saved";
+  }
+
+  function backgroundStartFrom(bg) {
+    if (!bg) return { colors: ["#8e2de2", "#ff6a88"], direction: "135deg" };
+    if (!bg.preset) return { colors: [...bg.colors], direction: bg.direction };
+    const solid = (window.BACKGROUND_SOLIDS || []).find((entry) => entry.value === bg.preset);
+    if (solid) return { colors: [solid.color], direction: "180deg" };
+    const gradient = (window.NAME_COLORS || []).find((entry) => entry.value === bg.preset)?.gradient || "";
+    const colors = (gradient.match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) || [])
+      .map((hex) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join("")}` : hex).toLowerCase())
+      .slice(0, 5);
+    return { colors: colors.length ? colors : ["#000000"], direction: "180deg" };
+  }
+
+  const syncBackgroundDirections = bindSegmented(
+    document.querySelector("#settings-background-directions"),
+    () => backgroundEditor?.direction,
+    (value) => {
+      backgroundEditor.direction = value;
+      previewBackgroundEditor();
+    },
+  );
+
+  function previewBackgroundEditor() {
+    const draft = { colors: backgroundEditor.colors, direction: backgroundEditor.direction };
+    backgroundPreview.style.background = window.backgroundCss(draft);
+    window.applySiteBackground({ background: draft, strength: backgroundState.strength });
+  }
+
+  function renderBackgroundStops() {
+    const items = backgroundEditor.colors.map((color, index) => {
+      const stop = document.createElement("div");
+      stop.className = "settings-background-stop";
+      const input = document.createElement("input");
+      input.type = "color";
+      input.value = color;
+      input.setAttribute("aria-label", `color ${index + 1}`);
+      input.addEventListener("input", () => {
+        backgroundEditor.colors[index] = input.value;
+        previewBackgroundEditor();
+      });
+      stop.appendChild(input);
+      if (backgroundEditor.colors.length > 1) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "settings-background-stop-remove";
+        remove.setAttribute("aria-label", `remove color ${index + 1}`);
+        remove.textContent = "×";
+        remove.addEventListener("click", () => {
+          backgroundEditor.colors.splice(index, 1);
+          renderBackgroundStops();
+        });
+        stop.appendChild(remove);
+      }
+      return stop;
+    });
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "settings-background-stop-add";
+    add.setAttribute("aria-label", "add color");
+    add.textContent = "+";
+    add.disabled = backgroundEditor.colors.length >= 5;
+    add.addEventListener("click", () => {
+      backgroundEditor.colors.push(backgroundEditor.colors[backgroundEditor.colors.length - 1]);
+      renderBackgroundStops();
+    });
+    backgroundStops.replaceChildren(...items, add);
+    previewBackgroundEditor();
+  }
+
+  function openBackgroundEditor(start) {
+    backgroundEditor = { colors: [...start.colors], direction: start.direction, id: start.id };
+    backgroundEditorEl.hidden = false;
+    backgroundDeleteButton.hidden = !start.id;
+    backgroundHint.textContent = "";
+    syncBackgroundDirections();
+    renderBackgroundStops();
+    backgroundStops.querySelector("input")?.focus();
+  }
+
+  function closeBackgroundEditor() {
+    backgroundEditor = null;
+    backgroundEditorEl.hidden = true;
+    window.applySiteBackground(backgroundState);
+    renderBackgroundPicker();
+  }
+
+  backgroundMoreButton.addEventListener("click", () => setBackgroundMoreOpen(backgroundMorePanel.hidden));
+  backgroundNewButton.addEventListener("click", () => openBackgroundEditor(backgroundStartFrom(null)));
+  backgroundEditButton.addEventListener("click", () => {
+    const saved = savedBackgroundInUse();
+    openBackgroundEditor(saved ? { ...saved } : backgroundStartFrom(backgroundState.background));
+  });
+  document.querySelector("#settings-background-cancel").addEventListener("click", closeBackgroundEditor);
+  document.querySelector("#settings-background-save").addEventListener("click", async () => {
+    const { colors, direction, id } = backgroundEditor;
+    const res = await backgroundEmit("saveCustomBackground", { ...(id ? { id } : {}), colors, direction });
+    if (!res?.success) {
+      backgroundHint.textContent = res?.error || "background not saved";
+      return;
+    }
+    backgroundState.saved = res.settings.saved;
+    const entry = res.settings.saved.find((item) => item.id === res.id);
+    closeBackgroundEditor();
+    if (entry) await selectBackground({ colors: entry.colors, direction: entry.direction });
+  });
+  backgroundDeleteButton.addEventListener("click", async () => {
+    const res = await backgroundEmit("deleteCustomBackground", { id: backgroundEditor.id });
+    if (!res?.success) {
+      backgroundHint.textContent = res?.error || "background not deleted";
+      return;
+    }
+    backgroundState.saved = res.settings.saved;
+    closeBackgroundEditor();
+  });
+  backgroundStrengthInput.addEventListener("input", () => {
+    backgroundStrengthValue.textContent = `${backgroundStrengthInput.value}%`;
+    document.documentElement.style.setProperty("--panel-alpha", String(backgroundStrengthInput.value / 100));
+  });
+  backgroundStrengthInput.addEventListener("change", async () => {
+    const strength = Number(backgroundStrengthInput.value);
+    const previous = backgroundState.strength;
+    backgroundState.strength = strength;
+    syncBackgroundPicker();
+    const res = await backgroundEmit("setBackgroundStrength", { strength });
+    if (res?.success) return;
+    backgroundState.strength = previous;
+    window.applySiteBackground(backgroundState);
+    syncBackgroundPicker();
+    backgroundHint.textContent = res?.error || "strength not saved";
+  });
+  socket.on("backgroundSettings", (settings) => {
+    backgroundState = settings;
+    if (!backgroundEditor) {
+      window.applySiteBackground(backgroundState);
+      renderBackgroundPicker();
+    }
+  });
+  backgroundEmit("getBackgroundSettings", {}).then((res) => {
+    if (!res?.success) return;
+    backgroundState = res.settings;
+    if (!backgroundEditor) {
+      window.applySiteBackground(backgroundState);
+      renderBackgroundPicker();
+    }
+  });
+  renderBackgroundPicker();
   bindSegmented(document.querySelector("#settings-text-size"), () => displayPrefs.textSize, (value) => setDisplayPref("textSize", value));
   bindSegmented(document.querySelector("#settings-density"), () => displayPrefs.density, (value) => setDisplayPref("density", value, true));
   bindPrefSwitch("setting-clock24", () => displayPrefs.clock24, (value) => setDisplayPref("clock24", value, true));

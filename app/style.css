@@ -173,6 +173,54 @@ html.reduce-motion *::after {
     scroll-behavior: auto !important;
 }
 
+html.has-bg:not(.high-contrast) {
+    --border: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+#site-bg {
+    display: none;
+}
+
+html.has-bg #site-bg {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--site-bg);
+    pointer-events: none;
+}
+
+html.has-bg #site-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--bg) calc(var(--panel-alpha) * 100%), transparent);
+}
+
+html.has-bg.high-contrast #site-bg::after {
+    background: var(--bg);
+}
+
+html.has-bg body,
+html.has-bg h1,
+html.has-bg #composer-wrap,
+html.has-bg #channels,
+html.has-bg #userlist,
+html.has-bg #dm-header,
+html.has-bg #channel-header {
+    background: transparent;
+}
+
+html.has-bg body::before,
+html.has-bg body::after {
+    top: 52px;
+}
+
+html.has-bg[style*="--announcement-height"] body::before,
+html.has-bg[style*="--announcement-height"] body::after {
+    top: calc(var(--announcement-height) + 52px);
+}
+
 html.hide-reactions .msg-reactions,
 html.hide-reactions .msg-hover-react,
 html.hide-reactions #ctx-react-btn {
@@ -6775,6 +6823,124 @@ html[data-density="compact"] .msg-content {
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+.settings-background {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.settings-background .settings-field-label {
+    margin-top: 4px;
+}
+
+.settings-background-yours {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.settings-background-yours .settings-chip-list:empty {
+    display: none;
+}
+
+#settings-panel .settings-background-new {
+    border-style: dashed;
+    border-color: var(--muted);
+    background: transparent;
+    color: var(--text);
+}
+
+#settings-panel .settings-background-new:hover {
+    border-color: var(--pink);
+    color: var(--pink);
+}
+
+.settings-background-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.settings-background-actions[hidden] {
+    display: none;
+}
+
+.settings-background-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.settings-background-editor[hidden] {
+    display: none;
+}
+
+.settings-background-preview {
+    height: 72px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.settings-background-stops {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.settings-background-stop {
+    position: relative;
+}
+
+.settings-background-stop input[type="color"] {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: none;
+    cursor: pointer;
+}
+
+.settings-background-stop-remove {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+}
+
+.settings-background-stop-add {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px dashed var(--muted);
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text);
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.settings-background-stop-add:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.settings-range-row input[type="range"]:disabled {
+    opacity: 0.4;
 }
 
 .settings-range-row {

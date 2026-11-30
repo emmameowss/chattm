@@ -4,6 +4,8 @@
         <script src="/confetti.js" defer></script>
         <script src="/verification-notifications.js"></script>
         <script src="/name-colors.js"></script>
+        <!--SITE_BACKGROUND-->
+        <script src="/backgrounds.js"></script>
         <script type="module" src="/announcement.js"></script>
         <meta charset="UTF-8" />
         <meta
@@ -38,6 +40,7 @@
         <meta name="theme-color" content="#F5A9B8" />
     </head>
     <body>
+        <div id="site-bg" aria-hidden="true"></div>
         <h1>chat™</h1>
         <form id="username-form">
             <button type="button" id="profile-btn"></button>
@@ -252,6 +255,50 @@
                             </div>
                             <h4 class="settings-subheading">accent color</h4>
                             <div id="settings-accent" class="settings-chip-list" role="radiogroup" aria-label="accent color"></div>
+                            <h4 class="settings-subheading">background</h4>
+                            <div id="settings-background" class="settings-background">
+                                <span class="settings-field-label">colors</span>
+                                <div id="settings-background-solids" class="settings-chip-list" role="radiogroup" aria-label="background colors"></div>
+                                <span class="settings-field-label">pride flags</span>
+                                <div id="settings-background-flags" class="settings-chip-list" role="radiogroup" aria-label="background pride flags">
+                                    <button type="button" id="settings-background-more-toggle" class="settings-chip settings-chip-more" aria-expanded="false" aria-controls="settings-background-more">more <i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+                                </div>
+                                <div id="settings-background-more" class="settings-color-more" hidden></div>
+                                <span class="settings-field-label">gradients</span>
+                                <div id="settings-background-gradients" class="settings-chip-list" role="radiogroup" aria-label="background gradients"></div>
+                                <span class="settings-field-label">yours</span>
+                                <div class="settings-background-yours">
+                                    <div id="settings-background-saved" class="settings-chip-list" role="radiogroup" aria-label="your backgrounds"></div>
+                                    <button type="button" id="settings-background-new" class="settings-chip settings-background-new"><i class="ti ti-plus" aria-hidden="true"></i> new</button>
+                                </div>
+                                <div class="settings-background-actions">
+                                    <button type="button" id="settings-background-edit" class="settings-quiet"><i class="ti ti-pencil" aria-hidden="true"></i> <span>edit a copy</span></button>
+                                </div>
+                                <div id="settings-background-editor" class="settings-background-editor" hidden>
+                                    <div id="settings-background-preview" class="settings-background-preview" aria-hidden="true"></div>
+                                    <span class="settings-field-label">colors (up to 5)</span>
+                                    <div id="settings-background-stops" class="settings-background-stops"></div>
+                                    <span class="settings-field-label">direction</span>
+                                    <div id="settings-background-directions" class="settings-segmented" role="radiogroup" aria-label="gradient direction">
+                                        <button type="button" role="radio" data-value="180deg" aria-label="top to bottom">↓</button>
+                                        <button type="button" role="radio" data-value="135deg" aria-label="diagonal">↘</button>
+                                        <button type="button" role="radio" data-value="90deg" aria-label="left to right">→</button>
+                                        <button type="button" role="radio" data-value="45deg" aria-label="up diagonal">↗</button>
+                                        <button type="button" role="radio" data-value="radial" aria-label="radial">◎</button>
+                                    </div>
+                                    <div class="settings-save-row">
+                                        <button type="button" id="settings-background-delete" class="settings-quiet" hidden>delete</button>
+                                        <button type="button" id="settings-background-cancel" class="settings-quiet">cancel</button>
+                                        <button type="button" id="settings-background-save" class="settings-primary">save</button>
+                                    </div>
+                                </div>
+                                <label class="settings-range-row">
+                                    <span class="settings-row-label">panel strength</span>
+                                    <input type="range" id="settings-background-strength" min="30" max="95" step="5" />
+                                    <span id="settings-background-strength-value" class="settings-hint"></span>
+                                </label>
+                                <p id="settings-background-hint" class="settings-hint" aria-live="polite"></p>
+                            </div>
                             <h4 class="settings-subheading">text size</h4>
                             <div id="settings-text-size" class="settings-segmented" role="radiogroup" aria-label="text size">
                                 <button type="button" role="radio" data-value="small">small</button>
