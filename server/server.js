@@ -5639,6 +5639,8 @@ httpServer.on("request", async (req, res) => {
     }
     return;
   }
+
+  if (!res.headersSent) sendJson(res, 404, { error: "not found" });
 });
 
 scheduleMaintenanceEnd();
