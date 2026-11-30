@@ -303,6 +303,19 @@ function buildStatus(data, handlers) {
   return status;
 }
 
+function buildProfileBadge(badge, handlers) {
+  const wrap = el("span", "profile-badge profile-custom-badge");
+  if (badge.emoji) {
+    const icon = el("span", "profile-custom-badge-emoji");
+    const node = handlers.renderEmoji ? handlers.renderEmoji(badge.emoji) : null;
+    if (node) icon.appendChild(node);
+    else icon.textContent = badge.emoji;
+    wrap.appendChild(icon);
+  }
+  wrap.appendChild(el("span", "profile-badge-label", badge.label));
+  return wrap;
+}
+
 export function renderProfile(root, data, mode, handlers = {}) {
   const presets = typeof window !== "undefined" ? window.NAME_COLORS : undefined;
   const list = handlers.presets || presets || [];
@@ -348,6 +361,7 @@ export function renderProfile(root, data, mode, handlers = {}) {
       const badgeRow = el("div", "profile-detail-badges");
       const node = handlers.renderBadges(data);
       if (node) badgeRow.appendChild(node);
+      for (const badge of data.profileBadges || []) badgeRow.appendChild(buildProfileBadge(badge, handlers));
       if (badgeRow.childNodes.length) details.appendChild(badgeRow);
     }
     if (!data.online && !isSelf) {

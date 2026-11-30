@@ -121,6 +121,10 @@ import {
   setCustomStatus,
   clearCustomStatus,
   clearExpiredCustomStatuses,
+  getProfileBadges,
+  countProfileBadges,
+  addProfileBadge,
+  removeProfileBadge,
   setLastSeen,
   getRecentUsers,
   getDbStats,
@@ -136,7 +140,7 @@ import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
@@ -1872,6 +1876,46 @@ function clearUserCustomStatus(actorEmail, targetEmail) {
   return clearCustomStatusFor(targetEmail);
 }
 
+const PROFILE_BADGE_LIMIT = 12;
+
+function profileBadgeTarget(actorEmail, targetEmail) {
+  const actorRole = getRole(actorEmail);
+  if (!["admin", "owner"].includes(actorRole)) throw actionError("forbidden", 403);
+  if (typeof targetEmail !== "string" || !targetEmail.trim()) throw actionError("email required");
+  const target = normalizeEmail(targetEmail);
+  if (target !== normalizeEmail(actorEmail) && (ROLE_VALUES[getRole(target)] || 0) >= (ROLE_VALUES[actorRole] || 0)) {
+    throw actionError("you can only change badges for users with a lower role", 403);
+  }
+  return target;
+}
+
+function publicProfileBadges(email) {
+  return getProfileBadges(email).map(({ id, label, emoji }) => ({ id, label, emoji }));
+}
+
+function addUserProfileBadge(actorEmail, targetEmail, input) {
+  const target = profileBadgeTarget(actorEmail, targetEmail);
+  let badge;
+  try {
+    badge = validateProfileBadge(input, { isValidEmoji: isValidReactionEmoji });
+  } catch (error) {
+    throw actionError(error.message);
+  }
+  if (countProfileBadges(target) >= PROFILE_BADGE_LIMIT) throw actionError(`a profile can have at most ${PROFILE_BADGE_LIMIT} badges`);
+  const id = addProfileBadge(target, badge, actorEmail);
+  announceProfileChange(target);
+  return { badge: { id, ...badge }, badges: getProfileBadges(target) };
+}
+
+function removeUserProfileBadge(actorEmail, targetEmail, id) {
+  const target = profileBadgeTarget(actorEmail, targetEmail);
+  if (!Number.isInteger(id)) throw actionError("badge id required");
+  const removed = removeProfileBadge(target, id);
+  if (!removed) throw actionError("badge not found", 404);
+  announceProfileChange(target);
+  return { badge: removed, badges: getProfileBadges(target) };
+}
+
 function customStatusFor(email, { includeHidden = false } = {}) {
   if (!email) return null;
   if (!includeHidden && isInvisible(email)) return null;
@@ -2687,6 +2731,7 @@ io.on("connection", (socket) => {
         banner: profile.bannerUrl ? { url: profile.bannerUrl, focusX: profile.bannerFocusX, focusY: profile.bannerFocusY } : null,
         theme: profile.themePreset || profile.themeTop ? { top: profile.themeTop, bottom: profile.themeBottom, preset: profile.themePreset } : null,
         customStatus: customStatusFor(email, { includeHidden: isOwnProfile }),
+        profileBadges: publicProfileBadges(email),
       });
     } catch (e) {
       console.error("getProfile error:", e);
@@ -3103,6 +3148,8 @@ const HTTP_ACTIONS = {
   "/admin/user/kick": { action: "user.kick", category: "moderation", targetField: "email", detailFields: ["reason"] },
   "/admin/user/mute": { action: "user.mute", category: "moderation", targetField: "email", detailFields: ["reason", "duration"] },
   "/admin/user/unmute": { action: "user.unmute", category: "moderation", targetField: "email" },
+  "/admin/user/badge/add": { action: "user.badge_add", category: "accounts", targetField: "email", detailFields: ["label", "emoji"] },
+  "/admin/user/badge/remove": { action: "user.badge_remove", category: "accounts", targetField: "email" },
   "/admin/user/custom-status/clear": { action: "user.custom_status_clear", category: "accounts", targetField: "email" },
   "/admin/user/role": { action: "user.role_change", category: "accounts", targetField: "email", detailFields: ["role"] },
   "/admin/user/revoke-session": { action: "user.session_revoke", category: "accounts", target: "account session", targetField: "email" },
@@ -4799,6 +4846,7 @@ httpServer.on("request", async (req, res) => {
           lastSeen: online ? null : profileData.lastSeen,
           customStatus: customStatusFor(targetEmail, { includeHidden: true }),
         },
+        profileBadges: getProfileBadges(targetEmail),
         moderationHistory: db.prepare(`SELECT id, occurred_at, actor_username, actor_role, action, outcome, details_json
           FROM action_logs WHERE target = ? COLLATE NOCASE AND category IN ('moderation', 'verification', 'accounts')
           ORDER BY occurred_at DESC, id DESC LIMIT 50`).all(targetEmail).map(row => {
@@ -4939,6 +4987,20 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/user/unmute" && req.method === "POST") {
     await adminAction(req, res, (sess, payload) => unmuteUser(sess.email, payload.email));
+    return;
+  }
+
+  if (url.pathname === "/admin/user/badge/add" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => addUserProfileBadge(sess.email, payload.email, payload));
+    return;
+  }
+
+  if (url.pathname === "/admin/user/badge/remove" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => {
+      const result = removeUserProfileBadge(sess.email, payload.email, payload.id);
+      req.actionAuditDetails = { label: result.badge.label, emoji: result.badge.emoji || undefined };
+      return result;
+    });
     return;
   }
 

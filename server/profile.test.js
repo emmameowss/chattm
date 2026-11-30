@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseThemePresetIds, validateTheme, validateFocus, canViewProfile, imageTypeOf, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
+import { parseThemePresetIds, validateTheme, validateFocus, canViewProfile, imageTypeOf, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge } from "./profile.js";
 
 const ids = parseThemePresetIds('{ value: "flag:trans", x }, { value: "gradient:ice" }');
 
@@ -111,4 +111,33 @@ test("activeCustomStatus returns a status that never expires", () => {
 test("activeCustomStatus returns null for an empty status", () => {
   assert.equal(activeCustomStatus({ customStatusEmoji: null, customStatusText: null, customStatusExpires: null }, statusNow), null);
   assert.equal(activeCustomStatus(null, statusNow), null);
+});
+
+const anyEmoji = { isValidEmoji: (emoji) => emoji === "⭐" || emoji === ":cat:" };
+
+test("validateProfileBadge trims and collapses the label", () => {
+  assert.deepEqual(validateProfileBadge({ label: "  early   supporter ", emoji: " ⭐ " }, anyEmoji), { label: "early supporter", emoji: "⭐" });
+});
+
+test("validateProfileBadge allows a badge without an emoji", () => {
+  assert.deepEqual(validateProfileBadge({ label: "artist" }, anyEmoji), { label: "artist", emoji: "" });
+});
+
+test("validateProfileBadge requires a short label", () => {
+  assert.throws(() => validateProfileBadge({ label: "   " }, anyEmoji), /needs a label/);
+  assert.throws(() => validateProfileBadge({ label: "x".repeat(33) }, anyEmoji), /at most 32/);
+});
+
+test("validateProfileBadge rejects unknown emoji", () => {
+  assert.throws(() => validateProfileBadge({ label: "artist", emoji: "nope" }, anyEmoji), /single emoji/);
+});
+
+test("validateProfileBadge refuses verification lookalikes", () => {
+  for (const label of ["verified", "Red Verified", "chat™ owner", "OWNER", "v e r i f i e d", "unverified-ish"]) {
+    assert.throws(() => validateProfileBadge({ label }, anyEmoji), /verification/, label);
+  }
+});
+
+test("validateProfileBadge rejects non-string input", () => {
+  assert.throws(() => validateProfileBadge({ label: 5 }, anyEmoji), /invalid badge/);
 });

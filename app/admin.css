@@ -2369,6 +2369,201 @@ body.admin-page input {
     border-color: var(--border);
 }
 
+.admin-users-page .admin-profile-badge-form {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    margin-top: 14px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.admin-users-page .admin-profile-badge-form input {
+    width: 100%;
+    height: 40px;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+}
+
+.admin-users-page .admin-profile-badge-form input:focus {
+    border-color: var(--pink);
+    outline: none;
+}
+
+.admin-users-page .admin-profile-badge-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 96px;
+    padding: 16px;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+}
+
+.admin-users-page .admin-profile-badge-preview-label {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+}
+
+.admin-users-page .admin-profile-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--pink-dim);
+    color: var(--text);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.admin-users-page .admin-profile-badge-pill.empty {
+    color: var(--muted);
+}
+
+.admin-users-page .admin-profile-badge-emoji {
+    font-size: 15px;
+    line-height: 1;
+}
+
+.admin-users-page .admin-profile-badge-emoji-row {
+    display: flex;
+    gap: 8px;
+}
+
+.admin-users-page .admin-profile-badge-emoji-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.admin-users-page .admin-profile-badge-emoji-toggle {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 18px;
+}
+
+.admin-users-page .admin-profile-badge-emoji-toggle[aria-expanded="true"] {
+    border-color: var(--pink);
+    color: var(--pink);
+}
+
+.admin-users-page .admin-profile-badge-emoji-toggle .admin-profile-badge-emoji {
+    font-size: 20px;
+}
+
+.admin-users-page .admin-profile-badge-emoji img {
+    display: block;
+    width: 1.1em;
+    height: 1.1em;
+    object-fit: contain;
+}
+
+.admin-users-page .admin-profile-badge-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.admin-users-page .admin-badge-emoji-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+}
+
+.admin-users-page .admin-badge-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 34px);
+    gap: 3px;
+}
+
+.admin-users-page .admin-badge-emoji-empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.admin-users-page .admin-badge-emoji-custom {
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.admin-users-page .admin-badge-emoji-grid button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    font-size: 20px;
+}
+
+.admin-users-page .admin-badge-emoji-grid button[hidden] {
+    display: none;
+}
+
+.admin-users-page .admin-badge-emoji-grid button:hover,
+.admin-users-page .admin-badge-emoji-grid button:focus-visible {
+    background: var(--border);
+}
+
+.admin-users-page .admin-badge-emoji-grid img {
+    width: 22px;
+    height: 22px;
+}
+
+.admin-users-page .admin-profile-badge-form .admin-badge-emoji-search {
+    height: 34px;
+}
+
+.admin-users-page .admin-profile-badge-help {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.admin-users-page .admin-profile-badge-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 13px;
+}
+
+.admin-users-page .admin-profile-badge-error:empty {
+    display: none;
+}
+
+.admin-users-page .admin-profile-badge-form .admin-detail-actions {
+    justify-content: flex-end;
+}
+
 .admin-users-page .admin-directory-badge.red-verified {
     color: var(--danger);
     border-color: #5c2c2c;

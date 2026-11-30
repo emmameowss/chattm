@@ -263,6 +263,20 @@ clears a user's custom status. refuses equal-or-higher targets
 
 **requires:** mod/admin/owner
 
+### `POST /admin/user/badge/add`
+adds a profile badge shown only under details on the user's full profile. labels are 1–32 characters and can't look like a verification badge; the emoji is optional (one unicode emoji or an existing `:custom:` one). at most 12 per user. admins can badge themselves or lower roles
+
+**body:** `{ "email": string, "label": string, "emoji"?: string }`
+
+**requires:** admin/owner
+
+### `POST /admin/user/badge/remove`
+removes one profile badge by id
+
+**body:** `{ "email": string, "id": number }`
+
+**requires:** admin/owner
+
 ### `POST /admin/user/role`
 writes the role locally and back to clerk `publicMetadata.role`. admins can only set `user` or `mod`, only an owner can set or remove `owner`, and nobody can change their own
 

@@ -182,6 +182,17 @@ db.exec(`
     snapshot_json TEXT NOT NULL DEFAULT '{}'
   );
 
+  CREATE TABLE IF NOT EXISTS profile_badges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    label TEXT NOT NULL,
+    emoji TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    created_by TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS profile_badges_email ON profile_badges (email);
+
   CREATE TABLE IF NOT EXISTS report_notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     report_id INTEGER NOT NULL,
@@ -1175,6 +1186,35 @@ export function setProfileTheme(email, { top = null, bottom = null, preset = nul
 
 export function setCustomStatus(email, { emoji = "", text = "", expiresAt = null }) {
   stmts.setCustomStatus.run(email, emoji || null, text || null, expiresAt);
+}
+
+const profileBadgeStmts = {
+  list: db.prepare("SELECT id, label, emoji, created_at, created_by FROM profile_badges WHERE email = ? ORDER BY id"),
+  count: db.prepare("SELECT COUNT(*) AS count FROM profile_badges WHERE email = ?"),
+  add: db.prepare("INSERT INTO profile_badges (email, label, emoji, created_at, created_by) VALUES (?, ?, ?, ?, ?)"),
+  get: db.prepare("SELECT id, label, emoji FROM profile_badges WHERE id = ? AND email = ?"),
+  remove: db.prepare("DELETE FROM profile_badges WHERE id = ? AND email = ?"),
+};
+
+export function getProfileBadges(email) {
+  return profileBadgeStmts.list.all(email).map(row => ({
+    id: row.id, label: row.label, emoji: row.emoji, createdAt: row.created_at, createdBy: row.created_by,
+  }));
+}
+
+export function countProfileBadges(email) {
+  return profileBadgeStmts.count.get(email).count;
+}
+
+export function addProfileBadge(email, { label, emoji }, createdBy) {
+  return Number(profileBadgeStmts.add.run(email, label, emoji, Date.now(), createdBy).lastInsertRowid);
+}
+
+export function removeProfileBadge(email, id) {
+  const badge = profileBadgeStmts.get.get(id, email);
+  if (!badge) return null;
+  profileBadgeStmts.remove.run(id, email);
+  return badge;
 }
 
 export function clearCustomStatus(email) {

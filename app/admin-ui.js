@@ -288,6 +288,7 @@
 
   document.addEventListener('keydown', event => {
     if (activeDialog) {
+      if (event.key === 'Escape' && event.target.closest?.('[data-handles-escape]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();

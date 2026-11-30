@@ -20,6 +20,8 @@ const pageSize = 50;
 const pendingActions = new Set();
 let uRole = 'user';
 let ownEmail = null;
+let badgeDraft = null;
+let customEmoji = {};
 let usersData = [];
 let selectedUser = null;
 let activeView = 'all';
@@ -260,6 +262,7 @@ async function readJson(url, options) {
 
 function openUser(user, trigger) {
   activeDetailTab = 'profile';
+  if (badgeDraft?.email !== user.email) badgeDraft = null;
   selectedUser = user;
   document.querySelectorAll('.admin-directory-row').forEach(row => row.classList.toggle('selected', row.dataset.email === user.email));
   trigger?.focus();
@@ -491,6 +494,43 @@ function renderDetail(user) {
     verification.append(row);
   });
   panels.profile.append(verification);
+
+  const badgesPermitted = ['admin', 'owner'].includes(uRole) &&
+    (user.email === ownEmail || roleValues[user.role || 'user'] < roleValues[uRole]);
+  const profileBadges = section('profile badges', badgesPermitted
+    ? 'extra badges shown under details on this user\'s full profile. they never appear next to their name and can\'t be verification badges.'
+    : 'profile badges can be changed for users with a lower role than yours.');
+  const profileBadgeList = user.profileBadges || [];
+  if (!profileBadgeList.length) profileBadges.append(element('p', '', 'no profile badges.'));
+  for (const entry of profileBadgeList) {
+    const row = element('div', 'admin-verification-row');
+    const info = element('div', 'admin-verification-info');
+    const name = element('strong', 'admin-profile-badge-name');
+    if (entry.emoji) name.append(badgeEmoji(entry.emoji));
+    name.append(document.createTextNode(entry.label));
+    info.append(name);
+    if (entry.createdAt) info.append(element('span', 'admin-user-timeline-meta', `added ${formatDate(entry.createdAt)}`));
+    const controls = element('div', 'admin-verification-controls');
+    const remove = button('remove', 'trash', btn => removeProfileBadge(user, entry, btn), 'destructive');
+    remove.setAttribute('aria-label', `remove the ${entry.label} badge`);
+    remove.disabled = !badgesPermitted;
+    controls.append(remove);
+    row.append(info, controls);
+    profileBadges.append(row);
+  }
+  const badgeLimitReached = profileBadgeList.length >= 12;
+  if (badgeDraft?.email === user.email && badgesPermitted && !badgeLimitReached) {
+    profileBadges.append(profileBadgeForm(user));
+  } else {
+    const badgeActions = element('div', 'admin-detail-actions');
+    const addBadge = button('add badge', 'award', () => openProfileBadgeForm(user), 'positive');
+    addBadge.id = 'admin-add-profile-badge';
+    addBadge.disabled = !badgesPermitted || badgeLimitReached;
+    badgeActions.append(addBadge);
+    profileBadges.append(badgeActions);
+    if (badgesPermitted && badgeLimitReached) profileBadges.append(element('p', '', 'this user has the maximum of 12 badges.'));
+  }
+  panels.profile.append(profileBadges);
 
   const moderation = section('quick actions');
   if (user.banned) moderationNotice(moderation, 'chat ban active', user.banReason, 'danger');
@@ -733,6 +773,222 @@ function namedColorLabel(color) {
   return color.value.startsWith('flag:') ? `${color.label} flag` : `${color.label} gradient`;
 }
 
+function openProfileBadgeForm(user) {
+  badgeDraft = { email: user.email, label: '', emoji: '', error: '', busy: false };
+  renderDetail(selectedUser);
+  document.getElementById('admin-profile-badge-label')?.focus();
+}
+
+function closeProfileBadgeForm() {
+  badgeDraft = null;
+  if (selectedUser) renderDetail(selectedUser);
+  document.getElementById('admin-add-profile-badge')?.focus();
+}
+
+function badgeEmoji(value) {
+  const wrap = element('span', 'admin-profile-badge-emoji');
+  if (Object.hasOwn(customEmoji, value)) {
+    const img = element('img');
+    img.src = customEmoji[value];
+    img.alt = value;
+    wrap.append(img);
+  } else wrap.textContent = value;
+  return wrap;
+}
+
+function badgeEmojiPicker(onPick) {
+  const panel = element('div', 'admin-badge-emoji-picker');
+  panel.id = 'admin-badge-emoji-picker';
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-label', 'choose a badge emoji');
+  const choice = (value, label) => {
+    const btn = button('', '', () => onPick(value));
+    btn.dataset.focusKey = `emoji ${value}`;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.append(badgeEmoji(value));
+    return btn;
+  };
+  const shortcodes = Object.keys(customEmoji).sort();
+  if (!shortcodes.length) panel.append(element('p', 'admin-badge-emoji-empty', 'no custom emoji yet. type an emoji in the field instead.'));
+  else {
+    const search = element('input', 'admin-badge-emoji-search');
+    search.id = 'admin-badge-emoji-search';
+    search.type = 'search';
+    search.placeholder = 'search custom emoji';
+    search.autocomplete = 'off';
+    search.setAttribute('aria-label', 'search custom emoji');
+    const custom = element('div', 'admin-badge-emoji-grid admin-badge-emoji-custom');
+    const buttons = shortcodes.map(shortcode => {
+      const btn = choice(shortcode, shortcode);
+      btn.dataset.shortcode = shortcode.toLowerCase();
+      custom.append(btn);
+      return btn;
+    });
+    search.addEventListener('input', () => {
+      const query = search.value.trim().toLowerCase().replaceAll(':', '');
+      for (const btn of buttons) btn.hidden = !!query && !btn.dataset.shortcode.includes(query);
+    });
+    search.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      buttons.find(btn => !btn.hidden)?.click();
+    });
+    panel.append(search, custom);
+  }
+  return panel;
+}
+
+function profileBadgePreview() {
+  const pill = element('span', 'admin-profile-badge-pill');
+  if (badgeDraft.emoji.trim()) pill.append(badgeEmoji(badgeDraft.emoji.trim()));
+  pill.append(element('span', '', badgeDraft.label.replace(/\s+/g, ' ').trim() || 'badge label'));
+  pill.classList.toggle('empty', !badgeDraft.label.trim());
+  return pill;
+}
+
+function profileBadgeForm(user) {
+  const form = element('form', 'admin-profile-badge-form');
+  form.noValidate = true;
+  form.dataset.handlesEscape = '';
+  const preview = element('div', 'admin-profile-badge-preview');
+  preview.setAttribute('aria-hidden', 'true');
+  preview.append(element('span', 'admin-profile-badge-preview-label', 'preview'), profileBadgePreview());
+
+  const labelField = element('label', 'admin-users-filter', 'label');
+  const label = element('input');
+  label.id = 'admin-profile-badge-label';
+  label.placeholder = 'early supporter';
+  label.maxLength = 32;
+  label.autocomplete = 'off';
+  label.required = true;
+  label.value = badgeDraft.label;
+  labelField.append(label);
+
+  const emojiField = element('div', 'admin-users-filter');
+  const emojiLabel = element('label', '', 'emoji (optional)');
+  emojiLabel.htmlFor = 'admin-profile-badge-emoji';
+  const emojiRow = element('div', 'admin-profile-badge-emoji-row');
+  const emoji = element('input');
+  emoji.id = 'admin-profile-badge-emoji';
+  emoji.placeholder = '⭐ or :custom_emoji:';
+  emoji.maxLength = 32;
+  emoji.autocomplete = 'off';
+  emoji.value = badgeDraft.emoji;
+  const pickerToggle = button('', '', () => {
+    badgeDraft.pickerOpen = !badgeDraft.pickerOpen;
+    renderPicker();
+    if (badgeDraft.pickerOpen) (document.getElementById('admin-badge-emoji-search') || picker?.querySelector('button'))?.focus();
+  }, 'admin-profile-badge-emoji-toggle');
+  pickerToggle.id = 'admin-profile-badge-emoji-toggle';
+  pickerToggle.setAttribute('aria-controls', 'admin-badge-emoji-picker');
+  const renderToggle = () => {
+    const value = emoji.value.trim();
+    if (value) pickerToggle.replaceChildren(badgeEmoji(value));
+    else {
+      const icon = element('i', 'ti ti-mood-smile');
+      icon.setAttribute('aria-hidden', 'true');
+      pickerToggle.replaceChildren(icon);
+    }
+    pickerToggle.setAttribute('aria-label', badgeDraft.pickerOpen ? 'close emoji picker' : 'choose an emoji');
+    pickerToggle.setAttribute('aria-expanded', String(!!badgeDraft.pickerOpen));
+  };
+  let picker = null;
+  const renderPicker = () => {
+    picker?.remove();
+    picker = badgeDraft.pickerOpen ? badgeEmojiPicker(value => {
+      emoji.value = value;
+      badgeDraft.pickerOpen = false;
+      sync();
+      renderPicker();
+      pickerToggle.focus();
+    }) : null;
+    if (picker) emojiField.append(picker);
+    renderToggle();
+  };
+  emojiRow.append(pickerToggle, emoji);
+  emojiField.append(emojiLabel, emojiRow);
+
+  const help = element('p', 'admin-profile-badge-help',
+    'up to 32 characters. shown under details on the full profile, never next to the name. verification-style labels are refused.');
+  const error = element('p', 'admin-profile-badge-error', badgeDraft.error);
+  error.setAttribute('role', 'alert');
+
+  const actions = element('div', 'admin-detail-actions');
+  const cancel = button('cancel', 'x', () => closeProfileBadgeForm());
+  cancel.id = 'admin-profile-badge-cancel';
+  const submit = button('add badge', 'award', null, 'positive');
+  submit.id = 'admin-profile-badge-submit';
+  submit.type = 'submit';
+  actions.append(cancel, submit);
+
+  const sync = () => {
+    badgeDraft.label = label.value;
+    badgeDraft.emoji = emoji.value;
+    badgeDraft.error = '';
+    error.textContent = '';
+    preview.lastElementChild.replaceWith(profileBadgePreview());
+    submit.disabled = badgeDraft.busy || !label.value.trim();
+    renderToggle();
+  };
+  label.addEventListener('input', sync);
+  emoji.addEventListener('input', sync);
+  form.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (badgeDraft.pickerOpen) {
+      badgeDraft.pickerOpen = false;
+      renderPicker();
+      pickerToggle.focus();
+    } else closeProfileBadgeForm();
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (badgeDraft.busy) return;
+    if (!label.value.trim()) {
+      error.textContent = badgeDraft.error = 'enter a badge label';
+      label.focus();
+      return;
+    }
+    badgeDraft.busy = true;
+    submit.disabled = true;
+    submit.setAttribute('aria-busy', 'true');
+    try {
+      await readJson('/admin/user/badge/add', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: user.email, label: label.value, emoji: emoji.value }) });
+      badgeDraft = null;
+      showToast('profile badge added', 'success');
+      requestUsers();
+      if (drawer.open && selectedUser?.email === user.email) await loadUser(selectedUser);
+      document.getElementById('admin-add-profile-badge')?.focus();
+    } catch (failure) {
+      if (!badgeDraft) return;
+      badgeDraft.busy = false;
+      badgeDraft.error = failure.message;
+      if (!form.isConnected) {
+        if (drawer.open && selectedUser?.email === user.email) renderDetail(selectedUser);
+        return;
+      }
+      error.textContent = failure.message;
+      submit.disabled = false;
+      submit.removeAttribute('aria-busy');
+      (/emoji/.test(failure.message) ? emoji : label).focus();
+    }
+  });
+  submit.disabled = badgeDraft.busy || !label.value.trim();
+  if (badgeDraft.busy) submit.setAttribute('aria-busy', 'true');
+
+  renderPicker();
+  form.append(preview, labelField, emojiField, help, error, actions);
+  return form;
+}
+
+async function removeProfileBadge(user, entry, btn) {
+  if (!await showModal({ message: `remove the "${entry.label}" badge from ${user.username}?`, confirmLabel: 'remove' })) return;
+  await performAction('/admin/user/badge/remove', { email: user.email, id: entry.id }, btn, 'profile badge removed', user);
+}
+
 async function changeUserColor(user, btn) {
   const isNamed = namedColors.some(color => color.value === user.color);
   const choice = await showModal({ message: `change ${user.username}'s name color`,
@@ -940,6 +1196,12 @@ socket.on('adminUserlist', response => {
   }
 });
 socket.on('adminUsersChanged', requestUsers);
+for (const name of ['emoji', 'emojiUpdate']) {
+  socket.on(name, map => {
+    customEmoji = map && typeof map === 'object' ? map : {};
+    if (drawer.open && selectedUser?.messageCount !== undefined) renderDetail(selectedUser);
+  });
+}
 socket.on('connect', requestUsers);
 socket.on('disconnect', () => { finishRefresh(); showDirectoryState('connection lost', 'reconnecting to the server…', true); });
 socket.on('connect_error', () => { finishRefresh(); showDirectoryState('could not connect', 'check your connection or sign in again.', true); });

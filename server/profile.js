@@ -85,3 +85,26 @@ export function activeCustomStatus(profile, now) {
   if (expiresAt !== null && expiresAt <= now) return null;
   return { emoji, text, expiresAt };
 }
+
+const PROFILE_BADGE_MAX_LABEL = 32;
+const RESERVED_BADGE_LABELS = new Set(["verified", "redverified", "owner", "chatowner", "chattmowner", "verification", "verifiedowner"]);
+
+function reservedBadgeKey(label) {
+  return label.toLowerCase().normalize("NFKD").replace(/[^a-z]/g, "");
+}
+
+export function validateProfileBadge(input, { isValidEmoji }) {
+  const badge = input && typeof input === "object" ? input : {};
+  const rawLabel = badge.label ?? "";
+  const rawEmoji = badge.emoji ?? "";
+  if (typeof rawLabel !== "string" || typeof rawEmoji !== "string") throw new Error("invalid badge");
+  const label = rawLabel.replace(/\s+/g, " ").trim();
+  const emoji = rawEmoji.trim();
+  if (!label) throw new Error("a badge needs a label");
+  if (label.length > PROFILE_BADGE_MAX_LABEL) throw new Error(`badge labels must be at most ${PROFILE_BADGE_MAX_LABEL} characters`);
+  if (RESERVED_BADGE_LABELS.has(reservedBadgeKey(label)) || /verif/i.test(label)) {
+    throw new Error("profile badges can't be verification badges");
+  }
+  if (emoji && !isValidEmoji(emoji)) throw new Error("use a single emoji or an existing :custom: emoji");
+  return { label, emoji };
+}

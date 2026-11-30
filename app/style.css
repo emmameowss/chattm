@@ -2995,6 +2995,22 @@ html.light .profile {
     font-size: 12px;
 }
 
+.profile-custom-badge-emoji {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.profile-custom-badge-emoji .reaction-emoji-img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+}
+
 .profile-last-seen {
     margin-top: 8px;
     font-size: 13px;
