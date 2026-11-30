@@ -85,9 +85,14 @@ import {
   getLastIpByEmail,
   getStoredUsername,
   saveUsername,
-  getEmailByUsername,
-  searchUsernames,
-  isUsernameTaken,
+  getEmailByHandle,
+  searchHandles,
+  getHandle,
+  getHandleRecord,
+  getHandleHolder,
+  isHandleTaken,
+  saveHandle,
+  ensureHandle,
   getAvatar,
   setAvatar,
   deleteAvatar,
@@ -128,6 +133,7 @@ import {
 import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
+import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction } from "./handles.js";
 import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
@@ -396,8 +402,7 @@ const commands = {
         return;
       }
       if (!target.includes("@")) {
-        target =
-          findSocketByUsername(target)?.userEmail ?? getEmailByUsername(target);
+        target = getEmailByHandle(target);
         if (!target) {
           recordStaffAction(socket, "ban", { target: args[0] || null, outcome: "failed", details: { reason: banReason, failure: "target user not found" } });
           socket.emit("commandError", `no user found with username ${args[0]}`, 'error');
@@ -442,7 +447,7 @@ const commands = {
         socket.emit("commandError", "usage: /kick <username> [reason]", 'error');
         return;
       }
-      const target = findSocketByUsername(targetUsername);
+      const target = findSocketByHandle(targetUsername);
       if (!target) {
         recordStaffAction(socket, "kick", { target: targetUsername, outcome: "failed", details: { reason: kickReason, failure: "target user is not online" } });
         socket.emit(
@@ -471,7 +476,7 @@ const commands = {
       const durationStr = args[1];
       const muteReason = args.slice(2).join(" ") || "no reason given";
       const targetEmail =
-        findSocketByUsername(targetUsername)?.userEmail ?? null;
+        findSocketByHandle(targetUsername)?.userEmail ?? null;
       if (!targetEmail) {
         recordStaffAction(socket, "mute", { target: targetUsername || null, outcome: "failed", details: { reason: muteReason, failure: "target user is not online" } });
         socket.emit(
@@ -513,7 +518,7 @@ const commands = {
     run: (socket, rest) => {
       const targetUsername = rest;
       const targetEmail =
-        findSocketByUsername(targetUsername)?.userEmail ?? null;
+        findSocketByHandle(targetUsername)?.userEmail ?? null;
       if (!targetEmail || !getMute(targetEmail)) {
         recordStaffAction(socket, "unmute", { target: targetUsername || null, outcome: "failed", details: { failure: "target user is not muted or online" } });
         socket.emit("commandError", `${targetUsername} is not muted`, 'info');
@@ -528,9 +533,9 @@ const commands = {
   "/whois": {
     minRole: "owner",
     run: (socket, rest) => {
-      const found = findSocketByUsername(rest);
-      if (found) {
-        socket.emit("commandError", `${rest}: ${found.userEmail}`, 'success');
+      const foundEmail = getEmailByHandle(rest);
+      if (foundEmail) {
+        socket.emit("commandError", `${getStoredUsername(foundEmail) ?? "no display name"} (@${getHandle(foundEmail)}): ${foundEmail}`, 'success');
       } else {
         socket.emit("commandError", `no user found with username "${rest}"`, 'error');
       }
@@ -541,11 +546,7 @@ const commands = {
     run: (socket, rest) => {
       const nick = rest;
       if (!isValidUsername(nick)) {
-        socket.emit("commandError", "invalid username", 'error');
-        return;
-      }
-      if (usernameTaken(nick, socket.userEmail)) {
-        socket.emit("commandError", `the username "${nick}" is already taken`, 'error');
+        socket.emit("commandError", "invalid display name", 'error');
         return;
       }
       const prevUser = socket.username;
@@ -556,6 +557,18 @@ const commands = {
         socket.emit("userRenamed", { from: prevUser, to: nick });
       }
       emitAllUserLists();
+    },
+  },
+  "/username": {
+    minRole: "user",
+    run: async (socket, rest) => {
+      try {
+        const handle = await setHandleAs(socket.userEmail, rest);
+        socket.emit("commandError", `your username is now @${handle}`, 'success');
+      } catch (e) {
+        socket.emit("commandError", e.expose ? e.message : "could not change your username", 'error');
+        if (e.statusCode === 409) socket.emit("handleTaken", normalizeHandle(rest));
+      }
     },
   },
   "/color": {
@@ -602,7 +615,7 @@ const commands = {
   "/hide": {
     minRole: 'admin',
     run: (socket, rest) => {
-      const targetEmail = findSocketByUsername(rest)?.userEmail ?? getEmailByUsername(rest)
+      const targetEmail = getEmailByHandle(rest)
       if (!targetEmail) {
         recordStaffAction(socket, "hide", { target: rest || null, outcome: "failed", details: { failure: "target user not found" } });
         socket.emit('commandError', `no user found with username ${rest}`, 'error')
@@ -617,7 +630,7 @@ const commands = {
   "/unhide": {
     minRole: 'admin',
     run: (socket, rest) => {
-      const targetEmail = findSocketByUsername(rest)?.userEmail ?? getEmailByUsername(rest)
+      const targetEmail = getEmailByHandle(rest)
       if (!targetEmail) {
         recordStaffAction(socket, "unhide", { target: rest || null, outcome: "failed", details: { failure: "target user not found" } });
         socket.emit('commandError', `no user found with username ${rest}`, 'error')
@@ -1055,6 +1068,7 @@ function buildUserList(channel = "main", includeHidden = false) {
       onlineEmails.add(s.userEmail);
       onlineUsers.set(s.userEmail, {
         username: s.username,
+        handle: s.handle ?? getHandle(s.userEmail),
         email: s.userEmail,
         color: s.cachedColor ?? null,
         avatar: s.cachedAvatar ?? null,
@@ -1074,6 +1088,7 @@ function buildUserList(channel = "main", includeHidden = false) {
     if (onlineEmails.has(row.email)) continue;
     users.push({
       username: row.username,
+      handle: getHandle(row.email),
       email: row.email,
       color: row.color ?? null,
       avatar: row.avatar ?? null,
@@ -1158,6 +1173,7 @@ async function buildAdminUserList() {
         getStoredUsername(email) ??
         clerkUser.username ??
         email.split("@")[0],
+      handle: current?.handle ?? getHandle(email) ?? clerkUser.username ?? null,
       email,
       color: current?.color ?? getColor(email) ?? null,
       avatar: clerkAvatar ?? current?.avatar ?? getAvatar(email) ?? null,
@@ -1209,7 +1225,7 @@ function paginateAdminUsers(users, request = {}) {
     if (view === "banned" && !user.banned) return false;
     if (view === "hidden" && !user.hidden) return false;
     if (role !== "all" && user.role !== role) return false;
-    if (query && !`${user.username} ${user.email}`.toLocaleLowerCase().includes(query)) return false;
+    if (query && !`${user.username} ${user.handle ?? ""} ${user.email}`.toLocaleLowerCase().includes(query)) return false;
     return true;
   });
   const byName = (a, b) =>
@@ -1314,14 +1330,14 @@ function postingError(email, role) {
 
 function mentionsFor(text, channel) {
   const roomIds = io.sockets.adapter.rooms.get(roomOf(channel)) ?? new Set();
-  const onlineNames = [...roomIds]
-    .map((id) => io.sockets.sockets.get(id)?.username)
-    .filter(Boolean);
+  const onlineHandles = new Set([...roomIds]
+    .map((id) => io.sockets.sockets.get(id)?.handle)
+    .filter(Boolean));
   return [
     ...new Set(
-      [...(text || "").matchAll(/@([a-zA-Z0-9_]+)/g)]
-        .map((m) => m[1])
-        .filter((n) => onlineNames.some((u) => u.toLowerCase() === n.toLowerCase())),
+      [...(text || "").matchAll(/@([a-zA-Z0-9_-]+)/g)]
+        .map((m) => normalizeHandle(m[1]))
+        .filter((h) => onlineHandles.has(h)),
     ),
   ];
 }
@@ -1452,9 +1468,8 @@ function updateProfileAs(email, { bio, pronouns }) {
 
 function renameUser(email, name) {
   if (name === "pending" || !isValidUsername(name)) {
-    throw actionError("invalid username, make sure it's within the character limit and uses only letters and numbers");
+    throw actionError("invalid display name, make sure it's within the character limit and uses only letters and numbers");
   }
-  if (usernameTaken(name, email)) throw actionError(`the username "${name}" is already taken`, 409);
   const previous = getStoredUsername(email);
   if (previous === name) return name;
   saveUsername(email, name);
@@ -1467,6 +1482,67 @@ function renameUser(email, name) {
   emitOnlineUserCount();
   emitAllUserLists();
   return name;
+}
+
+async function clerkIdFor(email) {
+  for (const s of io.sockets.sockets.values()) {
+    if (s.userEmail === email && s.clerkId) return s.clerkId;
+  }
+  const row = db.prepare("SELECT clerk_id FROM sessions WHERE email = ? AND clerk_id IS NOT NULL LIMIT 1").get(email);
+  if (row?.clerk_id) return row.clerk_id;
+  const list = await clerk.users.getUserList({ emailAddress: [email], limit: 1 });
+  return list.data?.[0]?.id ?? null;
+}
+
+function applyHandle(email, handle, { confirmed, changedAt }) {
+  saveHandle(email, handle, { confirmed, changedAt });
+  forEachUserSocket(email, (s) => {
+    s.handle = handle;
+    s.handleConfirmed = !!confirmed;
+    s.emit("savedHandle", { handle, confirmed: !!confirmed });
+  });
+  refreshDmProfiles();
+  emitAllUserLists();
+}
+
+function syncClerkHandle(email, clerkUsername, { changedAt } = {}) {
+  const handle = normalizeHandle(clerkUsername ?? "");
+  const holder = getHandleHolder(handle);
+  const action = clerkHandleAction({ clerkHandle: handle, email, holder });
+  if (action === "conflict") {
+    console.warn(`clerk username @${handle} for ${email} is held locally by another confirmed account`);
+    return;
+  }
+  if (action === "reassign") {
+    const next = deriveHandle(getStoredUsername(holder.email) ?? handle, (h) => h === handle || !!getHandleHolder(h));
+    applyHandle(holder.email, next, { confirmed: 0, changedAt: null });
+  }
+  if (action === "take" || action === "reassign") applyHandle(email, handle, { confirmed: 1, changedAt });
+  else if (action === "same" && !holder.confirmed) applyHandle(email, handle, { confirmed: 1 });
+}
+
+async function setHandleAs(email, input, { force = false } = {}) {
+  const handle = normalizeHandle(input);
+  if (!isValidHandle(handle)) throw actionError("usernames are 4-20 characters: a-z, 0-9, _ or -");
+  if (isHandleTaken(handle, email)) throw actionError(`the username "${handle}" is already taken`, 409);
+  const record = getHandleRecord(email);
+  const firstConfirm = !!record && !record.confirmed && record.handle === handle;
+  if (record?.confirmed && record.handle === handle) return handle;
+  if (!force && !firstConfirm && record?.changedAt && Date.now() - record.changedAt < HANDLE_COOLDOWN_MS) {
+    throw actionError(`you can change your username again ${new Date(record.changedAt + HANDLE_COOLDOWN_MS).toLocaleString()}`, 429);
+  }
+  const clerkId = await clerkIdFor(email);
+  if (clerkId) {
+    try {
+      await clerk.users.updateUser(clerkId, { username: handle });
+    } catch (e) {
+      throw actionError(e?.errors?.[0]?.longMessage || e?.errors?.[0]?.message || `the username "${handle}" is not available`, 409);
+    }
+  }
+  if (isHandleTaken(handle, email)) throw actionError(`the username "${handle}" is already taken`, 409);
+  applyHandle(email, handle, { confirmed: 1, changedAt: firstConfirm ? record.changedAt ?? null : Date.now() });
+  forEachUserSocket(email, (s) => s.emit("handleSaved", handle));
+  return handle;
 }
 
 function moderationTarget(actorEmail, targetEmail, verb, allowedRoles) {
@@ -1786,14 +1862,6 @@ io.use(async (socket, next) => {
   next();
 });
 
-function usernameTaken(name, email) {
-  const lower = name.toLowerCase();
-  for (const [, s] of io.sockets.sockets) {
-    if (s.userEmail !== email && s.username?.toLowerCase() === lower) return true;
-  }
-  return isUsernameTaken(name, email);
-}
-
 function banIpFor(email) {
   for (const [, s] of io.sockets.sockets) {
     if (s.userEmail === email && s.userIP) return s.userIP;
@@ -1801,9 +1869,10 @@ function banIpFor(email) {
   return getLastIpByEmail(email);
 }
 
-function findSocketByUsername(name) {
+function findSocketByHandle(name) {
+  const handle = normalizeHandle(name);
   for (const [, s] of io.sockets.sockets) {
-    if (s.username === name) return s;
+    if (s.handle && s.handle === handle) return s;
   }
   return null;
 }
@@ -1891,7 +1960,7 @@ function consumeMessageCooldown(email) {
 
 const userIdentity = email => {
   const badges = shownBadges(email, { owner: getRole(email) === "owner", verified: isVerified(email), redVerified: isRedVerified(email) });
-  return { username: getStoredUsername(email) || "deleted user", avatar: getAvatar(email) || null,
+  return { username: getStoredUsername(email) || "deleted user", handle: getHandle(email), avatar: getAvatar(email) || null,
     color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
 };
 
@@ -1899,7 +1968,7 @@ const sessionAllowed = user => !isIpBanned(user.ip) && (!user.clerkSessionId || 
 
 const directMessages = createDmService({
   store: dmStore, io, getSession, getRequestUser, getRole, isBanned, isMuted, invisible: isInvisible,
-  getEmailByUsername, checkRateLimit, validateContent: validateMessageContent,
+  getEmailByHandle, checkRateLimit, validateContent: validateMessageContent,
   consumeCooldown: consumeMessageCooldown, s3, getReportById,
   privateBucket: () => process.env.AWS_S3_PRIVATE_BUCKET && process.env.AWS_S3_PRIVATE_BUCKET !== process.env.AWS_S3_BUCKET
     ? process.env.AWS_S3_PRIVATE_BUCKET : null,
@@ -1946,7 +2015,7 @@ function leavePublicChannel(socket) {
 }
 
 const privateChannels = createPrivateChannelService({
-  store: pcStore, io, getSession, isBanned, getRole, identity: userIdentity, getEmailByUsername, searchUsernames,
+  store: pcStore, io, getSession, isBanned, getRole, identity: userIdentity, getEmailByHandle, searchHandles,
   hasBlock: (a, b) => dmStore.hasBlock(a, b),
   allowsInvites: email => getUserSettings(email).allowChannelInvites,
   sessionAllowed, postingError, checkRateLimit, invisible: isInvisible,
@@ -2006,14 +2075,16 @@ const mcpService = createMcpService({
     applyStatus, applyNameColor, muteUser, unmuteUser, kickUser, banUser, unbanUser, setUserHidden,
   },
   data: {
-    username: (email) => getStoredUsername(email),
     role: (email) => getRole(email),
     isBanned: (email) => isBanned(email),
     settings: (email) => getUserSettings(email),
     setSettings: (email, change) => setUserSettings(email, change),
     connection: (email, clientId) => getMcpConnection(email, clientId),
     recordUse: (email, clientId, name) => recordMcpUse(email, clientId, name),
-    emailForUsername: (name) => getEmailByUsername(name),
+    username: (email) => getStoredUsername(email),
+    handle: (email) => getHandle(email),
+    emailForHandle: (name) => getEmailByHandle(name),
+    setHandle: (email, name) => setHandleAs(email, name),
     audit(ctx, action, target, details, outcome = "success") {
       try {
         addActionLog({
@@ -2061,7 +2132,7 @@ const mcpService = createMcpService({
       .filter((user) => user.online && canViewProfile(email, user.email, dmStore.hasBlock))
       .map((user) => ({ username: user.username, status: user.status, role: user.role })),
     userProfile(email, name) {
-      const target = getEmailByUsername(name);
+      const target = getEmailByHandle(name);
       if (!target) throw actionError(`no user called ${name}`, 404);
       if (dmStore.hasBlock(email, target)) return { username: getStoredUsername(target), blocked_by_you: true };
       if (!canViewProfile(email, target, dmStore.hasBlock)) return { username: getStoredUsername(target), unavailable: true };
@@ -2233,6 +2304,10 @@ io.on("connection", (socket) => {
 
   const saved = getStoredUsername(socket.userEmail);
   if (saved) socket.username = saved;
+  const handleRecord = getHandleRecord(socket.userEmail) ?? (saved ? { handle: ensureHandle(socket.userEmail, saved), confirmed: 0 } : null);
+  socket.handle = handleRecord?.handle ?? null;
+  socket.handleConfirmed = !!handleRecord?.confirmed;
+  socket.emit("savedHandle", { handle: socket.handle, confirmed: socket.handleConfirmed });
   socket.emit("savedUsername", saved);
   emitOnlineUserCount();
   socket.cachedAvatar = getAvatar(socket.userEmail);
@@ -2479,24 +2554,17 @@ io.on("connection", (socket) => {
       return;
     }
     try {
-      let email = null;
-      for (const [, s] of io.sockets.sockets) {
-        if (s.username === reqUsername) {
-          email = s.userEmail;
-          break;
-        }
-      }
-      if (!email) email = getEmailByUsername(reqUsername);
+      const email = getEmailByHandle(reqUsername);
       if (!email) {
         socket.emit("profileData", null);
         return;
       }
       if (!canViewProfile(socket.userEmail, email, dmStore.hasBlock)) {
         if (dmStore.hasBlock(socket.userEmail, email)) {
-          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername,
+          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername, handle: getHandle(email),
             blockedByMe: true });
         } else {
-          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername, unavailable: true });
+          socket.emit("profileData", { username: getStoredUsername(email) || reqUsername, handle: getHandle(email), unavailable: true });
         }
         return;
       }
@@ -2508,7 +2576,8 @@ io.on("connection", (socket) => {
         (s) => s.userEmail === email && s.username,
       );
       socket.emit("profileData", {
-        username: reqUsername,
+        username: getStoredUsername(email) || reqUsername,
+        handle: getHandle(email),
         bio: profile.bio ?? "",
         status: invisible && !isOwnProfile ? "offline" : profile.status ?? "",
         pronouns: profile.pronouns ?? "",
@@ -2564,27 +2633,37 @@ io.on("connection", (socket) => {
       } else {
         socket.emit(
           "commandError",
-          "invalid username, make sure it's within the character limit and uses only letters and numbers",
+          "invalid display name, make sure it's within the character limit and uses only letters and numbers",
           'error',
         );
       }
-      return;
-    }
-    if (usernameTaken(name, socket.userEmail)) {
-      socket.emit("commandError", `the username "${name}" is already taken`, 'error');
-      socket.emit("usernameTaken", name);
       return;
     }
     const prevUser = socket.username;
     socket.username = name;
     if (prevUser !== name) emitOnlineUserCount();
     saveUsername(socket.userEmail, name);
+    if (!socket.handle) {
+      const record = getHandleRecord(socket.userEmail) ?? { handle: ensureHandle(socket.userEmail, name), confirmed: 0 };
+      socket.handle = record.handle;
+      socket.handleConfirmed = !!record.confirmed;
+      socket.emit("savedHandle", { handle: socket.handle, confirmed: socket.handleConfirmed });
+    }
     refreshDmProfiles();
     if (prevUser && prevUser !== name) {
       socket.broadcast.emit("userRenamedSys", { from: prevUser, to: name });
       socket.emit("userRenamed", { from: prevUser, to: name });
     }
     emitAllUserLists();
+  });
+
+  socket.on("setHandle", async (input) => {
+    try {
+      await setHandleAs(socket.userEmail, input);
+    } catch (e) {
+      socket.emit("commandError", e.expose ? e.message : "could not change your username", "error");
+      if (e.statusCode === 409) socket.emit("handleTaken", normalizeHandle(input));
+    }
   });
 
   socket.on("typing", () => {
@@ -3147,6 +3226,7 @@ httpServer.on("request", async (req, res) => {
         const email = normalizeEmail(primaryEmail);
         const role = user.publicMetadata?.role ?? "user"
         setRole(email, role)
+        if (user.username) syncClerkHandle(email, user.username)
         dropRedColorIfIneligible(email)
 
         // Clerk is the source of truth for profile pictures. Reconcile the
@@ -3765,20 +3845,12 @@ httpServer.on("request", async (req, res) => {
           time: message.time,
         };
       } else {
-        const requestedUsername = payload.targetUsername.trim();
-        if (!isValidUsername(requestedUsername)) {
+        const requestedUsername = normalizeHandle(payload.targetUsername);
+        if (!isValidHandle(requestedUsername)) {
           sendJson(res, 400, { error: "invalid account" });
           return;
         }
-        for (const socket of io.sockets.sockets.values()) {
-          if (socket.username?.toLowerCase() === requestedUsername.toLowerCase()) {
-            targetEmail = normalizeEmail(socket.userEmail);
-            targetUsername = socket.username;
-            break;
-          }
-        }
-        if (!targetEmail) targetEmail = getEmailByUsername(requestedUsername);
-        targetEmail = normalizeEmail(targetEmail);
+        targetEmail = normalizeEmail(getEmailByHandle(requestedUsername));
         if (!targetEmail) {
           sendJson(res, 404, { error: "account not found" });
           return;
@@ -4624,6 +4696,7 @@ httpServer.on("request", async (req, res) => {
       const result = {
         email: targetEmail,
         username,
+        handle: getHandle(targetEmail),
         role,
         hidden: isHidden(normalizeEmail(targetEmail)),
         color: getColor(targetEmail),
@@ -5275,6 +5348,15 @@ httpServer.on("request", async (req, res) => {
             }
           }
           clerkSessionCache.set(clerkSessionId, { active: false, checkedAt: Date.now() });
+        }
+
+        if (event.type === "user.updated") {
+          const primary = event.data.email_addresses?.find((e) => e.id === event.data.primary_email_address_id)?.email_address;
+          const email = primary ? normalizeEmail(primary) : null;
+          const handle = normalizeHandle(event.data.username ?? "");
+          if (email && isValidHandle(handle) && handle !== getHandle(email)) {
+            syncClerkHandle(email, handle, { changedAt: Date.now() });
+          }
         }
 
         res.writeHead(200);
