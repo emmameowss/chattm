@@ -127,8 +127,12 @@
                                         </div>
                                     </div>
                                     <label class="settings-field">
-                                        <span class="settings-field-label">username</span>
+                                        <span class="settings-field-label">display name</span>
                                         <input type="text" id="settings-username" maxlength="20" autocomplete="off" />
+                                    </label>
+                                    <label class="settings-field">
+                                        <span class="settings-field-label">username</span>
+                                        <input type="text" id="settings-handle" maxlength="21" autocomplete="off" spellcheck="false" placeholder="used for @mentions and sign-in" />
                                     </label>
                                     <label class="settings-field">
                                         <span class="settings-field-label">pronouns</span>
@@ -499,8 +503,8 @@
         </div>
         <div id="username-setup-backdrop" style="display: none"></div>
         <div id="username-setup-panel" style="display: none">
-            <h2>choose a username</h2>
-            <p>pick a name to use in chat</p>
+            <h2 id="username-setup-title">choose a display name</h2>
+            <p id="username-setup-text">pick a name to show in chat</p>
             <input
                 id="username-setup-input"
                 type="text"

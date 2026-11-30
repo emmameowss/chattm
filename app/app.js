@@ -277,13 +277,42 @@ if (new URLSearchParams(window.location.hash.slice(1)).has("session")) {
   window.history.replaceState({}, "", window.location.pathname + window.location.search);
 }
 
-function showUsernameSetupPanel(initialError = "") {
+const DISPLAY_NAME_SETUP = {
+  title: "choose a display name",
+  text: "pick a name to show in chat",
+  placeholder: "display name",
+  button: "enter chat",
+  value: "",
+  maxLength: 20,
+  validate: (name) => !name ? "please enter a display name"
+    : /^[a-zA-Z0-9- ]{1,20}$/.test(name) && !name.includes("  ") ? "" : "only letters, numbers, spaces and hyphens (max 20 chars)",
+}
+
+function handleSetup(value) {
+  return {
+    title: "pick your username",
+    text: "your username is unique. it's used for @mentions, DMs and signing in",
+    placeholder: "username",
+    button: "save username",
+    value,
+    maxLength: 21,
+    validate: (name) => /^@?[a-zA-Z0-9_-]{4,20}$/.test(name) ? "" : "4-20 characters: letters, numbers, _ or -",
+  }
+}
+
+function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP) {
   return new Promise((resolve) => {
     const backdrop = document.querySelector("#username-setup-backdrop");
     const panel = document.querySelector("#username-setup-panel");
     const input = document.querySelector("#username-setup-input");
     const error = document.querySelector("#username-setup-error");
     const submit = document.querySelector("#username-setup-submit");
+    document.querySelector("#username-setup-title").textContent = options.title;
+    document.querySelector("#username-setup-text").textContent = options.text;
+    input.placeholder = options.placeholder;
+    input.maxLength = options.maxLength;
+    input.value = options.value;
+    submit.textContent = options.button;
     backdrop.style.display = "block";
     panel.style.display = "flex";
     error.textContent = initialError;
@@ -294,10 +323,9 @@ function showUsernameSetupPanel(initialError = "") {
     }
     function trySubmit() {
       const name = input.value.trim();
-      if (!name || !/^[a-zA-Z0-9-]{1,20}$/.test(name)) {
-        error.textContent = name
-          ? "only letters, numbers, and hyphens (max 20 chars)"
-          : "please enter a username";
+      const problem = options.validate(name);
+      if (problem) {
+        error.textContent = problem;
         error.style.display = "block";
         input.focus();
         return;
@@ -314,6 +342,9 @@ function showUsernameSetupPanel(initialError = "") {
 }
 
   let hasServerUsername = false;
+  let handle = null;
+  let handleConfirmed = true;
+  let handlePromptOpen = false;
   let chosenUsername = null;
   try {
     const meResponse = await fetch(`/me`, {
@@ -397,7 +428,7 @@ function showUsernameSetupPanel(initialError = "") {
   document.querySelector("#profile-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     closeQuickStatus();
-    openProfileCard(username, e.currentTarget);
+    openProfileCard(handle || username, e.currentTarget);
   });
 
   function storedFlag(key, fallback) {
@@ -946,7 +977,7 @@ function showUsernameSetupPanel(initialError = "") {
     if (conversation) {
       renderDmPeer(conversation.peer);
       document.querySelector("#dm-block-status").textContent = conversation.blocked ? "messaging is blocked" : "";
-      onlineUsernames = conversation.blockedByMe ? [] : [conversation.peer.username];
+      onlineUsernames = conversation.blockedByMe || !conversation.peer.handle ? [] : [{ handle: conversation.peer.handle, name: conversation.peer.username }];
     }
     updateTabTitle();
     renderBlockedUsers();
@@ -1085,7 +1116,7 @@ function showUsernameSetupPanel(initialError = "") {
   document.addEventListener("visibilitychange", markDmRead);
   document.querySelector("#dm-peer-btn").addEventListener("click", event => {
     event.stopPropagation();
-    if (activeDm()) openProfile(activeDm().peer.username);
+    if (activeDm()) openProfile(activeDm().peer.handle || activeDm().peer.username);
   });
   function confirmBlock(targetUsername, returnFocus = null) {
     const dialog = document.querySelector("#block-dialog");
@@ -1207,6 +1238,7 @@ function showUsernameSetupPanel(initialError = "") {
 
   const accountFields = {
     username: document.querySelector("#settings-username"),
+    handle: document.querySelector("#settings-handle"),
     pronouns: document.querySelector("#settings-pronouns"),
     bio: document.querySelector("#settings-bio"),
   };
@@ -1269,6 +1301,7 @@ function showUsernameSetupPanel(initialError = "") {
     if (!accountFormLoaded) return false;
     if (pendingAvatar !== undefined) return true;
     return accountFields.username.value.trim() !== username ||
+      accountFields.handle.value.trim().replace(/^@/, "").toLowerCase() !== (handle || "") ||
       accountFields.pronouns.value.trim() !== myPronouns ||
       accountFields.bio.value.trim() !== myBio ||
       themeChanged() ||
@@ -1482,6 +1515,7 @@ function showUsernameSetupPanel(initialError = "") {
     pendingAvatar = undefined;
     pendingAvatarUrl = null;
     accountFields.username.value = username;
+    accountFields.handle.value = handle || "";
     accountFields.pronouns.value = myPronouns;
     accountFields.bio.value = myBio;
     pendingTheme = myTheme ? { top: myTheme.top, bottom: myTheme.bottom, preset: myTheme.preset } : null;
@@ -1516,9 +1550,11 @@ function showUsernameSetupPanel(initialError = "") {
     accountReset.disabled = true;
     setAccountState("saving…");
     const newName = accountFields.username.value.trim();
+    const newHandle = accountFields.handle.value.trim().replace(/^@/, "").toLowerCase();
     const newPronouns = accountFields.pronouns.value.trim();
     const newBio = accountFields.bio.value.trim();
     if (newName && newName !== username) socket.emit("setUsername", newName);
+    if (newHandle && newHandle !== handle) socket.emit("setHandle", newHandle);
     if (newPronouns !== myPronouns) socket.emit("setPronouns", newPronouns);
     if (newBio !== myBio) socket.emit("setBio", newBio);
     const appearance = {};
@@ -2149,7 +2185,7 @@ function showUsernameSetupPanel(initialError = "") {
     const input = document.querySelector("#settings-block-input");
     const target = input.value.trim();
     if (!target) return;
-    if (target.toLowerCase() === username.toLowerCase()) {
+    if (target.replace(/^@/, "").toLowerCase() === (handle || "")) {
       showToast("you can't block yourself", "error");
       return;
     }
@@ -2509,7 +2545,7 @@ function showUsernameSetupPanel(initialError = "") {
 
   async function messageFromProfile(data) {
     try {
-      const result = await dmRequest("dmOpen", { username: data.username });
+      const result = await dmRequest("dmOpen", { username: data.handle });
       closeProfile(false);
       await switchDm(result.conversation.id);
     } catch (error) { showToast(error.message, "error"); }
@@ -2518,10 +2554,10 @@ function showUsernameSetupPanel(initialError = "") {
   async function blockFromProfile(data) {
     const toggle = profileContainer()?.querySelector(".profile-more-toggle");
     try {
-      let conversation = dmConversations.find(c => c.peer.username.toLowerCase() === data.username.toLowerCase());
+      let conversation = dmConversations.find(c => c.peer.handle && c.peer.handle === data.handle);
       const blocked = !(data.blockedByMe || conversation?.blockedByMe);
       if (blocked && !await confirmBlock(data.username, toggle)) return;
-      if (!conversation) ({ conversation } = await dmRequest("dmOpen", { username: data.username }));
+      if (!conversation) ({ conversation } = await dmRequest("dmOpen", { username: data.handle }));
       await dmRequest("dmBlock", { conversationId: conversation.id, blocked });
     } catch (error) { showToast(error.message, "error"); }
   }
@@ -2530,7 +2566,7 @@ function showUsernameSetupPanel(initialError = "") {
     const mode = profileView?.mode;
     const returnFocus = profileView?.returnFocus;
     return {
-      self: username,
+      self: handle,
       presets: window.NAME_COLORS,
       decorateName: (el, profile) => applyFlagColor(el, nameColorFor(profile.color, profile.username)),
       renderBadges: profileBadge,
@@ -2538,7 +2574,7 @@ function showUsernameSetupPanel(initialError = "") {
       onBlock: blockFromProfile,
       onReport: (profile) => {
         closeProfile(false);
-        openReportForm({ targetUsername: profile.username });
+        openReportForm({ targetUsername: profile.handle, targetName: profile.username });
       },
       onEdit: () => {
         closeProfile(false);
@@ -2549,7 +2585,7 @@ function showUsernameSetupPanel(initialError = "") {
         openStatusEditor(document.querySelector("#profile-btn"));
       },
       renderEmoji: makeReactionEmoji,
-      onViewFull: mode === "card" ? (profile) => openProfileFull(profile.username, returnFocus) : undefined,
+      onViewFull: mode === "card" ? (profile) => openProfileFull(profile.handle || profile.username, returnFocus) : undefined,
     };
   }
 
@@ -3348,7 +3384,7 @@ function showUsernameSetupPanel(initialError = "") {
         updateTabTitle();
       }
     }
-    if (!message.mine && !message.authorBlocked && message.mentions?.some((m) => m.toLowerCase() === username.toLowerCase()) && !mutedChannels.has(`pc:${id}`)) {
+    if (!message.mine && !message.authorBlocked && message.mentions?.some((m) => m.toLowerCase() === handle) && !mutedChannels.has(`pc:${id}`)) {
       if (notificationPrefs.soundMentions && alertsAllowed()) beep();
       const name = privateChannels.find(c => c.id === id)?.name || "a private channel";
       notifyBackground(`${message.username} mentioned you in ${name}`, message.text, () => switchPrivate(id));
@@ -3413,7 +3449,7 @@ function showUsernameSetupPanel(initialError = "") {
   let pcFormValues = { name: "", topic: "" };
 
   function isPrivateManager() { return privateRank === "creator" || privateRank === "manager"; }
-  function isMe(name) { return name.toLowerCase() === username.toLowerCase(); }
+  function isMe(name) { return !!handle && String(name).toLowerCase() === handle; }
 
   function privateSuccessor(members) {
     const others = members.filter(m => !isMe(m.username));
@@ -3477,19 +3513,19 @@ function showUsernameSetupPanel(initialError = "") {
     if (member.rank !== "member") row.appendChild(pcTag(member.rank));
     const actions = document.createElement("div");
     actions.className = "pc-member-actions";
-    if (!isMe(member.username) && privateRank === "creator" && member.rank !== "creator") {
+    if (!isMe(member.handle) && privateRank === "creator" && member.rank !== "creator") {
       const promote = member.rank !== "manager";
       const toggle = pcRowButton(promote ? "make manager" : "remove manager",
         `${promote ? "make" : "stop making"} ${member.username} a manager`);
       toggle.addEventListener("click", () => pcRequest(toggle, "pcSetManager",
-        { channelId: channel.id, username: member.username, manager: promote }));
+        { channelId: channel.id, username: member.handle, manager: promote }));
       actions.appendChild(toggle);
     }
-    if (!isMe(member.username) && member.rank === "member" && isPrivateManager()) {
+    if (!isMe(member.handle) && member.rank === "member" && isPrivateManager()) {
       const remove = pcRowButton("remove", `remove ${member.username}`, true);
       remove.addEventListener("click", async () => {
         const ok = await showModal({ message: `remove ${member.username} from ${channel.name}? they'll need a new invite to come back.`, confirmLabel: "remove" });
-        if (ok) pcRequest(remove, "pcRemove", { channelId: channel.id, username: member.username });
+        if (ok) pcRequest(remove, "pcRemove", { channelId: channel.id, username: member.handle });
       });
       actions.appendChild(remove);
     }
@@ -3701,7 +3737,7 @@ function showUsernameSetupPanel(initialError = "") {
     row.className = "settings-blocked-row";
     const name = document.createElement("span");
     name.className = "settings-blocked-name";
-    name.textContent = result.username;
+    name.textContent = result.handle ? `${result.username} @${result.handle}` : result.username;
     row.append(makeDmAvatar({ username: result.username }), name);
     if (!result.available) {
       const reason = document.createElement("span");
@@ -3712,7 +3748,7 @@ function showUsernameSetupPanel(initialError = "") {
     }
     const invite = pcRowButton("invite", `invite ${result.username}`);
     invite.addEventListener("click", async () => {
-      if (!(await pcRequest(invite, "pcInvite", { channelId, username: result.username }))) return;
+      if (!(await pcRequest(invite, "pcInvite", { channelId, username: result.handle }))) return;
       const sent = document.createElement("span");
       sent.className = "pc-invite-reason";
       sent.textContent = "invited";
@@ -3968,13 +4004,25 @@ function showUsernameSetupPanel(initialError = "") {
     hideStatus();
   });
 
-  socket.on("usernameTaken", async (name) => {
-    if (hasServerUsername) return;
-    const next = await showUsernameSetupPanel(
-      `"${name}" is already taken, pick another`,
-    );
-    username = next;
-    socket.emit("setUsername", next);
+  async function promptForHandle(error = "", value = handle || "") {
+    if (handlePromptOpen) return;
+    handlePromptOpen = true;
+    const next = await showUsernameSetupPanel(error, handleSetup(value));
+    handlePromptOpen = false;
+    socket.emit("setHandle", next);
+  }
+
+  socket.on("savedHandle", (saved) => {
+    handle = saved?.handle ?? null;
+    handleConfirmed = !!saved?.confirmed;
+    refreshAccountSettings();
+    if (handle && !handleConfirmed) promptForHandle("", handle);
+  });
+
+  socket.on("handleSaved", (saved) => showToast(`your username is now @${saved}`, "success"));
+
+  socket.on("handleTaken", (name) => {
+    if (!handleConfirmed) promptForHandle(`"${name}" isn't available, pick another`, name);
   });
 
   socket.on("savedUsername", (name) => {
@@ -4007,7 +4055,7 @@ function showUsernameSetupPanel(initialError = "") {
     if (isSystemMessage(data)) return;
     renderedHistory.push(data);
     renderMessage(data);
-    if (data.mentions?.some((m) => m.toLowerCase() === username.toLowerCase()) && !mutedChannels.has(data.channel || currentChannel)) {
+    if (data.mentions?.some((m) => m.toLowerCase() === handle) && !mutedChannels.has(data.channel || currentChannel)) {
       if (notificationPrefs.soundMentions && alertsAllowed()) beep();
       notifyBackground(`${data.username} mentioned you in #${data.channel || currentChannel}`, data.text);
     }
@@ -4661,7 +4709,7 @@ function showUsernameSetupPanel(initialError = "") {
       appendMessage(li);
       return;
     }
-    const profileUsername = data.profileUsername || data.username;
+    const profileUsername = data.profileUsername || data.handle || data.username;
     const ausername = data.authorBlocked ? "blocked" : data.username;
     const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername);
 
@@ -4939,7 +4987,7 @@ socket.on("messageDeleted", (messageId) => {
           avatarCol.style.cursor = "pointer";
           avatarCol.addEventListener("click", (e) => {
             e.stopPropagation();
-            openProfileCard(currentMsg.username, e.currentTarget);
+            openProfileCard(currentMsg.handle || currentMsg.username, e.currentTarget);
           });
           newLi.appendChild(avatarCol);
           
@@ -4980,7 +5028,7 @@ socket.on("messageDeleted", (messageId) => {
           namespan.style.cursor = "pointer";
           namespan.addEventListener("click", (e) => {
             e.stopPropagation();
-            openProfileCard(currentMsg.username, e.currentTarget);
+            openProfileCard(currentMsg.handle || currentMsg.username, e.currentTarget);
           });
           header.appendChild(namespan);
           
@@ -5040,7 +5088,7 @@ socket.on("messageDeleted", (messageId) => {
 
   // links show up as links in chat
   function functioninglinks(text, color) {
-    const tokenRegex = /(https?:\/\/[^\s]+|\/dm\/files\/[a-f0-9-]{36}(?:\.[a-z0-9]+)?)|(@[a-zA-Z0-9_]+)|(:[a-z0-9_-]+:)/g;
+    const tokenRegex = /(https?:\/\/[^\s]+|\/dm\/files\/[a-f0-9-]{36}(?:\.[a-z0-9]+)?)|(@[a-zA-Z0-9_-]+)|(:[a-z0-9_-]+:)/g;
     const parts = text.split(tokenRegex).filter((p) => p !== undefined);
     const fragment = document.createDocumentFragment();
 
@@ -5106,7 +5154,7 @@ socket.on("messageDeleted", (messageId) => {
           a.style.color = color;
           fragment.appendChild(a);
         }
-      } else if (/^@[a-zA-Z0-9_]+$/.test(part)) {
+      } else if (/^@[a-zA-Z0-9_-]+$/.test(part)) {
         const span = document.createElement("span");
         span.className = "mention";
         span.textContent = part;
@@ -5278,6 +5326,13 @@ socket.on("messageDeleted", (messageId) => {
   // user list client side stuff
   let onlineUsernames = [];
 
+  function findUserByPrefix(partial) {
+    const lower = partial.toLowerCase();
+    if (!lower) return null;
+    return onlineUsernames.find((u) => u.handle.startsWith(lower) && u.handle !== lower) ??
+      onlineUsernames.find((u) => u.name.toLowerCase().startsWith(lower) && u.handle !== lower) ?? null;
+  }
+
   function makeUserlistEntry(u) {
     const div = document.createElement("div");
     div.className = "ul-entry" + (u.online ? "" : " ul-offline");
@@ -5288,7 +5343,7 @@ socket.on("messageDeleted", (messageId) => {
       name.className = "ul-name blocked-name";
       name.textContent = "blocked";
       div.appendChild(name);
-      div.addEventListener("click", event => { event.stopPropagation(); openProfileCard(u.username, event.currentTarget); });
+      div.addEventListener("click", event => { event.stopPropagation(); openProfileCard(u.handle || u.username, event.currentTarget); });
       return div;
     }
 
@@ -5358,7 +5413,7 @@ socket.on("messageDeleted", (messageId) => {
 
     div.addEventListener("click", (e) => {
       e.stopPropagation();
-      openProfileCard(u.username, e.currentTarget);
+      openProfileCard(u.handle || u.username, e.currentTarget);
     });
     return div;
   }
@@ -5397,12 +5452,13 @@ socket.on("messageDeleted", (messageId) => {
 
   function renderPrivateMembers() {
     if (!currentPrivate) return;
-    onlineUsernames = privateMembers.map((m) => m.username);
+    onlineUsernames = privateMembers.map((m) => ({ handle: m.handle, name: m.username }));
     renderUserlist(privateMembers.map((member) => {
-      const self = member.username.toLowerCase() === username.toLowerCase();
-      const presence = userPresence.get(member.username.toLowerCase());
+      const self = isMe(member.handle);
+      const presence = userPresence.get(member.handle);
       return {
         username: member.username,
+        handle: member.handle,
         avatar: member.avatar,
         color: member.color,
         online: self || !!presence?.online,
@@ -5415,13 +5471,12 @@ socket.on("messageDeleted", (messageId) => {
   socket.on("userlist", (users) => {
     userPresence.clear();
     for (const u of users) {
-      if (u.username) userPresence.set(u.username.toLowerCase(), { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe });
+      if (u.handle) userPresence.set(u.handle, { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe });
     }
     if (currentDm || currentPrivate || switchingDm) return;
     onlineUsernames = users
-      .filter((u) => u.online && !u.blockedByMe)
-      .map((u) => u.username)
-      .filter(Boolean);
+      .filter((u) => u.online && !u.blockedByMe && u.handle)
+      .map((u) => ({ handle: u.handle, name: u.username }));
     renderUserlist(users);
   });
 
@@ -5508,37 +5563,28 @@ socket.on("messageDeleted", (messageId) => {
     const cursor = e.target.selectionStart;
 
     const usernameCmdMatch = value.match(
-      /^\/(kick|mute|unmute|whois|ban)\s+([a-zA-Z0-9-]*)$/,
+      /^\/(kick|mute|unmute|whois|ban|hide|unhide)\s+@?([a-zA-Z0-9_-]*)$/,
     );
     if (usernameCmdMatch && !currentPrivate) {
       const [, cmd, partial] = usernameCmdMatch;
-      const lower = partial.toLowerCase();
-      const userMatch = onlineUsernames.find(
-        (name) =>
-          name.toLowerCase().startsWith(lower) && name.toLowerCase() !== lower,
-      );
+      const userMatch = findUserByPrefix(partial);
       if (userMatch) {
-        const full = `/${cmd} ${userMatch} `;
-        showSuggestion(full, full);
+        const full = `/${cmd} ${userMatch.handle} `;
+        showSuggestion(`${full}(${userMatch.name})`, full);
         return;
       }
     }
 
     const before = value.slice(0, cursor);
-    const mentionMatch = before.match(/@([a-zA-Z0-9_]*)$/);
+    const mentionMatch = before.match(/@([a-zA-Z0-9_-]*)$/);
     if (mentionMatch) {
-      const fragment = mentionMatch[1].toLowerCase();
-      const userMatch = onlineUsernames.find(
-        (name) =>
-          name.toLowerCase().startsWith(fragment) &&
-          name.toLowerCase() !== fragment,
-      );
+      const userMatch = findUserByPrefix(mentionMatch[1]);
       if (userMatch) {
         const full =
           value.slice(0, cursor - mentionMatch[1].length) +
-          userMatch +
+          userMatch.handle + " " +
           value.slice(cursor);
-        showSuggestion(full, full);
+        showSuggestion(`${userMatch.name} @${userMatch.handle}`, full);
         return;
       }
     }
@@ -5739,7 +5785,7 @@ socket.on("messageDeleted", (messageId) => {
       summary.textContent = `by ${target.message.username || "unknown user"} in ${location}: ${preview.slice(0, 140)}`;
     } else {
       title.textContent = "report account";
-      summary.textContent = `reporting ${target.targetUsername}`;
+      summary.textContent = `reporting ${target.targetName ? `${target.targetName} (@${target.targetUsername})` : target.targetUsername}`;
     }
     document.querySelector("#report-privacy-note").textContent = target.message?.conversationId
       ? "moderators and admins will see this message, up to 3 messages before and after it, and their attachments."

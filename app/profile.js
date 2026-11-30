@@ -146,7 +146,7 @@ function buildName(data, handlers) {
 }
 
 function buildHandle(data) {
-  const parts = [data.username];
+  const parts = [data.handle ? `@${data.handle}` : data.username];
   if (data.pronouns) parts.push(data.pronouns);
   return el("div", "profile-handle", parts.join(" · "));
 }
@@ -199,7 +199,7 @@ function renderPlaceholder(root, data, mode, handlers) {
   const identity = el("div", "profile-identity");
   if (data.blockedByMe) {
     identity.appendChild(el("div", "profile-name-row", "blocked"));
-    identity.appendChild(el("div", "profile-handle", data.username));
+    identity.appendChild(el("div", "profile-handle", data.handle ? `@${data.handle}` : data.username));
     const actions = el("div", "profile-actions");
     const more = buildMore(data, handlers, true);
     if (more) actions.appendChild(more);
@@ -253,7 +253,7 @@ export function renderProfile(root, data, mode, handlers = {}) {
     renderPlaceholder(root, data, mode, handlers);
     return;
   }
-  const isSelf = handlers.isSelf ?? (handlers.self ? String(handlers.self).toLowerCase() === String(data.username).toLowerCase() : false);
+  const isSelf = handlers.isSelf ?? (handlers.self && data.handle ? String(handlers.self).toLowerCase() === String(data.handle).toLowerCase() : false);
   const theme = data.theme;
   const background = themeBackground(theme, list);
   root.className = `profile profile-${mode}`;

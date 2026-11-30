@@ -22,7 +22,7 @@ returns most basic identity possible
 
 returns 401 if session is invalid
 
-**response:** `{ "username": string | null }`
+**response:** `{ "username": string | null }` (the display name)
 
 ### `GET /signout`
 deletes your session and clears the cookie
@@ -56,8 +56,26 @@ multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB ma
 * `setCustomStatus({ emoji, text, expiresAt }, ack?)` - `emoji` is `""`, a unicode emoji or an existing `:custom:` shortcode; `text` is trimmed, at most 100 characters, and refused if it embeds media from a host outside the allowed list; `expiresAt` is `null` (never) or a ms epoch after now and at most 7 days ahead. both empty clears the status. refuses muted users. `ack` gets `{ success, error? }`; without one, errors come back as `commandError`
 * `clearCustomStatus()` - clears the caller's custom status. expired statuses are also cleared by a sweep every minute
 * `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload, custom status changes and expiry)
-* `profileUpdated(username)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
-* `getProfile(username)` → `profileData` - includes `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, blockedByMe: true }`; if the owner blocked the viewer: `{ username, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+* `profileUpdated(handle)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
+* `getProfile(handle)` → `profileData` - takes a username (handle, `@` optional). includes `username` (display name), `handle`, `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, handle, blockedByMe: true }`; if the owner blocked the viewer: `{ username, handle, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+
+---
+
+## Usernames
+
+every account has a **display name** (the `usernames` table; free text, 1-20 letters, numbers, spaces or hyphens, not unique) and a **username** (the `handles` table; unique, `^[a-z0-9_-]{4,20}$`, stored lowercase). wire payloads keep `username` for the display name and add `handle` for the username. people are looked up by handle everywhere: commands, @mentions, DMs, private channel invites and member actions, reports, `getProfile` and MCP
+
+the username is the Clerk username. enable "Sign-up with username" and "Sign-in with username" in the Clerk dashboard (User & authentication → Username) and set the length to 4-20. `/clerk-login` and the `user.updated` webhook copy a Clerk username in; changes made in chat™ are written to Clerk first and only saved once Clerk accepts them
+
+existing accounts were given a username derived from their display name, marked unconfirmed. until they confirm it, it isn't in Clerk, so they can't sign in with it
+
+### socket events
+
+* `savedHandle({ handle, confirmed })` - sent on connect and whenever the username changes. `confirmed: false` means the client should ask the user to confirm or change it
+* `setHandle(username)` - sets your username. `@` and case are ignored. refused when invalid, taken (locally or in Clerk), or within 7 days of your last change; confirming a derived username unchanged doesn't count as a change. errors come back as `commandError`, plus `handleTaken(username)` when it's taken
+* `handleSaved(username)` - sent to your sockets after `setHandle` succeeds
+* `setUsername(name)` - sets your display name. no uniqueness check
+* `userlist` entries, messages (`handle`, and `replyTo.handle`), DM peers and private channel members/invites/search results carry `handle`. messages show the sender's current display name. `mentions` holds handles
 
 ---
 
@@ -288,11 +306,11 @@ JSON-RPC over Streamable HTTP. without a valid token it returns 401 with `WWW-Au
 
 **admin+:** `ban_user`, `unban_user`, `hide_user`, `unhide_user`
 
-users are addressed by username and no tool returns email addresses. messages sent through MCP are stored with `via = "mcp"` and show a "sent through MCP" label. moderation actions use the same rules as the admin panel and are logged with `source: "MCP"`
+users are addressed by username (their unique handle, `@` optional) and no tool returns email addresses. results give `username` (the handle) and `display_name`. `update_profile` takes `display_name` and `username`; usernames go through the same rules and weekly limit as `setHandle`, and are saved to Clerk. messages sent through MCP are stored with `via = "mcp"` and show a "sent through MCP" label. moderation actions use the same rules as the admin panel and are logged with `source: "MCP"`
 
 ---
 
 ## Webhooks
 
 ### `POST /clerk-webhook`
-verified with `CLERK_WEBHOOK_SIGNING_SECRET`. on `session.revoked`, `session.ended` or `session.removed` the matching sockets are disconnected
+verified with `CLERK_WEBHOOK_SIGNING_SECRET`. on `session.revoked`, `session.ended` or `session.removed` the matching sockets are disconnected. on `user.updated`, a changed Clerk username is copied in as the account's username (Clerk wins; see Usernames)

@@ -1439,7 +1439,7 @@ function applyStatus(email, status) {
   });
   emitOnlineUserCount();
   emitAllUserLists();
-  io.emit("profilePresenceChanged", username);
+  io.emit("profilePresenceChanged", getHandle(email) ?? username);
   return value;
 }
 
@@ -1742,7 +1742,7 @@ function announceProfileChange(email) {
   const username = getStoredUsername(email) || [...io.sockets.sockets.values()].find((s) => s.userEmail === email && s.username)?.username;
   const viewers = [...io.sockets.sockets.values()].filter((s) => s.userEmail).map((s) => ({ email: s.userEmail, socket: s }));
   for (const viewer of profileUpdateRecipients(email, viewers, { ownerInvisible, hasBlock: dmStore.hasBlock })) {
-    viewer.socket.emit("profileUpdated", username);
+    viewer.socket.emit("profileUpdated", getHandle(email) ?? username);
   }
   emitUserList();
 }
