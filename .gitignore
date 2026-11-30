@@ -160,3 +160,10 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/server/chat.db
 .superpowers/
+
+# Tests are never committed or pushed
+*.test.js
+*.spec.js
+test/
+tests/
+__tests__/
