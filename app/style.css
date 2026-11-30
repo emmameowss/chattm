@@ -67,6 +67,8 @@ html[style*="--announcement-height"] ul { top: calc(var(--announcement-height) +
 }
 
 :root {
+    --sidebar-width: 180px;
+    --userlist-width: 180px;
     --bg: #0e0e0e;
     --surface: #161616;
     --border: #242424;
@@ -400,8 +402,8 @@ button:active {
 #composer-wrap {
     position: fixed;
     bottom: 0;
-    left: 180px;
-    right: 180px;
+    left: var(--sidebar-width);
+    right: var(--userlist-width);
     background: var(--bg);
     border-top: 1px solid var(--border);
     z-index: 100;
@@ -3027,8 +3029,8 @@ ul {
     list-style: none;
     position: fixed;
     top: 52px;
-    left: 180px;
-    right: 180px;
+    left: var(--sidebar-width);
+    right: var(--userlist-width);
     bottom: 64px;
     padding: 18px 20px;
     margin: 0;
@@ -3057,11 +3059,11 @@ body::after {
 }
 
 body::before {
-    left: 180px;
+    left: var(--sidebar-width);
 }
 
 body::after {
-    right: 180px;
+    right: var(--userlist-width);
 }
 
 body.login-page::before,
@@ -3073,7 +3075,7 @@ body.login-page::after {
     position: fixed;
     left: 0;
     top: 52px;
-    width: 180px;
+    width: var(--sidebar-width);
     font-size: 12px;
     color: var(--muted);
     z-index: 1;
@@ -3910,7 +3912,7 @@ a:hover {
 #bottom-hints {
     position: fixed;
     bottom: 68px;
-    left: 180px;
+    left: var(--sidebar-width);
     display: flex;
     align-items: center;
     gap: 12px;
@@ -3950,7 +3952,7 @@ html.replying #bottom-hints {
     position: fixed;
     right: 0;
     top: 52px;
-    width: 180px;
+    width: var(--userlist-width);
     font-size: 12px;
     color: var(--muted);
     z-index: 1;
@@ -5933,7 +5935,7 @@ body.admin-page::after {
 #dm-header {
     position: fixed;
     top: 52px;
-    left: 180px;
+    left: var(--sidebar-width);
     right: 0;
     height: 56px;
     padding: 6px 20px;
@@ -6586,8 +6588,8 @@ li.msg-pinned::before {
 #channel-header {
     position: fixed;
     top: 52px;
-    left: 180px;
-    right: 180px;
+    left: var(--sidebar-width);
+    right: var(--userlist-width);
     height: 44px;
     padding: 0 20px;
     display: flex;
@@ -6910,8 +6912,8 @@ html:not(.dm-view) ul {
 #pinned-bar {
     position: fixed;
     top: calc(var(--announcement-height, 0px) + 96px);
-    left: 180px;
-    right: 180px;
+    left: var(--sidebar-width);
+    right: var(--userlist-width);
     height: 36px;
     padding: 0 12px 0 20px;
     display: flex;
@@ -7032,5 +7034,60 @@ html.has-pin:not(.dm-view) ul {
 
     html.dm-enabled:not(.dm-view) ul {
         top: calc(var(--announcement-height, 0px) + 139px);
+    }
+}
+
+.pane-resize {
+    position: fixed;
+    top: calc(var(--announcement-height, 0px) + 52px);
+    bottom: 0;
+    width: 7px;
+    z-index: 102;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.pane-resize::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 1px;
+    background: transparent;
+    transition: background 0.15s;
+}
+
+.pane-resize:hover::after,
+.pane-resize:focus-visible::after,
+.pane-resize.dragging::after {
+    background: var(--pink);
+}
+
+.pane-resize:focus-visible {
+    outline: none;
+}
+
+#sidebar-resize {
+    left: calc(var(--sidebar-width) - 4px);
+}
+
+#userlist-resize {
+    right: calc(var(--userlist-width) - 4px);
+}
+
+html.dm-view #userlist-resize {
+    display: none;
+}
+
+html.pane-resizing,
+html.pane-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+}
+
+@media (max-width: 600px) {
+    .pane-resize {
+        display: none;
     }
 }

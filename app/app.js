@@ -483,6 +483,71 @@ function showUsernameSetupPanel(initialError = "") {
   const quietHours = { enabled: false, start: "22:00", end: "08:00", ...loadJson("quietHours", {}) };
   let mutedChannels = new Set(Array.isArray(loadJson("mutedChannels", [])) ? loadJson("mutedChannels", []) : []);
 
+  const paneLimits = { sidebar: { min: 140, max: 320, fallback: 180 }, userlist: { min: 140, max: 320, fallback: 180 } };
+  const minChatWidth = 360;
+
+  function paneWidth(name) {
+    const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${name}-width`));
+    return Number.isFinite(value) ? value : paneLimits[name].fallback;
+  }
+
+  function setPaneWidth(name, width) {
+    const other = name === "sidebar" ? "userlist" : "sidebar";
+    const room = window.innerWidth - paneWidth(other) - minChatWidth;
+    const { min, max } = paneLimits[name];
+    const value = Math.round(Math.max(min, Math.min(max, room, width)));
+    document.documentElement.style.setProperty(`--${name}-width`, `${value}px`);
+  }
+
+  function savePaneWidth(name) {
+    localStorage.setItem(`${name}Width`, String(paneWidth(name)));
+  }
+
+  function resetPaneWidth(name) {
+    document.documentElement.style.removeProperty(`--${name}-width`);
+    localStorage.removeItem(`${name}Width`);
+  }
+
+  for (const name of Object.keys(paneLimits)) {
+    const stored = Number(localStorage.getItem(`${name}Width`));
+    if (stored) setPaneWidth(name, stored);
+  }
+
+  window.addEventListener("resize", () => {
+    for (const name of Object.keys(paneLimits)) {
+      if (localStorage.getItem(`${name}Width`)) setPaneWidth(name, Number(localStorage.getItem(`${name}Width`)));
+    }
+  });
+
+  for (const [name, selector] of [["sidebar", "#sidebar-resize"], ["userlist", "#userlist-resize"]]) {
+    const handle = document.querySelector(selector);
+    if (!handle) continue;
+    const widthAt = (x) => (name === "sidebar" ? x : window.innerWidth - x);
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add("dragging");
+      document.documentElement.classList.add("pane-resizing");
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (handle.hasPointerCapture(e.pointerId)) setPaneWidth(name, widthAt(e.clientX));
+    });
+    handle.addEventListener("lostpointercapture", () => {
+      handle.classList.remove("dragging");
+      document.documentElement.classList.remove("pane-resizing");
+      savePaneWidth(name);
+    });
+    handle.addEventListener("dblclick", () => resetPaneWidth(name));
+    handle.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const step = (e.key === "ArrowRight") === (name === "sidebar") ? 10 : -10;
+      setPaneWidth(name, paneWidth(name) + step);
+      savePaneWidth(name);
+    });
+  }
+
   function inQuietHours() {
     if (!quietHours.enabled) return false;
     const toMinutes = (value) => {
