@@ -2429,6 +2429,36 @@ body.admin-page input {
     overflow-wrap: anywhere;
 }
 
+.admin-users-page .admin-profile-badge-pill[data-badge-color]:not([data-badge-color=""]) {
+    background: color-mix(in srgb, var(--badge-tint) 26%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--badge-tint) 60%, transparent);
+}
+
+.admin-users-page .admin-badge-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.admin-users-page .admin-badge-color {
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--badge-tint);
+}
+
+.admin-users-page .admin-badge-color[data-badge-color=""] {
+    background: var(--pink-dim);
+}
+
+.admin-users-page .admin-badge-color[aria-checked="true"] {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
+
 .admin-users-page .admin-profile-badge-pill.empty {
     color: var(--muted);
 }
@@ -2959,24 +2989,28 @@ body.admin-page input {
 }
 
 /* Emoji directory reuses the users page's directory and drawer layout. */
+.admin-customization-page .admin-emoji-header-actions,
 .admin-emoji-page .admin-emoji-header-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
 }
 
+.admin-customization-page .admin-emoji-primary,
 .admin-emoji-page .admin-emoji-primary {
     border: 1px solid var(--pink);
     background: var(--pink);
     color: var(--bg);
 }
 
+.admin-customization-page .admin-emoji-primary:hover:not(:disabled),
 .admin-emoji-page .admin-emoji-primary:hover:not(:disabled) {
     border-color: #ffd2dc;
     background: #ffd2dc;
     color: var(--bg);
 }
 
+.admin-customization-page .admin-emoji-toolbar,
 .admin-emoji-page .admin-emoji-toolbar {
     grid-template-columns: minmax(180px, 1fr) minmax(130px, 180px);
 }
@@ -3027,6 +3061,7 @@ body.admin-page input {
     background: #161214;
 }
 
+.admin-customization-page .admin-users-views,
 .admin-emoji-page .admin-users-views {
     align-items: center;
     justify-content: space-between;
@@ -3066,6 +3101,7 @@ body.admin-page input {
     border-color: var(--danger);
 }
 
+.admin-customization-page #admin-catalog-drawer-close,
 .admin-emoji-page #admin-emoji-drawer-close {
     display: flex;
     align-items: center;
@@ -3076,6 +3112,7 @@ body.admin-page input {
     border-color: var(--border);
 }
 
+.admin-customization-page #admin-catalog-detail,
 .admin-emoji-page #admin-emoji-detail {
     flex: 1;
     min-height: 0;
@@ -3146,6 +3183,7 @@ body.admin-page input {
     display: none;
 }
 
+.admin-customization-page .admin-emoji-detail-actions,
 .admin-emoji-page .admin-emoji-detail-actions {
     display: flex;
     flex-wrap: wrap;
@@ -3154,6 +3192,7 @@ body.admin-page input {
     border-top: 1px solid var(--border);
 }
 
+.admin-customization-page .admin-emoji-detail-actions .destructive,
 .admin-emoji-page .admin-emoji-detail-actions .destructive {
     flex-basis: 100%;
     margin-top: 8px;
@@ -3271,11 +3310,13 @@ body.admin-page input {
 }
 
 @media (max-width: 700px) {
+    .admin-customization-page .admin-users-page-header,
     .admin-emoji-page .admin-users-page-header {
         align-items: flex-start;
         flex-wrap: wrap;
     }
 
+    .admin-customization-page .admin-emoji-toolbar,
     .admin-emoji-page .admin-emoji-toolbar {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -3294,6 +3335,7 @@ body.admin-page input {
 }
 
 @media (pointer: coarse) {
+    .admin-customization-page #admin-catalog-drawer-close,
     .admin-emoji-page #admin-emoji-drawer-close {
         width: 44px;
         min-height: 44px;

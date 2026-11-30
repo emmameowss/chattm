@@ -1864,6 +1864,194 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     renderBadgeSettings();
   });
 
+  const myBadgesList = document.querySelector("#settings-my-badges");
+  const myBadgesEmpty = document.querySelector("#settings-my-badges-empty");
+  const badgeCatalogList = document.querySelector("#settings-badge-catalog");
+  const badgeCatalogHint = document.querySelector("#settings-badge-catalog-hint");
+  let myBadgeState = null;
+  let badgeRequestPending = false;
+  let draggedBadgeId = null;
+
+  function badgePill(badge, tag = "span") {
+    const pill = document.createElement(tag);
+    pill.className = "profile-badge profile-custom-badge settings-badge-pill";
+    if (badge.color) pill.dataset.badgeColor = badge.color;
+    if (badge.emoji) {
+      const icon = document.createElement("span");
+      icon.className = "profile-custom-badge-emoji";
+      icon.appendChild(makeReactionEmoji(badge.emoji));
+      pill.appendChild(icon);
+    }
+    const label = document.createElement("span");
+    label.className = "profile-badge-label";
+    label.textContent = badge.label;
+    pill.appendChild(label);
+    return pill;
+  }
+
+  function badgeIconButton(iconName, label, onClick, className = "") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `settings-badge-action ${className}`.trim();
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    const icon = document.createElement("i");
+    icon.className = `ti ti-${iconName}`;
+    icon.setAttribute("aria-hidden", "true");
+    btn.appendChild(icon);
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  async function sendBadgeRequest(event, payload, ...focusIds) {
+    if (badgeRequestPending) return;
+    badgeRequestPending = true;
+    try {
+      myBadgeState = await accountRequest(event, payload);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      badgeRequestPending = false;
+      renderMyBadges();
+      focusIds.map((id) => document.getElementById(id)).find((node) => node && !node.disabled)?.focus();
+    }
+  }
+
+  function moveBadge(id, offset) {
+    const ids = myBadgeState.badges.map((badge) => badge.id);
+    const from = ids.indexOf(id);
+    const to = from + offset;
+    if (from === -1 || to < 0 || to >= ids.length) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    const [first, second] = offset < 0 ? ["up", "down"] : ["down", "up"];
+    sendBadgeRequest("setMyBadgeOrder", { ids }, `settings-badge-${first}-${id}`, `settings-badge-${second}-${id}`);
+  }
+
+  function dropBadge(targetId, after) {
+    const ids = myBadgeState.badges.map((badge) => badge.id).filter((id) => id !== draggedBadgeId);
+    const index = ids.indexOf(targetId);
+    if (index === -1 || draggedBadgeId === null) return;
+    ids.splice(after ? index + 1 : index, 0, draggedBadgeId);
+    if (ids.every((id, i) => id === myBadgeState.badges[i].id)) return;
+    sendBadgeRequest("setMyBadgeOrder", { ids });
+  }
+
+  function renderMyBadges() {
+    if (!myBadgeState) {
+      myBadgesList.replaceChildren();
+      myBadgesEmpty.hidden = true;
+      badgeCatalogList.replaceChildren();
+      badgeCatalogHint.textContent = "loading badges…";
+      return;
+    }
+    const { badges, catalog, pickLimit } = myBadgeState;
+    const last = badges.length - 1;
+    myBadgesList.replaceChildren(...badges.map((badge, index) => {
+      const item = document.createElement("li");
+      item.className = "settings-my-badge";
+      item.classList.toggle("is-hidden", badge.hidden);
+      item.draggable = badges.length > 1;
+      item.dataset.badgeId = badge.id;
+      const handle = document.createElement("i");
+      handle.className = "ti ti-grip-vertical settings-badge-handle";
+      handle.setAttribute("aria-hidden", "true");
+      const info = document.createElement("span");
+      info.className = "settings-my-badge-info";
+      const source = document.createElement("span");
+      source.className = "settings-my-badge-source";
+      source.textContent = [badge.source === "self" ? "picked by you" : "from staff", badge.hidden ? "hidden" : ""].filter(Boolean).join(" · ");
+      info.append(badgePill(badge), source);
+      const actions = document.createElement("span");
+      actions.className = "settings-my-badge-actions";
+      const up = badgeIconButton("chevron-up", `move ${badge.label} up`, () => moveBadge(badge.id, -1));
+      up.id = `settings-badge-up-${badge.id}`;
+      up.disabled = index === 0 || badgeRequestPending;
+      const down = badgeIconButton("chevron-down", `move ${badge.label} down`, () => moveBadge(badge.id, 1));
+      down.id = `settings-badge-down-${badge.id}`;
+      down.disabled = index === last || badgeRequestPending;
+      const visibility = badgeIconButton(badge.hidden ? "eye-off" : "eye", badge.hidden ? `show ${badge.label}` : `hide ${badge.label}`,
+        () => sendBadgeRequest("setMyBadgeHidden", { id: badge.id, hidden: !badge.hidden }, `settings-badge-visibility-${badge.id}`));
+      visibility.id = `settings-badge-visibility-${badge.id}`;
+      visibility.setAttribute("aria-pressed", String(badge.hidden));
+      visibility.disabled = badgeRequestPending;
+      actions.append(up, down, visibility);
+      if (badge.source === "self") {
+        const remove = badgeIconButton("x", `remove ${badge.label}`, () => sendBadgeRequest("removeMyBadge", { id: badge.id }), "settings-badge-remove");
+        remove.disabled = badgeRequestPending;
+        actions.appendChild(remove);
+      }
+      item.append(handle, info, actions);
+      item.addEventListener("dragstart", (event) => {
+        draggedBadgeId = badge.id;
+        item.classList.add("dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(badge.id));
+      });
+      item.addEventListener("dragend", () => {
+        draggedBadgeId = null;
+        for (const node of myBadgesList.children) node.classList.remove("dragging", "drop-before", "drop-after");
+      });
+      item.addEventListener("dragover", (event) => {
+        if (draggedBadgeId === null || draggedBadgeId === badge.id) return;
+        event.preventDefault();
+        const box = item.getBoundingClientRect();
+        const after = event.clientY > box.top + box.height / 2;
+        item.classList.toggle("drop-after", after);
+        item.classList.toggle("drop-before", !after);
+      });
+      item.addEventListener("dragleave", () => item.classList.remove("drop-before", "drop-after"));
+      item.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const after = item.classList.contains("drop-after");
+        item.classList.remove("drop-before", "drop-after");
+        dropBadge(badge.id, after);
+      });
+      return item;
+    }));
+    myBadgesEmpty.hidden = badges.length > 0;
+    const picked = new Set(badges.map((badge) => badge.catalogId).filter((id) => id != null));
+    const pickedCount = picked.size;
+    const available = catalog.filter((entry) => !picked.has(entry.id));
+    const full = pickedCount >= pickLimit;
+    badgeCatalogList.replaceChildren(...available.map((entry) => {
+      const chip = badgePill(entry, "button");
+      chip.type = "button";
+      chip.classList.add("settings-badge-catalog-chip");
+      chip.id = `settings-badge-pick-${entry.id}`;
+      chip.disabled = full || badgeRequestPending;
+      chip.setAttribute("aria-label", `add the ${entry.label} badge`);
+      const plus = document.createElement("i");
+      plus.className = "ti ti-plus";
+      plus.setAttribute("aria-hidden", "true");
+      chip.prepend(plus);
+      chip.addEventListener("click", () => sendBadgeRequest("pickBadge", { catalogId: entry.id }));
+      return chip;
+    }));
+    badgeCatalogHint.textContent = !catalog.length ? "there are no badges to pick yet."
+      : full ? `you've picked the maximum of ${pickLimit}. remove one to pick another.`
+      : !available.length ? "you've picked every badge available."
+      : `you've picked ${pickedCount} of ${pickLimit}.`;
+  }
+
+  async function loadMyBadges() {
+    try {
+      myBadgeState = await accountRequest("getMyBadges");
+    } catch (error) {
+      badgeCatalogHint.textContent = error.message;
+      return;
+    }
+    renderMyBadges();
+  }
+
+  socket.on("myBadges", (state) => {
+    myBadgeState = state;
+    renderMyBadges();
+  });
+  socket.on("badgeCatalog", () => {
+    if (settingsPanel.style.display !== "none" && settingsSection === "profile") loadMyBadges();
+    else myBadgeState = null;
+  });
+
   document.querySelector("#settings-signout").addEventListener("click", () => {
     window.location.href = "/signout";
   });
@@ -2208,6 +2396,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       if (!accountDirty()) resetAccountForm();
       renderColorSettings();
       renderBadgeSettings();
+      renderMyBadges();
+      loadMyBadges();
     }
     if (e.detail === "account") renderAccountExtras();
     if (e.detail === "privacy") loadPrivacySettings();

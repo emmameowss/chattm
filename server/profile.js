@@ -87,6 +87,7 @@ export function activeCustomStatus(profile, now) {
 }
 
 const PROFILE_BADGE_MAX_LABEL = 32;
+export const BADGE_COLORS = new Set(["pink", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"]);
 const RESERVED_BADGE_LABELS = new Set(["verified", "redverified", "owner", "chatowner", "chattmowner", "verification", "verifiedowner"]);
 
 function reservedBadgeKey(label) {
@@ -97,7 +98,8 @@ export function validateProfileBadge(input, { isValidEmoji }) {
   const badge = input && typeof input === "object" ? input : {};
   const rawLabel = badge.label ?? "";
   const rawEmoji = badge.emoji ?? "";
-  if (typeof rawLabel !== "string" || typeof rawEmoji !== "string") throw new Error("invalid badge");
+  const rawColor = badge.color ?? "";
+  if (typeof rawLabel !== "string" || typeof rawEmoji !== "string" || typeof rawColor !== "string") throw new Error("invalid badge");
   const label = rawLabel.replace(/\s+/g, " ").trim();
   const emoji = rawEmoji.trim();
   if (!label) throw new Error("a badge needs a label");
@@ -106,5 +108,14 @@ export function validateProfileBadge(input, { isValidEmoji }) {
     throw new Error("profile badges can't be verification badges");
   }
   if (emoji && !isValidEmoji(emoji)) throw new Error("use a single emoji or an existing :custom: emoji");
-  return { label, emoji };
+  const color = rawColor.trim().toLowerCase();
+  if (color && !BADGE_COLORS.has(color)) throw new Error("pick one of the badge colours");
+  return { label, emoji, color };
+}
+
+export function validateBadgeOrder(ids, ownedIds) {
+  if (!Array.isArray(ids) || ids.length !== ownedIds.length || !ids.every(Number.isInteger)) throw new Error("invalid badge order");
+  const owned = new Set(ownedIds);
+  if (new Set(ids).size !== ids.length || !ids.every(id => owned.has(id))) throw new Error("invalid badge order");
+  return ids;
 }

@@ -305,6 +305,7 @@ function buildStatus(data, handlers) {
 
 function buildProfileBadge(badge, handlers) {
   const wrap = el("span", "profile-badge profile-custom-badge");
+  if (badge.color) wrap.dataset.badgeColor = badge.color;
   if (badge.emoji) {
     const icon = el("span", "profile-custom-badge-emoji");
     const node = handlers.renderEmoji ? handlers.renderEmoji(badge.emoji) : null;

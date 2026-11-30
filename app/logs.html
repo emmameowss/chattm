@@ -22,6 +22,7 @@
           <a href="/admin"><i class="ti ti-layout-dashboard" aria-hidden="true"></i>overview</a>
           <a href="/admin/users"><i class="ti ti-users" aria-hidden="true"></i>users</a>
           <a href="/admin/emoji"><i class="ti ti-mood-smile" aria-hidden="true"></i>emoji</a>
+          <a href="/admin/customization"><i class="ti ti-sparkles" aria-hidden="true"></i>customization</a>
           <a href="/admin/logs" class="active" aria-current="page"><i class="ti ti-list-details" aria-hidden="true"></i>logs</a>
           <a href="/admin/reports"><i class="ti ti-flag" aria-hidden="true"></i>reports</a>
         </div>
@@ -36,7 +37,7 @@
       <section class="admin-section admin-users-directory" aria-label="Action log directory">
         <div class="admin-users-toolbar admin-logs-toolbar">
           <label class="admin-users-search" for="admin-logs-search"><span class="admin-visually-hidden">search action logs</span><i class="ti ti-search" aria-hidden="true"></i><input id="admin-logs-search" type="search" placeholder="search actor, action, target, or details" autocomplete="off"></label>
-          <label class="admin-users-filter" for="admin-logs-category"><span>category</span><select id="admin-logs-category"><option value="">all categories</option><option value="accounts">accounts</option><option value="content">content</option><option value="emoji">emoji</option><option value="moderation">moderation</option><option value="settings">settings</option><option value="verification">verification</option></select></label>
+          <label class="admin-users-filter" for="admin-logs-category"><span>category</span><select id="admin-logs-category"><option value="">all categories</option><option value="accounts">accounts</option><option value="content">content</option><option value="customization">customization</option><option value="emoji">emoji</option><option value="moderation">moderation</option><option value="settings">settings</option><option value="verification">verification</option></select></label>
           <label class="admin-users-filter" for="admin-logs-from"><span>from date</span><input id="admin-logs-from" type="date"></label>
           <label class="admin-users-filter" for="admin-logs-to"><span>to date</span><input id="admin-logs-to" type="date"></label>
           <button type="button" id="admin-logs-reset" hidden>clear filters</button>

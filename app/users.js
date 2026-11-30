@@ -505,11 +505,11 @@ function renderDetail(user) {
   for (const entry of profileBadgeList) {
     const row = element('div', 'admin-verification-row');
     const info = element('div', 'admin-verification-info');
-    const name = element('strong', 'admin-profile-badge-name');
-    if (entry.emoji) name.append(badgeEmoji(entry.emoji));
-    name.append(document.createTextNode(entry.label));
-    info.append(name);
-    if (entry.createdAt) info.append(element('span', 'admin-user-timeline-meta', `added ${formatDate(entry.createdAt)}`));
+    info.append(AdminBadges.pill(entry, customEmoji));
+    const meta = [entry.source === 'self' ? 'picked from catalog' : 'from staff'];
+    if (entry.hidden) meta.push('hidden by user');
+    if (entry.createdAt) meta.push(`added ${formatDate(entry.createdAt)}`);
+    info.append(element('span', 'admin-user-timeline-meta', meta.join(' · ')));
     const controls = element('div', 'admin-verification-controls');
     const remove = button('remove', 'trash', btn => removeProfileBadge(user, entry, btn), 'destructive');
     remove.setAttribute('aria-label', `remove the ${entry.label} badge`);
@@ -518,7 +518,7 @@ function renderDetail(user) {
     row.append(info, controls);
     profileBadges.append(row);
   }
-  const badgeLimitReached = profileBadgeList.length >= 12;
+  const badgeLimitReached = profileBadgeList.filter(entry => entry.source !== 'self').length >= 12;
   if (badgeDraft?.email === user.email && badgesPermitted && !badgeLimitReached) {
     profileBadges.append(profileBadgeForm(user));
   } else {
@@ -528,7 +528,7 @@ function renderDetail(user) {
     addBadge.disabled = !badgesPermitted || badgeLimitReached;
     badgeActions.append(addBadge);
     profileBadges.append(badgeActions);
-    if (badgesPermitted && badgeLimitReached) profileBadges.append(element('p', '', 'this user has the maximum of 12 badges.'));
+    if (badgesPermitted && badgeLimitReached) profileBadges.append(element('p', '', 'this user has the maximum of 12 staff badges.'));
   }
   panels.profile.append(profileBadges);
 
@@ -774,7 +774,7 @@ function namedColorLabel(color) {
 }
 
 function openProfileBadgeForm(user) {
-  badgeDraft = { email: user.email, label: '', emoji: '', error: '', busy: false };
+  badgeDraft = { email: user.email, label: '', emoji: '', color: '', error: '', busy: false };
   renderDetail(selectedUser);
   document.getElementById('admin-profile-badge-label')?.focus();
 }
@@ -785,75 +785,14 @@ function closeProfileBadgeForm() {
   document.getElementById('admin-add-profile-badge')?.focus();
 }
 
-function badgeEmoji(value) {
-  const wrap = element('span', 'admin-profile-badge-emoji');
-  if (Object.hasOwn(customEmoji, value)) {
-    const img = element('img');
-    img.src = customEmoji[value];
-    img.alt = value;
-    wrap.append(img);
-  } else wrap.textContent = value;
-  return wrap;
-}
-
-function badgeEmojiPicker(onPick) {
-  const panel = element('div', 'admin-badge-emoji-picker');
-  panel.id = 'admin-badge-emoji-picker';
-  panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', 'choose a badge emoji');
-  const choice = (value, label) => {
-    const btn = button('', '', () => onPick(value));
-    btn.dataset.focusKey = `emoji ${value}`;
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
-    btn.append(badgeEmoji(value));
-    return btn;
-  };
-  const shortcodes = Object.keys(customEmoji).sort();
-  if (!shortcodes.length) panel.append(element('p', 'admin-badge-emoji-empty', 'no custom emoji yet. type an emoji in the field instead.'));
-  else {
-    const search = element('input', 'admin-badge-emoji-search');
-    search.id = 'admin-badge-emoji-search';
-    search.type = 'search';
-    search.placeholder = 'search custom emoji';
-    search.autocomplete = 'off';
-    search.setAttribute('aria-label', 'search custom emoji');
-    const custom = element('div', 'admin-badge-emoji-grid admin-badge-emoji-custom');
-    const buttons = shortcodes.map(shortcode => {
-      const btn = choice(shortcode, shortcode);
-      btn.dataset.shortcode = shortcode.toLowerCase();
-      custom.append(btn);
-      return btn;
-    });
-    search.addEventListener('input', () => {
-      const query = search.value.trim().toLowerCase().replaceAll(':', '');
-      for (const btn of buttons) btn.hidden = !!query && !btn.dataset.shortcode.includes(query);
-    });
-    search.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      buttons.find(btn => !btn.hidden)?.click();
-    });
-    panel.append(search, custom);
-  }
-  return panel;
-}
-
-function profileBadgePreview() {
-  const pill = element('span', 'admin-profile-badge-pill');
-  if (badgeDraft.emoji.trim()) pill.append(badgeEmoji(badgeDraft.emoji.trim()));
-  pill.append(element('span', '', badgeDraft.label.replace(/\s+/g, ' ').trim() || 'badge label'));
-  pill.classList.toggle('empty', !badgeDraft.label.trim());
-  return pill;
-}
-
 function profileBadgeForm(user) {
   const form = element('form', 'admin-profile-badge-form');
   form.noValidate = true;
   form.dataset.handlesEscape = '';
   const preview = element('div', 'admin-profile-badge-preview');
   preview.setAttribute('aria-hidden', 'true');
-  preview.append(element('span', 'admin-profile-badge-preview-label', 'preview'), profileBadgePreview());
+  const draftPill = () => AdminBadges.pill(badgeDraft, customEmoji);
+  preview.append(element('span', 'admin-profile-badge-preview-label', 'preview'), draftPill());
 
   const labelField = element('label', 'admin-users-filter', 'label');
   const label = element('input');
@@ -884,7 +823,7 @@ function profileBadgeForm(user) {
   pickerToggle.setAttribute('aria-controls', 'admin-badge-emoji-picker');
   const renderToggle = () => {
     const value = emoji.value.trim();
-    if (value) pickerToggle.replaceChildren(badgeEmoji(value));
+    if (value) pickerToggle.replaceChildren(AdminBadges.emoji(value, customEmoji));
     else {
       const icon = element('i', 'ti ti-mood-smile');
       icon.setAttribute('aria-hidden', 'true');
@@ -896,7 +835,7 @@ function profileBadgeForm(user) {
   let picker = null;
   const renderPicker = () => {
     picker?.remove();
-    picker = badgeDraft.pickerOpen ? badgeEmojiPicker(value => {
+    picker = badgeDraft.pickerOpen ? AdminBadges.emojiPicker(customEmoji, value => {
       emoji.value = value;
       badgeDraft.pickerOpen = false;
       sync();
@@ -908,6 +847,12 @@ function profileBadgeForm(user) {
   };
   emojiRow.append(pickerToggle, emoji);
   emojiField.append(emojiLabel, emojiRow);
+
+  const colorField = element('div', 'admin-users-filter');
+  colorField.append(element('span', '', 'colour'), AdminBadges.colorPicker(badgeDraft.color, value => {
+    badgeDraft.color = value;
+    sync();
+  }, 'admin-profile-badge-color'));
 
   const help = element('p', 'admin-profile-badge-help',
     'up to 32 characters. shown under details on the full profile, never next to the name. verification-style labels are refused.');
@@ -927,7 +872,7 @@ function profileBadgeForm(user) {
     badgeDraft.emoji = emoji.value;
     badgeDraft.error = '';
     error.textContent = '';
-    preview.lastElementChild.replaceWith(profileBadgePreview());
+    preview.lastElementChild.replaceWith(draftPill());
     submit.disabled = badgeDraft.busy || !label.value.trim();
     renderToggle();
   };
@@ -956,7 +901,7 @@ function profileBadgeForm(user) {
     submit.setAttribute('aria-busy', 'true');
     try {
       await readJson('/admin/user/badge/add', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: user.email, label: label.value, emoji: emoji.value }) });
+        body: JSON.stringify({ email: user.email, label: label.value, emoji: emoji.value, color: badgeDraft.color }) });
       badgeDraft = null;
       showToast('profile badge added', 'success');
       requestUsers();
@@ -980,7 +925,7 @@ function profileBadgeForm(user) {
   if (badgeDraft.busy) submit.setAttribute('aria-busy', 'true');
 
   renderPicker();
-  form.append(preview, labelField, emojiField, help, error, actions);
+  form.append(preview, labelField, emojiField, colorField, help, error, actions);
   return form;
 }
 

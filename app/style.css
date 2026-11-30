@@ -1931,6 +1931,161 @@ button:active {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 
+.settings-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--border);
+    color: var(--text);
+    font-size: 12px;
+}
+
+.settings-badge-pill[data-badge-color] {
+    background: color-mix(in srgb, var(--badge-tint) 26%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--badge-tint) 60%, transparent);
+}
+
+.settings-badge-pill .profile-badge-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-my-badges {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.settings-my-badges:empty {
+    display: none;
+}
+
+.settings-my-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.settings-my-badge[draggable="true"] {
+    cursor: grab;
+}
+
+.settings-my-badge.dragging {
+    opacity: 0.4;
+}
+
+.settings-my-badge.drop-before {
+    box-shadow: 0 -2px 0 var(--pink);
+}
+
+.settings-my-badge.drop-after {
+    box-shadow: 0 2px 0 var(--pink);
+}
+
+.settings-my-badge.is-hidden .settings-badge-pill {
+    opacity: 0.45;
+}
+
+.settings-badge-handle {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.settings-my-badge:not([draggable="true"]) .settings-badge-handle {
+    visibility: hidden;
+}
+
+.settings-my-badge-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+
+.settings-my-badge-source {
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.settings-my-badge-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+}
+
+.settings-badge-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--muted);
+    font-size: 15px;
+}
+
+.settings-badge-action:hover:not(:disabled) {
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.settings-badge-action:disabled {
+    opacity: 0.3;
+}
+
+.settings-badge-action[aria-pressed="true"] {
+    color: var(--pink);
+}
+
+.settings-badge-remove:hover:not(:disabled) {
+    color: var(--danger);
+}
+
+.settings-badge-catalog-chip {
+    height: auto;
+    padding: 3px 10px 3px 7px;
+    border: none;
+    border-radius: 999px;
+    font-family: inherit;
+}
+
+.settings-badge-catalog-chip .ti {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.settings-badge-catalog-chip:hover:not(:disabled),
+.settings-badge-catalog-chip:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--pink);
+}
+
+.settings-badge-catalog-chip[data-badge-color]:hover:not(:disabled),
+.settings-badge-catalog-chip[data-badge-color]:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--badge-tint);
+    background: color-mix(in srgb, var(--badge-tint) 40%, var(--surface));
+}
+
+.settings-badge-catalog-chip:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
 .settings-chip-more.has-selection {
     border-color: var(--pink);
     color: var(--pink);
@@ -2993,6 +3148,51 @@ html.light .profile {
     border-radius: 999px;
     background: var(--profile-panel);
     font-size: 12px;
+}
+
+[data-badge-color] {
+    --badge-tint: transparent;
+}
+
+[data-badge-color="pink"] {
+    --badge-tint: #f5a9b8;
+}
+
+[data-badge-color="red"] {
+    --badge-tint: #f0606a;
+}
+
+[data-badge-color="orange"] {
+    --badge-tint: #f59a4a;
+}
+
+[data-badge-color="yellow"] {
+    --badge-tint: #f2cf4a;
+}
+
+[data-badge-color="green"] {
+    --badge-tint: #5fcf80;
+}
+
+[data-badge-color="teal"] {
+    --badge-tint: #3fc7c0;
+}
+
+[data-badge-color="blue"] {
+    --badge-tint: #5b9cf5;
+}
+
+[data-badge-color="purple"] {
+    --badge-tint: #b48cf5;
+}
+
+[data-badge-color="gray"] {
+    --badge-tint: #9a9a9a;
+}
+
+.profile-detail-badges .profile-badge[data-badge-color]:not([data-badge-color=""]) {
+    background: color-mix(in srgb, var(--badge-tint) 30%, var(--profile-panel));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--badge-tint) 60%, transparent);
 }
 
 .profile-custom-badge-emoji {

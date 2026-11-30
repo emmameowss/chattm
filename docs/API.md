@@ -266,14 +266,40 @@ clears a user's custom status. refuses equal-or-higher targets
 ### `POST /admin/user/badge/add`
 adds a profile badge shown only under details on the user's full profile. labels are 1–32 characters and can't look like a verification badge; the emoji is optional (one unicode emoji or an existing `:custom:` one). at most 12 per user. admins can badge themselves or lower roles
 
-**body:** `{ "email": string, "label": string, "emoji"?: string }`
+**body:** `{ "email": string, "label": string, "emoji"?: string, "color"?: "pink"|"red"|"orange"|"yellow"|"green"|"teal"|"blue"|"purple"|"gray" }`
 
 **requires:** admin/owner
 
 ### `POST /admin/user/badge/remove`
-removes one profile badge by id
+removes one profile badge by id, whether staff-given or picked from the catalog
 
 **body:** `{ "email": string, "id": number }`
+
+**requires:** admin/owner
+
+### `GET /admin/badges/catalog`
+lists the self-assigned badge catalog with how many people picked each one, plus the per-user pick limit (6)
+
+**requires:** admin/owner
+
+### `POST /admin/badges/catalog/add`
+adds a catalog badge people can pick in settings. same label, emoji and colour rules as `/admin/user/badge/add`; labels are unique, and the catalog holds at most 100
+
+**body:** `{ "label": string, "emoji"?: string, "color"?: string }`
+
+**requires:** admin/owner
+
+### `POST /admin/badges/catalog/update`
+edits a catalog badge. everyone who picked it sees the change
+
+**body:** `{ "id": number, "label": string, "emoji"?: string, "color"?: string }`
+
+**requires:** admin/owner
+
+### `POST /admin/badges/catalog/delete`
+deletes a catalog badge and removes it from everyone who picked it
+
+**body:** `{ "id": number }`
 
 **requires:** admin/owner
 

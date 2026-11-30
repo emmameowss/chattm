@@ -122,9 +122,20 @@ import {
   clearCustomStatus,
   clearExpiredCustomStatuses,
   getProfileBadges,
-  countProfileBadges,
+  countGivenProfileBadges,
+  countPickedProfileBadges,
   addProfileBadge,
   removeProfileBadge,
+  getProfileBadge,
+  pickCatalogBadge,
+  setProfileBadgeHidden,
+  setProfileBadgeOrder,
+  listBadgeCatalog,
+  getCatalogBadge,
+  catalogLabelTaken,
+  addCatalogBadge,
+  updateCatalogBadge,
+  deleteCatalogBadge,
   setLastSeen,
   getRecentUsers,
   getDbStats,
@@ -140,7 +151,7 @@ import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
@@ -836,6 +847,7 @@ function renderAdminNav(role, activePath = "") {
     ["/admin", "layout-dashboard", "overview"],
     ["/admin/users", "users", "users"],
     ["/admin/emoji", "mood-smile", "emoji"],
+    ["/admin/customization", "sparkles", "customization"],
     ["/admin/logs", "list-details", "logs"],
     ["/admin/reports", "flag", "reports"],
   ];
@@ -1877,6 +1889,8 @@ function clearUserCustomStatus(actorEmail, targetEmail) {
 }
 
 const PROFILE_BADGE_LIMIT = 12;
+const PICKED_BADGE_LIMIT = 6;
+const BADGE_CATALOG_LIMIT = 100;
 
 function profileBadgeTarget(actorEmail, targetEmail) {
   const actorRole = getRole(actorEmail);
@@ -1889,21 +1903,40 @@ function profileBadgeTarget(actorEmail, targetEmail) {
   return target;
 }
 
+function parseBadge(input) {
+  try {
+    return validateProfileBadge(input, { isValidEmoji: isValidReactionEmoji });
+  } catch (error) {
+    throw actionError(error.message);
+  }
+}
+
 function publicProfileBadges(email) {
-  return getProfileBadges(email).map(({ id, label, emoji }) => ({ id, label, emoji }));
+  return getProfileBadges(email).filter(badge => !badge.hidden)
+    .map(({ id, label, emoji, color }) => ({ id, label, emoji, color }));
+}
+
+function ownBadgeState(email) {
+  return {
+    badges: getProfileBadges(email).map(({ id, label, emoji, color, hidden, source, catalogId }) =>
+      ({ id, label, emoji, color, hidden, source, catalogId })),
+    catalog: listBadgeCatalog().map(({ id, label, emoji, color }) => ({ id, label, emoji, color })),
+    pickLimit: PICKED_BADGE_LIMIT,
+  };
+}
+
+function announceBadgeChange(email) {
+  const state = ownBadgeState(email);
+  forEachUserSocket(email, s => s.emit("myBadges", state));
+  announceProfileChange(email);
 }
 
 function addUserProfileBadge(actorEmail, targetEmail, input) {
   const target = profileBadgeTarget(actorEmail, targetEmail);
-  let badge;
-  try {
-    badge = validateProfileBadge(input, { isValidEmoji: isValidReactionEmoji });
-  } catch (error) {
-    throw actionError(error.message);
-  }
-  if (countProfileBadges(target) >= PROFILE_BADGE_LIMIT) throw actionError(`a profile can have at most ${PROFILE_BADGE_LIMIT} badges`);
+  const badge = parseBadge(input);
+  if (countGivenProfileBadges(target) >= PROFILE_BADGE_LIMIT) throw actionError(`a profile can have at most ${PROFILE_BADGE_LIMIT} staff badges`);
   const id = addProfileBadge(target, badge, actorEmail);
-  announceProfileChange(target);
+  announceBadgeChange(target);
   return { badge: { id, ...badge }, badges: getProfileBadges(target) };
 }
 
@@ -1912,8 +1945,87 @@ function removeUserProfileBadge(actorEmail, targetEmail, id) {
   if (!Number.isInteger(id)) throw actionError("badge id required");
   const removed = removeProfileBadge(target, id);
   if (!removed) throw actionError("badge not found", 404);
-  announceProfileChange(target);
+  announceBadgeChange(target);
   return { badge: removed, badges: getProfileBadges(target) };
+}
+
+function pickOwnCatalogBadge(email, catalogId) {
+  if (!Number.isInteger(catalogId)) throw actionError("pick a badge from the list");
+  if (countPickedProfileBadges(email) >= PICKED_BADGE_LIMIT) throw actionError(`you can pick at most ${PICKED_BADGE_LIMIT} badges`);
+  const result = pickCatalogBadge(email, catalogId);
+  if (result.error === "missing") throw actionError("that badge isn't available anymore", 404);
+  if (result.error === "duplicate") throw actionError("you already have that badge");
+  announceBadgeChange(email);
+  return ownBadgeState(email);
+}
+
+function removeOwnCatalogBadge(email, id) {
+  if (!Number.isInteger(id)) throw actionError("badge id required");
+  const badge = getProfileBadge(email, id);
+  if (!badge) throw actionError("badge not found", 404);
+  if (badge.catalogId == null) throw actionError("staff badges can be hidden but not removed");
+  removeProfileBadge(email, id);
+  announceBadgeChange(email);
+  return ownBadgeState(email);
+}
+
+function setOwnBadgeHidden(email, id, hidden) {
+  if (!Number.isInteger(id) || typeof hidden !== "boolean") throw actionError("invalid badge");
+  if (!setProfileBadgeHidden(email, id, hidden)) throw actionError("badge not found", 404);
+  announceBadgeChange(email);
+  return ownBadgeState(email);
+}
+
+function setOwnBadgeOrder(email, ids) {
+  try {
+    validateBadgeOrder(ids, getProfileBadges(email).map(badge => badge.id));
+  } catch (error) {
+    throw actionError(error.message);
+  }
+  setProfileBadgeOrder(email, ids);
+  announceBadgeChange(email);
+  return ownBadgeState(email);
+}
+
+function catalogAdmin(actorEmail) {
+  if (!["admin", "owner"].includes(getRole(actorEmail))) throw actionError("forbidden", 403);
+}
+
+function broadcastCatalog(holders = []) {
+  const catalog = listBadgeCatalog().map(({ id, label, emoji, color }) => ({ id, label, emoji, color }));
+  io.emit("badgeCatalog", catalog);
+  for (const email of holders) announceBadgeChange(email);
+}
+
+function addCatalogEntry(actorEmail, input) {
+  catalogAdmin(actorEmail);
+  const badge = parseBadge(input);
+  if (catalogLabelTaken(badge.label)) throw actionError("a catalog badge with that label already exists");
+  if (listBadgeCatalog().length >= BADGE_CATALOG_LIMIT) throw actionError(`the catalog can hold at most ${BADGE_CATALOG_LIMIT} badges`);
+  const id = addCatalogBadge(badge, actorEmail);
+  broadcastCatalog();
+  return { badge: { id, ...badge }, catalog: listBadgeCatalog() };
+}
+
+function updateCatalogEntry(actorEmail, id, input) {
+  catalogAdmin(actorEmail);
+  if (!Number.isInteger(id)) throw actionError("badge id required");
+  const previous = getCatalogBadge(id);
+  if (!previous) throw actionError("badge not found", 404);
+  const badge = parseBadge(input);
+  if (catalogLabelTaken(badge.label, id)) throw actionError("a catalog badge with that label already exists");
+  const holders = updateCatalogBadge(id, badge);
+  broadcastCatalog(holders);
+  return { previous, badge: { id, ...badge }, catalog: listBadgeCatalog() };
+}
+
+function deleteCatalogEntry(actorEmail, id) {
+  catalogAdmin(actorEmail);
+  if (!Number.isInteger(id)) throw actionError("badge id required");
+  const result = deleteCatalogBadge(id);
+  if (!result) throw actionError("badge not found", 404);
+  broadcastCatalog(result.holders);
+  return { badge: result.entry, removedFrom: result.holders.length, catalog: listBadgeCatalog() };
 }
 
 function customStatusFor(email, { includeHidden = false } = {}) {
@@ -2576,6 +2688,11 @@ io.on("connection", (socket) => {
   });
   const accountError = message => Object.assign(new Error(message), { expose: true });
 
+  ackHandler("getMyBadges", () => ownBadgeState(socket.userEmail));
+  ackHandler("pickBadge", ({ catalogId }) => pickOwnCatalogBadge(socket.userEmail, catalogId));
+  ackHandler("removeMyBadge", ({ id }) => removeOwnCatalogBadge(socket.userEmail, id));
+  ackHandler("setMyBadgeHidden", ({ id, hidden }) => setOwnBadgeHidden(socket.userEmail, id, hidden));
+  ackHandler("setMyBadgeOrder", ({ ids }) => setOwnBadgeOrder(socket.userEmail, ids));
   ackHandler("getPrivacySettings", () => ({ settings: getUserSettings(socket.userEmail) }));
   ackHandler("setPrivacySettings", ({ dmPrivacy, showLastSeen, allowChannelInvites }) => {
     const current = getUserSettings(socket.userEmail);
@@ -3150,6 +3267,9 @@ const HTTP_ACTIONS = {
   "/admin/user/unmute": { action: "user.unmute", category: "moderation", targetField: "email" },
   "/admin/user/badge/add": { action: "user.badge_add", category: "accounts", targetField: "email", detailFields: ["label", "emoji"] },
   "/admin/user/badge/remove": { action: "user.badge_remove", category: "accounts", targetField: "email" },
+  "/admin/badges/catalog/add": { action: "badge_catalog.add", category: "customization", targetField: "label", detailFields: ["label", "emoji", "color"] },
+  "/admin/badges/catalog/update": { action: "badge_catalog.update", category: "customization", targetField: "label", detailFields: ["label", "emoji", "color"] },
+  "/admin/badges/catalog/delete": { action: "badge_catalog.delete", category: "customization" },
   "/admin/user/custom-status/clear": { action: "user.custom_status_clear", category: "accounts", targetField: "email" },
   "/admin/user/role": { action: "user.role_change", category: "accounts", targetField: "email", detailFields: ["role"] },
   "/admin/user/revoke-session": { action: "user.session_revoke", category: "accounts", target: "account session", targetField: "email" },
@@ -3299,11 +3419,11 @@ httpServer.on("request", async (req, res) => {
       return;
     }
     if (!security.allowed) {
-      const pages = ["/admin", "/admin/users", "/admin/emoji", "/admin/logs", "/admin/reports"];
+      const pages = ["/admin", "/admin/users", "/admin/emoji", "/admin/customization", "/admin/logs", "/admin/reports"];
       if (req.method === "GET" && pages.includes(url.pathname)) {
         const html = await renderPage("admin-security.html", {
           ADMIN_NAV_LINKS: renderAdminNav(role, url.pathname),
-          PAGE_TITLE: escapeHtml(({ "/admin": "overview", "/admin/users": "users", "/admin/emoji": "emoji", "/admin/logs": "logs", "/admin/reports": "reports" })[url.pathname]),
+          PAGE_TITLE: escapeHtml(({ "/admin": "overview", "/admin/users": "users", "/admin/emoji": "emoji", "/admin/customization": "customization", "/admin/logs": "logs", "/admin/reports": "reports" })[url.pathname]),
           WARNING: security.error === "setup_required"
             ? "two-factor authentication is required to access the admin panel. enable it on your Clerk account before returning."
             : "we couldn't confirm your account security. admin access is unavailable. please sign in again or try later.",
@@ -4228,7 +4348,7 @@ httpServer.on("request", async (req, res) => {
       return;
     }
 
-    const categories = new Set(["accounts", "content", "emoji", "moderation", "settings", "verification"]);
+    const categories = new Set(["accounts", "content", "customization", "emoji", "moderation", "settings", "verification"]);
     const rawCategory = url.searchParams.get("category") || "";
     if (rawCategory && !categories.has(rawCategory)) {
       res.writeHead(400, { "content-type": "application/json", "cache-control": "no-store" });
@@ -4990,6 +5110,44 @@ httpServer.on("request", async (req, res) => {
     return;
   }
 
+  if (url.pathname === "/admin/badges/catalog" && req.method === "GET") {
+    if (!requireAdminPage(req, res)) return;
+    sendJson(res, 200, { catalog: listBadgeCatalog(), pickLimit: PICKED_BADGE_LIMIT });
+    return;
+  }
+
+  if (url.pathname === "/admin/badges/catalog/add" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => addCatalogEntry(sess.email, payload));
+    return;
+  }
+
+  if (url.pathname === "/admin/badges/catalog/update" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => {
+      const result = updateCatalogEntry(sess.email, payload.id, payload);
+      req.actionAuditDetails = { previousLabel: result.previous.label };
+      return result;
+    });
+    return;
+  }
+
+  if (url.pathname === "/admin/badges/catalog/delete" && req.method === "POST") {
+    await adminAction(req, res, (sess, payload) => {
+      const result = deleteCatalogEntry(sess.email, payload.id);
+      req.actionAuditTarget = result.badge.label;
+      req.actionAuditDetails = { label: result.badge.label, removedFrom: result.removedFrom };
+      return result;
+    });
+    return;
+  }
+
+  if (url.pathname === "/admin/customization" && req.method === "GET") {
+    if (!requireAdminPage(req, res)) return;
+    const html = await renderPage("customization.html", {});
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(html);
+    return;
+  }
+
   if (url.pathname === "/admin/user/badge/add" && req.method === "POST") {
     await adminAction(req, res, (sess, payload) => addUserProfileBadge(sess.email, payload.email, payload));
     return;
@@ -5619,7 +5777,7 @@ httpServer.on("request", async (req, res) => {
       }
       const adminTemplates = new Map([
         ["admin.html", "/admin"], ["users.html", "/admin/users"],
-        ["emoji.html", "/admin/emoji"], ["logs.html", "/admin/logs"], ["reports.html", "/admin/reports"],
+        ["emoji.html", "/admin/emoji"], ["customization.html", "/admin/customization"], ["logs.html", "/admin/logs"], ["reports.html", "/admin/reports"],
       ]);
       const adminPath = adminTemplates.get(resolvedPath.slice(appDir.length + 1));
       if (adminPath) {
