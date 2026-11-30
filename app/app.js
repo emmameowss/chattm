@@ -804,13 +804,15 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function syncBackgroundPicker() {
     const key = backgroundKey(backgroundState.background);
-    const chips = [...document.querySelectorAll("#settings-background [data-background-key]")];
-    const anyActive = chips.some((chip) => chip.dataset.backgroundKey === key);
-    for (const chip of chips) {
-      const selected = chip.dataset.backgroundKey === key;
-      chip.classList.toggle("active", selected);
-      chip.setAttribute("aria-checked", String(selected));
-      chip.tabIndex = selected || (!anyActive && chip.dataset.backgroundKey === "null") ? 0 : -1;
+    for (const group of document.querySelectorAll("#settings-background [role=radiogroup]")) {
+      const chips = [...group.querySelectorAll("[data-background-key]")];
+      const anyActive = chips.some((chip) => chip.dataset.backgroundKey === key);
+      chips.forEach((chip, index) => {
+        const selected = chip.dataset.backgroundKey === key;
+        chip.classList.toggle("active", selected);
+        chip.setAttribute("aria-checked", String(selected));
+        chip.tabIndex = selected || (!anyActive && index === 0) ? 0 : -1;
+      });
     }
     const inMore = !!backgroundMorePanel.querySelector(".active");
     backgroundMoreButton.classList.toggle("has-selection", inMore);
@@ -997,20 +999,24 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     syncBackgroundPicker();
     backgroundHint.textContent = res?.error || "strength not saved";
   });
-  socket.on("backgroundSettings", (settings) => {
+  function receiveBackgroundSettings(settings) {
+    const savedChanged = JSON.stringify(settings.saved) !== JSON.stringify(backgroundState.saved);
     backgroundState = settings;
-    if (!backgroundEditor) {
-      window.applySiteBackground(backgroundState);
-      renderBackgroundPicker();
-    }
-  });
+    if (backgroundEditor) return;
+    window.applySiteBackground(backgroundState);
+    if (savedChanged) renderBackgroundPicker();
+    else syncBackgroundPicker();
+  }
+
+  socket.on("backgroundSettings", receiveBackgroundSettings);
   backgroundEmit("getBackgroundSettings", {}).then((res) => {
-    if (!res?.success) return;
-    backgroundState = res.settings;
-    if (!backgroundEditor) {
-      window.applySiteBackground(backgroundState);
-      renderBackgroundPicker();
-    }
+    if (res?.success) receiveBackgroundSettings(res.settings);
+  });
+  settingsPanel.addEventListener("settingsclose", () => {
+    if (backgroundEditor) closeBackgroundEditor();
+  });
+  settingsPanel.addEventListener("settingssection", (e) => {
+    if (backgroundEditor && e.detail !== "appearance") closeBackgroundEditor();
   });
   renderBackgroundPicker();
   bindSegmented(document.querySelector("#settings-text-size"), () => displayPrefs.textSize, (value) => setDisplayPref("textSize", value));
