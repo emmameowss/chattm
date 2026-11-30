@@ -167,3 +167,6 @@ vite.config.ts.timestamp-*
 test/
 tests/
 __tests__/
+
+# Superpowers plans, specs and working files are never committed or pushed
+docs/superpowers/
