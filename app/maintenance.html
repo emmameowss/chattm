@@ -18,6 +18,33 @@
         <h1>chat™</h1>
         <p style="color: #f5a9b8">chat™ is under maintenance</p>
         <!--REASON-->
+        <p id="maintenance-until" hidden></p>
+        <p><a href="/signout">sign out</a></p>
+        <script>
+            (function () {
+                const untilEl = document.querySelector("#maintenance-until");
+                async function check() {
+                    try {
+                        const res = await fetch("/maintenance", { cache: "no-store" });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (!data.maintenance) {
+                            location.replace("/");
+                            return;
+                        }
+                        if (data.until) {
+                            const time = new Date(data.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                            untilEl.textContent = `back around ${time}`;
+                            untilEl.hidden = false;
+                        } else {
+                            untilEl.hidden = true;
+                        }
+                    } catch {}
+                }
+                check();
+                setInterval(check, 30000);
+            })();
+        </script>
         <script>
             (function () {
                 const h = location.hostname;

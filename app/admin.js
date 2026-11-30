@@ -177,14 +177,17 @@ function updateChatMuteStatus(muted) {
   }
 }
 
-function updateMaintenanceStatus(maintenance, reason) {
+function updateMaintenanceStatus(maintenance, reason, until) {
   const statusItem = document.querySelector('#maintenance-status');
   const statusValue = statusItem.querySelector(".admin-status-value");
 
   if (maintenance) {
     statusItem.classList.add('active');
     statusItem.classList.remove('inactive');
-    statusValue.textContent = reason || 'maintenance mode enabled';
+    const text = reason || 'maintenance mode enabled';
+    statusValue.textContent = until
+      ? `${text} (ends ${new Date(until).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })})`
+      : text;
   } else {
     statusItem.classList.add('inactive');
     statusItem.classList.remove('active');
@@ -202,13 +205,17 @@ socket.on("init", ({ chatMuted, role }) => {
   chatMutedb = chatMuted;
   updateChatMuteStatus(chatMuted);
 
-  fetch('/maintenance')
-    .then(r => r.json())
-    .then(data => {
-      updateMaintenanceStatus(data.maintenance, data.reason);
-    })
+  refreshMaintenanceStatus()
     .catch(e => showToast(`failed to fetch maintenance status: ${e}`, "error"));
 });
+
+async function refreshMaintenanceStatus() {
+  const res = await fetch('/maintenance', { cache: 'no-store' });
+  if (!res.ok) throw new Error('failed to fetch maintenance status');
+  const data = await res.json();
+  updateMaintenanceStatus(data.maintenance, data.reason, data.until);
+  return data;
+}
 
 socket.on('mutechat', () => {
   chatMutedb = true;
@@ -221,12 +228,8 @@ socket.on('unmutechat', () => {
 });
 
 socket.on("status", (statusText) => {
-  if (statusText && statusText.toLowerCase().includes('maintenance')) {
-    const reasonMatch = statusText.match(/maintenance mode:?\s*(.+)/i);
-    const reason = reasonMatch ? reasonMatch[1] : statusText;
-    updateMaintenanceStatus(true, reason);
-  } else if (!statusText) {
-    updateMaintenanceStatus(false, '');
+  if (!statusText || statusText.toLowerCase().includes('maintenance')) {
+    refreshMaintenanceStatus().catch(() => {});
   }
 });
 
@@ -340,40 +343,72 @@ document.querySelector('#owner-mutechat-btn').addEventListener('click', async (e
   }
 });
 
+const MAINTENANCE_DURATIONS = {
+  'no end time': 0,
+  '15 minutes': 15,
+  '30 minutes': 30,
+  '1 hour': 60,
+  '2 hours': 120,
+  '6 hours': 360
+};
+
 document.querySelector('#owner-maintenance-btn').addEventListener('click', async (event) => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const statusRes = await fetch('/maintenance', { cache: 'no-store' });
-    if (!statusRes.ok) throw new Error('failed to fetch maintenance status');
-    const status = await statusRes.json();
-    updateMaintenanceStatus(status.maintenance, status.reason);
+    const status = await refreshMaintenanceStatus();
 
-    let reason = '';
+    let body;
     if (status.maintenance) {
-      const confirmed = await showModal({ message: 'disable maintenance mode?' });
-      if (!confirmed) return;
+      const choice = await showModal({
+        message: 'maintenance is on',
+        withSelect: true,
+        selectOptions: ['edit reason', 'disable maintenance']
+      });
+      if (choice === null) return;
+      if (choice === 'disable maintenance') {
+        body = { reason: '' };
+      } else {
+        const input = await showModal({ message: 'new maintenance reason', withInput: true, defaultValue: status.reason });
+        if (input === null) return;
+        const reason = input.trim();
+        if (!reason) {
+          showToast('enter a reason, or disable maintenance instead', 'error');
+          return;
+        }
+        body = { reason, edit: true };
+      }
     } else {
       const input = await showModal({ message: 'maintenance reason', withInput: true });
       if (input === null) return;
-      reason = input.trim();
+      const reason = input.trim();
       if (!reason) {
         showToast('enter a reason to enable maintenance', 'error');
         return;
       }
+      const duration = await showModal({
+        message: 'end maintenance automatically after',
+        withSelect: true,
+        selectOptions: Object.keys(MAINTENANCE_DURATIONS)
+      });
+      if (duration === null) return;
+      body = { reason, minutes: MAINTENANCE_DURATIONS[duration] };
     }
 
     const res = await fetch('/admin/maintenance', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify(body)
     });
     const data = await res.json();
     if (data.success) {
-      updateMaintenanceStatus(data.maintenance, data.reason);
-      showToast(data.maintenance ? `maintenance on: ${data.reason}` : `maintenance disabled`, 'success');
+      updateMaintenanceStatus(data.maintenance, data.reason, data.until);
+      const message = !data.maintenance
+        ? 'maintenance disabled'
+        : body.edit ? `maintenance reason updated: ${data.reason}` : `maintenance on: ${data.reason}`;
+      showToast(message, 'success');
     } else {
-      showToast('failed to toggle maintenance', 'error');
+      showToast(`failed to update maintenance: ${data.error || 'unknown error'}`, 'error');
     }
   } catch (e) {
     showToast('error: ' + e.message, 'error');

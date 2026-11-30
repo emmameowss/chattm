@@ -652,6 +652,82 @@ let chatMuted = getSetting("chat_muted") === "1";
 let status = "";
 let maintenance = getSetting("maintenance") === "1";
 let reason = getSetting("maintenance_reason") ?? "";
+let maintenanceUntil = Number(getSetting("maintenance_until")) || null;
+let maintenanceTimer = null;
+const MAINTENANCE_ROLES = ["mod", "admin", "owner"];
+const MAX_MAINTENANCE_MINUTES = 7 * 24 * 60;
+
+function canBypassMaintenance(role) {
+  return MAINTENANCE_ROLES.includes(role);
+}
+
+function maintenanceState() {
+  return { maintenance, reason, until: maintenance ? maintenanceUntil : null };
+}
+
+function scheduleMaintenanceEnd() {
+  clearTimeout(maintenanceTimer);
+  maintenanceTimer = null;
+  if (!maintenance || !maintenanceUntil) return;
+  const delay = maintenanceUntil - Date.now();
+  if (delay <= 0) {
+    endMaintenanceOnSchedule();
+    return;
+  }
+  maintenanceTimer = setTimeout(scheduleMaintenanceEnd, Math.min(delay, 2 ** 31 - 1));
+}
+
+function endMaintenanceOnSchedule() {
+  const previousReason = reason;
+  disableMaintenance();
+  try {
+    addActionLog({
+      actorEmail: "system",
+      actorUsername: "system",
+      actorRole: "system",
+      action: "maintenance.disable",
+      category: "settings",
+      target: "maintenance",
+      details: { source: "schedule", previousReason: previousReason || null },
+    });
+  } catch (error) {
+    console.error("failed to record scheduled maintenance end:", error);
+  }
+}
+
+function enableMaintenance(newReason, until) {
+  maintenance = true;
+  reason = newReason;
+  maintenanceUntil = until;
+  setSetting("maintenance", "1");
+  setSetting("maintenance_reason", reason);
+  setSetting("maintenance_until", until ? String(until) : "");
+  scheduleMaintenanceEnd();
+  io.emit("status", `maintenance mode: ${reason}`);
+  for (const socket of io.sockets.sockets.values()) {
+    if (canBypassMaintenance(getRole(socket.userEmail))) continue;
+    socket.emit("maintenance", true);
+    setTimeout(() => socket.disconnect(true), 2000);
+  }
+}
+
+function updateMaintenanceReason(newReason) {
+  reason = newReason;
+  setSetting("maintenance_reason", reason);
+  io.emit("status", `maintenance mode: ${reason}`);
+}
+
+function disableMaintenance() {
+  maintenance = false;
+  reason = "";
+  maintenanceUntil = null;
+  setSetting("maintenance", "0");
+  setSetting("maintenance_reason", "");
+  setSetting("maintenance_until", "");
+  scheduleMaintenanceEnd();
+  io.emit("status", "");
+}
+
 const PORT = process.env.PORT || 3000;
 let versionCache = null;
 let versionCacheTime = 0;
@@ -1873,7 +1949,7 @@ io.use(async (socket, next) => {
   socket.clerkSessionId = user.clerkSessionId ?? null;
   socket.userRole = getRole(user.email);
   socket.username = null;
-  if (maintenance && !["mod", "admin", "owner"].includes(socket.userRole)) {
+  if (maintenance && !canBypassMaintenance(socket.userRole)) {
     return next(new Error("maintenance"));
   }
   next();
@@ -3009,9 +3085,9 @@ const HTTP_ACTIONS = {
   },
   "/admin/maintenance": {
     action: payload => typeof payload.reason === "string"
-      ? payload.reason ? "maintenance.enable" : "maintenance.disable"
+      ? !payload.reason ? "maintenance.disable" : payload.edit === true ? "maintenance.edit" : "maintenance.enable"
       : "maintenance.change",
-    category: "settings", target: "maintenance", detailFields: ["reason"],
+    category: "settings", target: "maintenance", detailFields: ["reason", "minutes"],
   },
   "/admin/emoji/sync": { action: "emoji.reload", category: "emoji", target: "emoji storage" },
   "/admin/clear": { action: "channel.clear", category: "content", targetField: "channel", detailFields: ["channel"] },
@@ -3131,6 +3207,7 @@ function attachActionAudit(req, res, url) {
 }
 
 httpServer.on("request", async (req, res) => {
+  if (res.headersSent || req.url.startsWith("/socket.io/")) return;
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -3139,7 +3216,6 @@ httpServer.on("request", async (req, res) => {
   if ((req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
-  if (req.url.includes("socket.io")) return;
 
   const url = new URL(
     req.url,
@@ -3660,10 +3736,7 @@ httpServer.on("request", async (req, res) => {
   if (url.pathname === "/maintenance") {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
-      JSON.stringify({
-        maintenance: maintenance,
-        reason: reason,
-      }),
+      JSON.stringify(maintenanceState()),
     );
     return;
   }
@@ -4382,42 +4455,35 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/admin/maintenance" && req.method === "POST") {
-    let body = ""
-    req.on("data", (d) => { body += d })
-    req.on('end', async () => {
-      try {
-        const { reason: newReason } = JSON.parse(body)
-        const sess = getRequestUser(req)
-        const sessRole = sess ? getRole(sess.email) : 'user'
-        if (!sess || sessRole !== "owner") {
-          res.writeHead(403, { 'content-type': "application/json" })
-          res.end(JSON.stringify({ error: 'forbidden' }))
-          return
-        }
+    let payload
+    try {
+      payload = await readJsonRequest(req, 4 * 1024)
+    } catch (e) {
+      sendJson(res, e.statusCode || 400, { error: 'invalid request' })
+      return
+    }
+    const sess = getRequestUser(req)
+    if (!sess || getRole(sess.email) !== "owner") {
+      sendJson(res, 403, { error: 'forbidden' })
+      return
+    }
+    const reasonText = typeof payload?.reason === 'string' ? payload.reason.trim().slice(0, 500) : ''
+    const minutes = payload?.minutes == null ? 0 : Number(payload.minutes)
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_MAINTENANCE_MINUTES) {
+      sendJson(res, 400, { error: 'invalid duration' })
+      return
+    }
+    if (payload?.edit === true && (!maintenance || !reasonText)) {
+      sendJson(res, 409, { error: maintenance ? 'reason required' : 'maintenance is off' })
+      return
+    }
 
-        req.actionAuditDetails = { previouslyEnabled: maintenance, previousReason: reason || null };
-        const reasonText = newReason || ''
-        if (reasonText) {
-          maintenance = true
-          reason = reasonText
-          setSetting('maintenance', '1')
-          setSetting('maintenance_reason', reason)
-          io.emit('status', `maintenance mode: ${reason}`)
-        } else {
-          maintenance = false
-          reason = ""
-          setSetting('maintenance', '0')
-          setSetting('maintenance_reason', "")
-          io.emit('status', "")
-        }
+    req.actionAuditDetails = { previouslyEnabled: maintenance, previousReason: reason || null }
+    if (!reasonText) disableMaintenance()
+    else if (payload?.edit === true) updateMaintenanceReason(reasonText)
+    else enableMaintenance(reasonText, minutes ? Date.now() + minutes * 60 * 1000 : null)
 
-        res.writeHead(200, { "content-type": 'application/json' })
-        res.end(JSON.stringify({ success: true, maintenance, reason }))
-      } catch (e) {
-        res.writeHead(400, { "content-type": "application/json" })
-        res.end(JSON.stringify({ error: 'invalid request' }))
-      }
-    })
+    sendJson(res, 200, { success: true, ...maintenanceState() })
     return
   }
 
@@ -5440,18 +5506,19 @@ httpServer.on("request", async (req, res) => {
   // based on the cookie session, mirroring the socket auth middleware
   if (req.method === "GET" && url.pathname === "/") {
     const user = getRequestUser(req);
-    const isOwner = user && getRole(user.email) === "owner";
 
-    if (maintenance && !isOwner) {
-      const html = await renderPage("maintenance.html", {
-        REASON: reason ? `<p>${escapeHtml(reason)}</p>` : "",
+    if (!user) {
+      const html = await renderPage("login.html", {
+        CLERK_KEY: getClerkKey(req)
       });
-      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      const headers = { "content-type": "text/html", "cache-control": "no-store" };
+      if (parseCookies(req).session) headers["Set-Cookie"] = clearSessionCookie();
+      res.writeHead(200, headers);
       res.end(html);
       return;
     }
 
-    if (user && isBanned(user.email)) {
+    if (isBanned(user.email)) {
       const html = await renderPage("ban.html", {
         REASON: escapeHtml(getBanReason(user.email) || "no reason given"),
       });
@@ -5460,14 +5527,11 @@ httpServer.on("request", async (req, res) => {
       return;
     }
 
-    if (!user) {
-      const html = await renderPage("login.html", {
-        CLERK_KEY: getClerkKey(req)
+    if (maintenance && !canBypassMaintenance(getRole(user.email))) {
+      const html = await renderPage("maintenance.html", {
+        REASON: reason ? `<p>${escapeHtml(reason)}</p>` : "",
       });
-      const headers = { "content-type": "text/html", "cache-control": "no-store" };
-      // drop a stale cookie whose session no longer resolves
-      if (parseCookies(req).session) headers["Set-Cookie"] = clearSessionCookie();
-      res.writeHead(200, headers);
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
       res.end(html);
       return;
     }
@@ -5515,4 +5579,5 @@ httpServer.on("request", async (req, res) => {
   }
 });
 
+scheduleMaintenanceEnd();
 httpServer.listen(PORT, () => console.log(`Server listening on port ${PORT}`));

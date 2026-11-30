@@ -113,7 +113,9 @@ re-reads the `emojis/` prefix in R2, adds emoji that are missing from the databa
 ## Public Info
 
 ### `GET /maintenance`
-**response:** `{ "maintenance": boolean, "reason": string }`
+**response:** `{ "maintenance": boolean, "reason": string, "until": number | null }`
+
+`until` is the scheduled end as a Unix timestamp in milliseconds, or `null` when maintenance has no end time
 
 ### `GET /config`
 **response:** `{ "port": number }`
@@ -158,9 +160,15 @@ toggles chat-wide mute, persists across restarts
 **requires:** owner
 
 ### `POST /admin/maintenance`
-a non-empty reason turns maintenance on, an empty one turns it off
+a non-empty reason turns maintenance on, an empty one turns it off. with `edit: true` it changes the reason of an active maintenance and keeps its end time
 
-**body:** `{ "reason": string }`
+`minutes` ends maintenance automatically after that many minutes (whole number, up to 10080). `0` or omitted means no end time. mods and above keep access during maintenance; everyone else is disconnected and shown the maintenance page
+
+if nobody can sign in to turn it off, run `node maintenance-off.js` in `server/` and restart the server
+
+**body:** `{ "reason": string, "minutes"?: number, "edit"?: boolean }`
+
+**response:** `{ "success": true, "maintenance": boolean, "reason": string, "until": number | null }`
 
 **requires:** owner
 
