@@ -57,7 +57,7 @@ multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB ma
 * `clearCustomStatus()` - clears the caller's custom status. expired statuses are also cleared by a sweep every minute
 * `savedProfile(profile)` - sent to every socket of the owner after any profile change (`setBio`, `setPronouns`, `setProfileAppearance`, `removeBanner`, banner upload, custom status changes and expiry)
 * `profileUpdated(handle)` - sent to everyone else after a profile change, unless the owner is invisible or either side has blocked the other. clients should refetch with `getProfile`
-* `getProfile(handle)` → `profileData` - takes a username (handle, `@` optional). includes `username` (display name), `handle`, `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, handle, blockedByMe: true }`; if the owner blocked the viewer: `{ username, handle, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
+* `getProfile(handle, at?)` → `profileData` - takes a username (handle, `@` optional). `at` (ms epoch, optional) is only honoured for mod+: it returns whoever held that handle at that time, using the username history, so old @mentions lead to the right person. everyone else always gets the current holder. includes `username` (display name), `handle`, `banner: { url, focusX, focusY } | null`, `theme: { top, bottom, preset } | null` and `customStatus: { emoji, text, expiresAt } | null` (`null` for expired statuses, and while the owner is invisible unless it's your own profile; `userlist` entries carry the same field). if the viewer blocked the owner: `{ username, handle, blockedByMe: true }`; if the owner blocked the viewer: `{ username, handle, unavailable: true }`. `userlist` entries are reduced the same way, with `online` kept
 
 ---
 
@@ -66,6 +66,8 @@ multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB ma
 every account has a **display name** (the `usernames` table; free text, 1-20 letters, numbers, spaces or hyphens, not unique) and a **username** (the `handles` table; unique, `^[a-z0-9_-]{4,20}$`, stored lowercase). wire payloads keep `username` for the display name and add `handle` for the username. people are looked up by handle everywhere: commands, @mentions, DMs, private channel invites and member actions, reports, `getProfile` and MCP
 
 the username is the Clerk username. enable "Sign-up with username" and "Sign-in with username" in the Clerk dashboard (User & authentication → Username) and set the length to 4-20. `/clerk-login` and the `user.updated` webhook copy a Clerk username in; changes made in chat™ are written to Clerk first and only saved once Clerk accepts them
+
+every username change is recorded in `handle_history` (old, new, time, and source `user`, `clerk` or `reassigned`). it is shown only to staff: the admin user detail includes `handleHistory: [{ oldHandle, newHandle, changedAt, source }]`, newest first. deleting an account deletes its history
 
 existing accounts were given a username derived from their display name, marked unconfirmed. until they confirm it, it isn't in Clerk, so they can't sign in with it
 

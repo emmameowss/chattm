@@ -216,6 +216,17 @@ html.no-tooltips .badge-wrap::after {
 .mention {
     color: var(--pink);
     font-weight: 500;
+    cursor: pointer;
+    border-radius: 3px;
+}
+
+.mention:hover {
+    text-decoration: underline;
+}
+
+.mention:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: 1px;
 }
 
 html,

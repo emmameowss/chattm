@@ -612,6 +612,14 @@ function renderDetail(user) {
   field(account, 'total messages', Number(user.messageCount || 0).toLocaleString());
   panels.account.append(account);
 
+  const handles = section('username history', 'past usernames, visible to staff only.');
+  field(handles, 'current username', user.handle ? `@${user.handle}` : 'none');
+  for (const change of user.handleHistory || []) {
+    field(handles, `@${change.oldHandle} → @${change.newHandle}`, `${formatDate(change.changedAt, true)} · ${change.source}`);
+  }
+  if (!user.handleHistory?.length) handles.append(element('p', '', 'no username changes.'));
+  panels.account.append(handles);
+
   if (uRole === 'owner') {
     const roles = section('role management');
     const controls = element('div', 'admin-role-selector');

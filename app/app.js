@@ -2625,19 +2625,19 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     profileCard.style.top = `${Math.round(top)}px`;
   }
 
-  function openProfileCard(targetUsername, anchor) {
+  function openProfileCard(targetUsername, anchor, at) {
     if (!targetUsername) return;
     if (profileView?.mode === "card" && anchor && profileView.anchor === anchor) {
       closeProfile();
       return;
     }
     closeProfile(false);
-    profileView = { username: targetUsername, mode: "card", anchor: anchor || null, returnFocus: anchor || document.activeElement };
+    profileView = { username: targetUsername, at, mode: "card", anchor: anchor || null, returnFocus: anchor || document.activeElement };
     renderProfileLoading(profileCard, "card");
     profileCard.hidden = false;
     positionProfileCard();
     profileCard.focus({ preventScroll: true });
-    socket.emit("getProfile", targetUsername);
+    socket.emit("getProfile", targetUsername, at);
   }
 
   function openProfileFull(targetUsername, returnFocus = document.activeElement) {
@@ -2685,7 +2685,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("profileUpdated", targetUsername => refreshProfileView(targetUsername));
   socket.on("profileData", (data) => {
     if (!profileView) return;
-    if (data && !isProfileOpenFor(data.handle ?? data.username)) return;
+    if (data && profileView.at === undefined && !isProfileOpenFor(data.handle ?? data.username)) return;
+    if (profileView.at !== undefined) {
+      if (data?.handle) profileView.username = data.handle;
+      profileView.at = undefined;
+    }
     const payload = data || { username: profileView.username, unavailable: true };
     const isOwnProfile = !!handle && payload.handle === handle;
     if (isOwnProfile && !payload.unavailable && !payload.blockedByMe) {
@@ -4656,7 +4660,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function buildMsgText(data, color) {
     const text = document.createElement("span");
     text.className = "msg-text";
-    text.appendChild(functioninglinks(data.text, flags[color] ? null : color));
+    text.appendChild(functioninglinks(data.text, flags[color] ? null : color, data.time));
     return text;
   }
 
@@ -5089,7 +5093,7 @@ socket.on("messageDeleted", (messageId) => {
   }
 
   // links show up as links in chat
-  function functioninglinks(text, color) {
+  function functioninglinks(text, color, time) {
     const tokenRegex = /(https?:\/\/[^\s]+|\/dm\/files\/[a-f0-9-]{36}(?:\.[a-z0-9]+)?)|(@[a-zA-Z0-9_-]+)|(:[a-z0-9_-]+:)/g;
     const parts = text.split(tokenRegex).filter((p) => p !== undefined);
     const fragment = document.createDocumentFragment();
@@ -5160,6 +5164,19 @@ socket.on("messageDeleted", (messageId) => {
         const span = document.createElement("span");
         span.className = "mention";
         span.textContent = part;
+        span.setAttribute("role", "button");
+        span.tabIndex = 0;
+        span.setAttribute("aria-label", `view ${part}'s profile`);
+        const at = Number.isFinite(time) ? time : Date.parse(time);
+        const open = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openProfileCard(part.slice(1).toLowerCase(), span, Number.isFinite(at) ? at : undefined);
+        };
+        span.addEventListener("click", open);
+        span.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") open(event);
+        });
         fragment.appendChild(span);
       } else if (/^:[a-z0-9_-]+:$/.test(part) && customEmoji[part]) {
         const img = document.createElement("img");
