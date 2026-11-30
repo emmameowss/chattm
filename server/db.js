@@ -3,6 +3,7 @@ import { readFile } from "fs/promises";
 import { existsSync } from "fs";
 import { randomUUID } from "node:crypto";
 import { createPrivateChannelStore } from "./private-channels.js";
+import { deriveHandle, normalizeHandle } from "./handles.js";
 
 const dbPath = process.env.DB_PATH || "./chat.db"
 const db = new Database(dbPath);
@@ -63,6 +64,13 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS usernames (
     email TEXT PRIMARY KEY,
     username TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS handles (
+    email TEXT PRIMARY KEY,
+    handle TEXT NOT NULL UNIQUE,
+    changed_at INTEGER,
+    confirmed INTEGER NOT NULL DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS avatars (
@@ -340,7 +348,8 @@ const stmts = {
   `),
   getMessages: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
-           r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
+           r.username AS reply_username, r.owner_email AS reply_owner_email, r.system AS reply_system,
+           r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
@@ -358,7 +367,8 @@ const stmts = {
   `),
   getAllMessages: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
-           r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
+           r.username AS reply_username, r.owner_email AS reply_owner_email, r.system AS reply_system,
+           r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
@@ -376,7 +386,8 @@ const stmts = {
   `),
   getMessageById: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
-           r.username AS reply_username, r.text AS reply_text, r.image AS reply_image,
+           r.username AS reply_username, r.owner_email AS reply_owner_email, r.system AS reply_system,
+           r.text AS reply_text, r.image AS reply_image,
            r.color AS reply_color, r.avatar_url AS reply_avatar,
            r.is_token AS reply_is_token, r.is_verified AS reply_is_verified,
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
@@ -505,11 +516,19 @@ const stmts = {
   getEmailByUsername: db.prepare(
     `SELECT email FROM usernames WHERE username = ?`,
   ),
-  usernameTakenBy: db.prepare(
-    `SELECT email FROM usernames WHERE username = ? COLLATE NOCASE AND email != ? LIMIT 1`,
-  ),
   saveUsername: db.prepare(
     `INSERT OR REPLACE INTO usernames (email, username) VALUES (?, ?)`,
+  ),
+  getHandleRecord: db.prepare(
+    `SELECT handle, changed_at, confirmed FROM handles WHERE email = ?`,
+  ),
+  getHandleHolder: db.prepare(
+    `SELECT email, confirmed FROM handles WHERE handle = ?`,
+  ),
+  saveHandle: db.prepare(
+    `INSERT INTO handles (email, handle, changed_at, confirmed) VALUES (@email, @handle, @changed_at, @confirmed)
+     ON CONFLICT(email) DO UPDATE SET handle = excluded.handle, confirmed = excluded.confirmed,
+       changed_at = CASE WHEN @keep_changed THEN handles.changed_at ELSE excluded.changed_at END`,
   ),
 
   // Avatars
@@ -668,12 +687,18 @@ export function applyBadgeDisplay({ owner, verified, redVerified }, display, rol
   return { owner: has.owner, verified: has.verified, redVerified: has.red };
 }
 
+function currentName(email, system, stored) {
+  if (!email || system || stored == null) return stored;
+  return stmts.getStoredUsername.get(email)?.username ?? stored;
+}
+
 function mapMessageRow(row) {
   const badges = applyBadgeDisplay({ owner: row.is_token, verified: row.is_verified, redVerified: row.red_verified }, row.badge_display, row.owner_role);
   const replyBadges = applyBadgeDisplay({ owner: row.reply_is_token, verified: row.reply_is_verified, redVerified: row.reply_red_verified }, row.reply_badge_display, row.reply_owner_role);
   return {
     id: row.id,
-    username: row.username,
+    username: currentName(row.owner_email, row.system, row.username),
+    handle: row.system ? null : getHandle(row.owner_email),
     text: row.text,
     image: row.image,
     ownerEmail: row.owner_email,
@@ -692,7 +717,8 @@ function mapMessageRow(row) {
     replyTo: row.reply_to
       ? {
           id: row.reply_to,
-          username: row.reply_username ?? null,
+          username: currentName(row.reply_owner_email, row.reply_system, row.reply_username ?? null),
+          handle: row.reply_system ? null : getHandle(row.reply_owner_email),
           text: row.reply_text ?? null,
           image: row.reply_image ?? null,
           color: row.reply_color ?? null,
@@ -973,12 +999,60 @@ export function searchUsernames(query, limit) {
     ORDER BY username COLLATE NOCASE LIMIT ?`).all(pattern, limit);
 }
 
-export function isUsernameTaken(username, exceptEmail) {
-  return !!stmts.usernameTakenBy.get(username, exceptEmail ?? "");
-}
-
 export function saveUsername(email, username) {
   stmts.saveUsername.run(email, username);
+}
+
+export function getHandleRecord(email) {
+  const row = stmts.getHandleRecord.get(email);
+  return row ? { handle: row.handle, changedAt: row.changed_at, confirmed: row.confirmed } : null;
+}
+
+export function getHandle(email) {
+  return email ? stmts.getHandleRecord.get(email)?.handle ?? null : null;
+}
+
+export function getHandleHolder(handle) {
+  return stmts.getHandleHolder.get(normalizeHandle(handle)) ?? null;
+}
+
+export function getEmailByHandle(input) {
+  return getHandleHolder(input)?.email ?? null;
+}
+
+export function isHandleTaken(handle, exceptEmail) {
+  const holder = getHandleHolder(handle);
+  return !!holder && holder.email !== exceptEmail;
+}
+
+export function saveHandle(email, handle, { confirmed = 0, changedAt } = {}) {
+  stmts.saveHandle.run({ email, handle: normalizeHandle(handle), confirmed: confirmed ? 1 : 0,
+    changed_at: changedAt ?? null, keep_changed: changedAt === undefined ? 1 : 0 });
+}
+
+export function ensureHandle(email, name) {
+  const existing = getHandle(email);
+  if (existing) return existing;
+  const handle = deriveHandle(name, (h) => !!getHandleHolder(h));
+  saveHandle(email, handle, { confirmed: 0, changedAt: null });
+  return handle;
+}
+
+export function seedHandles() {
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT u.email, u.username FROM usernames u
+      LEFT JOIN handles h ON h.email = u.email WHERE h.email IS NULL ORDER BY u.rowid`).all();
+    for (const row of rows) ensureHandle(row.email, row.username);
+    return rows.length;
+  })();
+}
+
+export function searchHandles(query, limit) {
+  const pattern = `${String(query).replace(/^@/, "").replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return db.prepare(`SELECT h.handle, COALESCE(u.username, h.handle) AS username, h.email FROM handles h
+    LEFT JOIN usernames u ON u.email = h.email
+    WHERE h.handle LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'
+    ORDER BY h.handle LIMIT ?`).all(pattern, pattern, limit);
 }
 
 // ─── Avatar API ──────────────────────────────────────────────────────────────
@@ -1863,7 +1937,7 @@ export function deleteUserData(email) {
     db.prepare("UPDATE pc_messages SET owner_email = ? WHERE owner_email = ?").run(pcOwner, email);
     db.prepare("DELETE FROM pc_reactions WHERE email = ?").run(email);
     db.prepare("DELETE FROM pc_reads WHERE email = ?").run(email);
-    for (const table of ["message_reactions", "profiles", "usernames", "avatars", "colors", "verified_users",
+    for (const table of ["message_reactions", "profiles", "usernames", "handles", "avatars", "colors", "verified_users",
       "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
       "verification_notifications", "dm_reads", "mcp_connections"]) {
       db.prepare(`DELETE FROM ${table} WHERE email = ?`).run(email);
@@ -1871,3 +1945,5 @@ export function deleteUserData(email) {
     db.prepare("DELETE FROM dm_blocks WHERE blocker = ? OR blocked = ?").run(email, email);
   })();
 }
+
+seedHandles();
