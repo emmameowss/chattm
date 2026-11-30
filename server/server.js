@@ -2105,7 +2105,8 @@ const mcpService = createMcpService({
       const profile = getProfileData(email);
       const settings = getUserSettings(email);
       return {
-        username: getStoredUsername(email),
+        username: getHandle(email),
+        display_name: getStoredUsername(email),
         role: getRole(email),
         verified: isVerified(email),
         red_verified: isRedVerified(email),
@@ -2130,18 +2131,19 @@ const mcpService = createMcpService({
     },
     onlineUsers: (email) => buildUserList(null)
       .filter((user) => user.online && canViewProfile(email, user.email, dmStore.hasBlock))
-      .map((user) => ({ username: user.username, status: user.status, role: user.role })),
+      .map((user) => ({ username: user.handle, display_name: user.username, status: user.status, role: user.role })),
     userProfile(email, name) {
       const target = getEmailByHandle(name);
       if (!target) throw actionError(`no user called ${name}`, 404);
-      if (dmStore.hasBlock(email, target)) return { username: getStoredUsername(target), blocked_by_you: true };
-      if (!canViewProfile(email, target, dmStore.hasBlock)) return { username: getStoredUsername(target), unavailable: true };
+      if (dmStore.hasBlock(email, target)) return { username: getHandle(target), display_name: getStoredUsername(target), blocked_by_you: true };
+      if (!canViewProfile(email, target, dmStore.hasBlock)) return { username: getHandle(target), display_name: getStoredUsername(target), unavailable: true };
       const profile = getProfileData(target);
       const invisible = isInvisible(target);
       const online = !invisible && [...io.sockets.sockets.values()].some((s) => s.userEmail === target && s.username);
       const showLastSeen = target === email || getUserSettings(target).showLastSeen;
       return {
-        username: getStoredUsername(target),
+        username: getHandle(target),
+        display_name: getStoredUsername(target),
         role: getRole(target),
         verified: isVerified(target),
         red_verified: isRedVerified(target),
@@ -2153,7 +2155,7 @@ const mcpService = createMcpService({
       };
     },
     conversations: (email) => directMessages.api.list(email).map((conversation) => ({
-      with: conversation.peer.username,
+      with: conversation.peer.handle ?? conversation.peer.username,
       unread: conversation.unread,
       blocked_by_you: conversation.blockedByMe,
       messaging_blocked: conversation.blocked,
@@ -2161,13 +2163,13 @@ const mcpService = createMcpService({
     })),
     readConversation(email, name) {
       const conversation = directMessages.api.list(email)
-        .find((c) => c.peer.username.toLowerCase() === String(name).toLowerCase());
+        .find((c) => c.peer.handle && c.peer.handle === normalizeHandle(name));
       if (!conversation) throw actionError(`you don't have a conversation with ${name}`, 404);
       return {
-        with: conversation.peer.username,
+        with: conversation.peer.handle ?? conversation.peer.username,
         messages: directMessages.api.history(email, conversation.id).map((message) => ({
           id: message.id,
-          author: message.mine ? "you" : message.authorBlocked ? "blocked" : message.username,
+          author: message.mine ? "you" : message.authorBlocked ? "blocked" : message.handle ? `${message.username} (@${message.handle})` : message.username,
           sent_at: new Date(message.time).toISOString(),
           text: message.authorBlocked ? "" : message.text ?? "",
           image: message.authorBlocked ? null : message.image ?? null,
@@ -2178,10 +2180,10 @@ const mcpService = createMcpService({
     },
     sendDirectMessage(email, name, text, replyTo) {
       const existing = directMessages.api.list(email)
-        .find((c) => c.peer.username.toLowerCase() === String(name).toLowerCase());
+        .find((c) => c.peer.handle && c.peer.handle === normalizeHandle(name));
       const conversation = existing || directMessages.api.open(email, name);
       const sent = directMessages.api.send(email, { conversationId: conversation.id, text, replyTo: replyTo ?? null }, { via: "mcp" });
-      return { sent: true, to: conversation.peer.username, message_id: sent.messageId };
+      return { sent: true, to: conversation.peer.handle ?? conversation.peer.username, message_id: sent.messageId };
     },
     listPrivateChannels: (email) => privateChannels.api.list(email).map((channel) => ({
       channel_id: channel.id,
@@ -2217,7 +2219,8 @@ const mcpService = createMcpService({
       const mute = getMute(target);
       const muted = !!mute && (mute.until === null || mute.until > Date.now());
       return {
-        username: getStoredUsername(target),
+        username: getHandle(target),
+        display_name: getStoredUsername(target),
         role: getRole(target),
         banned: isBanned(target),
         ban_reason: isBanned(target) ? getBanReason(target) : null,

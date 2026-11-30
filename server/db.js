@@ -513,9 +513,6 @@ const stmts = {
   getStoredUsername: db.prepare(
     `SELECT username FROM usernames WHERE email = ?`,
   ),
-  getEmailByUsername: db.prepare(
-    `SELECT email FROM usernames WHERE username = ?`,
-  ),
   saveUsername: db.prepare(
     `INSERT OR REPLACE INTO usernames (email, username) VALUES (?, ?)`,
   ),
@@ -987,16 +984,6 @@ export function setSetting(key, value) {
 
 export function getStoredUsername(email) {
   return stmts.getStoredUsername.get(email)?.username ?? null;
-}
-
-export function getEmailByUsername(username) {
-  return stmts.getEmailByUsername.get(username)?.email ?? null;
-}
-
-export function searchUsernames(query, limit) {
-  const pattern = `${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return db.prepare(`SELECT username, email FROM usernames WHERE username LIKE ? ESCAPE '\\'
-    ORDER BY username COLLATE NOCASE LIMIT ?`).all(pattern, limit);
 }
 
 export function saveUsername(email, username) {

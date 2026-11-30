@@ -251,11 +251,12 @@ export function createPrivateChannelStore(database) {
 }
 
 export function createPrivateChannelService(deps) {
-  const { store, io, getSession, isBanned, getRole, identity, getEmailByUsername, hasBlock, allowsInvites } = deps;
+  const { store, io, getSession, isBanned, getRole, identity, getEmailByHandle, hasBlock, allowsInvites } = deps;
   const now = deps.now ?? Date.now;
   const newId = deps.newId ?? randomUUID;
   const room = channelId => `pc:${channelId}`;
   const username = email => identity(email).username;
+  const handleOf = email => identity(email).handle ?? null;
 
   function liveSockets(email) {
     const result = [];
@@ -294,7 +295,8 @@ export function createPrivateChannelService(deps) {
     if (!message.replyTo) return null;
     const reply = store.getMessage(message.replyTo);
     if (!reply || reply.channelId !== message.channelId) return { id: message.replyTo, deleted: true };
-    return { id: reply.id, deleted: false, username: reply.username ?? null, text: reply.text ?? null, image: reply.image ?? null,
+    return { id: reply.id, deleted: false, username: reply.system ? reply.username ?? null : username(reply.ownerEmail),
+      handle: reply.system ? null : handleOf(reply.ownerEmail), text: reply.text ?? null, image: reply.image ?? null,
       color: reply.color ?? null, avatar: reply.avatar ?? null, isToken: !!reply.isToken, verified: !!reply.verified,
       redVerified: !!reply.redVerified,
       ...(hasBlock(viewer, reply.ownerEmail) ? { authorBlocked: true, username: "blocked", avatar: null,
@@ -306,8 +308,9 @@ export function createPrivateChannelService(deps) {
     return {
       id: message.id,
       privateChannelId: message.channelId,
-      username: message.username ?? null,
-      profileUsername: system ? null : username(message.ownerEmail),
+      username: system ? message.username ?? null : username(message.ownerEmail),
+      handle: system ? null : handleOf(message.ownerEmail),
+      profileUsername: system ? null : handleOf(message.ownerEmail),
       text: message.text ?? null,
       image: message.image ?? null,
       time: message.time,
@@ -366,7 +369,7 @@ export function createPrivateChannelService(deps) {
   }
   function account(name) {
     if (typeof name !== "string" || !name || name.length > 80) fail("invalid account", 400);
-    const email = getEmailByUsername(name);
+    const email = getEmailByHandle(name);
     if (!email) fail("no account with that username", 404);
     return email;
   }
@@ -458,12 +461,12 @@ export function createPrivateChannelService(deps) {
     if (typeof payload.query !== "string" || payload.query.length > 80) fail("invalid search", 400);
     const query = payload.query.trim();
     if (!query) return { results: [] };
-    const exact = getEmailByUsername(query);
-    const matches = deps.searchUsernames ? deps.searchUsernames(query, 10)
-      : exact ? [{ username: username(exact), email: exact }] : [];
+    const exact = getEmailByHandle(query);
+    const matches = deps.searchHandles ? deps.searchHandles(query, 10)
+      : exact ? [{ username: username(exact), handle: handleOf(exact), email: exact }] : [];
     return { results: matches.slice(0, 10).map(match => {
       const reason = refusal(channel.id, match.email);
-      return { username: match.username, available: !reason, reason };
+      return { username: match.username, handle: match.handle, available: !reason, reason };
     }) };
   }
 
@@ -593,10 +596,11 @@ export function createPrivateChannelService(deps) {
     return {
       members: store.listMembers(channel.id).map(member => {
         const profile = identity(member.email);
-        return { username: profile.username, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt,
+        return { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt,
           promotedAt: member.promotedAt };
       }),
       invites: store.invitesForChannel(channel.id).map(found => ({ id: found.id, username: username(found.inviteeEmail),
+        handle: handleOf(found.inviteeEmail),
         inviter: username(found.inviterEmail), mine: found.inviterEmail === email, createdAt: found.createdAt })),
       rank,
       permissions: { invite: channel.invitePerm, topic: channel.topicPerm, pin: channel.pinPerm },
@@ -614,9 +618,9 @@ export function createPrivateChannelService(deps) {
   }
   function mentionsIn(text, channelId) {
     const names = new Set();
-    for (const [, name] of (text || "").matchAll(/@([a-zA-Z0-9_]+)/g)) {
-      const email = getEmailByUsername(name);
-      if (email && store.getMember(channelId, email)) names.add(username(email));
+    for (const [, name] of (text || "").matchAll(/@([a-zA-Z0-9_-]+)/g)) {
+      const email = getEmailByHandle(name);
+      if (email && store.getMember(channelId, email)) names.add(handleOf(email));
     }
     return [...names];
   }

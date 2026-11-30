@@ -207,6 +207,7 @@ function makeService({ roles = {}, banned = new Set(), blocks = new Set(), opted
   let clock = 100;
   let ids = 0;
   const emailFor = name => `${name}@x`;
+  const displayNames = new Map();
   const io = { sockets: { sockets }, to: () => ({ emit() {} }) };
   const service = createPrivateChannelService({
     store,
@@ -219,11 +220,11 @@ function makeService({ roles = {}, banned = new Set(), blocks = new Set(), opted
     validateContent() {},
     consumeCooldown() {},
     checkRateLimit: () => true,
-    identity: email => ({ username: email.split("@")[0], avatar: null, color: null, isToken: false, verified: false, redVerified: false }),
-    getEmailByUsername: name => /^[a-z0-9]+$/i.test(name) ? emailFor(name.toLowerCase()) : null,
-    ...(directory ? { searchUsernames: (query, limit) => directory
+    identity: email => ({ username: displayNames.get(email) ?? email.split("@")[0], handle: email.split("@")[0], avatar: null, color: null, isToken: false, verified: false, redVerified: false }),
+    getEmailByHandle: name => /^@?[a-z0-9]+$/i.test(name) ? emailFor(name.replace(/^@/, "").toLowerCase()) : null,
+    ...(directory ? { searchHandles: (query, limit) => directory
       .filter(name => name.toLowerCase().startsWith(query.toLowerCase())).slice(0, limit)
-      .map(name => ({ username: name, email: emailFor(name) })) } : {}),
+      .map(name => ({ username: name, handle: name, email: emailFor(name) })) } : {}),
     hasBlock: (a, b) => blocks.has(`${a}|${b}`),
     allowsInvites: email => !optedOut.has(email),
     isValidReactionEmoji: () => true,
@@ -257,7 +258,7 @@ function makeService({ roles = {}, banned = new Set(), blocks = new Set(), opted
     actions.respond(emailFor(name), { inviteId, accept: true });
   }
   const lines = channelId => store.history(channelId).filter(m => m.system).map(m => m.text);
-  return { service, actions, store, emailFor, connect, create, seat, lines, audits, sessions, banned, blocks, optedOut };
+  return { service, actions, store, emailFor, connect, create, seat, lines, audits, sessions, banned, blocks, optedOut, displayNames };
 }
 
 function failsWith(fn, statusCode, message) {
@@ -487,23 +488,23 @@ test("inviteSearch marks unavailable users without saying why beyond the generic
   t.optedOut.add("fay@x");
   t.actions.invite("ann@x", { channelId: id, username: "gus" });
   const search = query => t.actions.inviteSearch("ann@x", { channelId: id, query }).results;
-  assert.deepEqual(search("Dan"), [{ username: "dan", available: false, reason: "unavailable" }]);
-  assert.deepEqual(search("fay"), [{ username: "fay", available: false, reason: "doesn't accept invites" }]);
-  assert.deepEqual(search("bob"), [{ username: "bob", available: false, reason: "already a member" }]);
-  assert.deepEqual(search("gus"), [{ username: "gus", available: false, reason: "already invited" }]);
-  assert.deepEqual(search("mia"), [{ username: "mia", available: true, reason: null }]);
+  assert.deepEqual(search("Dan"), [{ username: "dan", handle: "dan", available: false, reason: "unavailable" }]);
+  assert.deepEqual(search("fay"), [{ username: "fay", handle: "fay", available: false, reason: "doesn't accept invites" }]);
+  assert.deepEqual(search("bob"), [{ username: "bob", handle: "bob", available: false, reason: "already a member" }]);
+  assert.deepEqual(search("gus"), [{ username: "gus", handle: "gus", available: false, reason: "already invited" }]);
+  assert.deepEqual(search("mia"), [{ username: "mia", handle: "mia", available: true, reason: null }]);
   assert.deepEqual(search("no such!"), []);
   failsWith(() => t.actions.inviteSearch("bob@x", { channelId: id, query: "mia" }), 403);
   failsWith(() => t.actions.inviteSearch("zed@x", { channelId: id, query: "mia" }), 404);
 });
 
-test("inviteSearch matches by username prefix when searchUsernames is given", () => {
+test("inviteSearch matches by username prefix when searchHandles is given", () => {
   const t = makeService({ directory: ["mia", "milo", "sam"] });
   const id = t.create("ann");
   t.optedOut.add("milo@x");
   assert.deepEqual(t.actions.inviteSearch("ann@x", { channelId: id, query: "MI" }).results, [
-    { username: "mia", available: true, reason: null },
-    { username: "milo", available: false, reason: "doesn't accept invites" },
+    { username: "mia", handle: "mia", available: true, reason: null },
+    { username: "milo", handle: "milo", available: false, reason: "doesn't accept invites" },
   ]);
   assert.deepEqual(t.actions.inviteSearch("ann@x", { channelId: id, query: "zz" }).results, []);
 });
@@ -795,6 +796,26 @@ test("mentions include only members", () => {
   const { t, id } = chat();
   const { messageId } = t.actions.send("ann@x", { channelId: id, text: "@BOB and @zed and @cat @bob" });
   assert.deepEqual(t.store.getMessage(messageId).mentions, ["bob", "cat"]);
+});
+
+test("invites accept a handle with @ in any case and members carry handles", () => {
+  const { t, id } = chat();
+  t.displayNames.set("dee@x", "Dee Dee");
+  t.actions.invite("ann@x", { channelId: id, username: "@Dee" });
+  const listed = t.actions.members("ann@x", { channelId: id });
+  assert.ok(listed.members.every(m => m.handle === m.username));
+  assert.deepEqual(listed.invites.map(i => [i.username, i.handle]), [["Dee Dee", "dee"]]);
+});
+
+test("messages show the author's current display name and handle", () => {
+  const { t, id } = chat();
+  const bob = t.connect("bob");
+  t.actions.send("ann@x", { channelId: id, text: "hi" });
+  t.displayNames.set("ann@x", "Annie");
+  const [message] = t.service.api.history("bob@x", id).slice(-1);
+  assert.equal(message.username, "Annie");
+  assert.equal(message.handle, "ann");
+  assert.equal(message.profileUsername, "ann");
 });
 
 test("unread increments for members not viewing and resets on open", () => {
@@ -1132,16 +1153,17 @@ test("api lists, reads and sends for members only", () => {
   failsWith(() => t.service.api.send("zed@x", { channelId: id, text: "hi" }, { via: "mcp" }), 404, "channel not found");
 });
 
-test("searchUsernames matches a case-insensitive prefix with LIKE wildcards escaped", () => {
-  db.saveUsername("alpha@x", "Alpha");
-  db.saveUsername("alpine@x", "alpine");
-  db.saveUsername("beta@x", "beta");
+test("searchHandles matches a case-insensitive prefix with LIKE wildcards escaped", () => {
+  db.saveHandle("alpha@x", "alpha", { confirmed: 1 });
+  db.saveHandle("alpine@x", "alpine", { confirmed: 1 });
+  db.saveHandle("beta@x", "beta", { confirmed: 1 });
   db.saveUsername("pct@x", "al%x");
-  db.saveUsername("under@x", "al_y");
-  assert.deepEqual(db.searchUsernames("AL", 10).map(r => r.username), ["al%x", "al_y", "Alpha", "alpine"]);
-  assert.deepEqual(db.searchUsernames("al%", 10), [{ username: "al%x", email: "pct@x" }]);
-  assert.deepEqual(db.searchUsernames("al_", 10).map(r => r.username), ["al_y"]);
-  assert.equal(db.searchUsernames("al", 2).length, 2);
+  db.saveHandle("pct@x", "pctx", { confirmed: 1 });
+  db.saveHandle("under@x", "al_y", { confirmed: 1 });
+  assert.deepEqual(db.searchHandles("@AL", 10).map(r => r.handle), ["al_y", "alpha", "alpine", "pctx"]);
+  assert.deepEqual(db.searchHandles("al%", 10), [{ handle: "pctx", username: "al%x", email: "pct@x" }]);
+  assert.deepEqual(db.searchHandles("al_", 10).map(r => r.handle), ["al_y"]);
+  assert.equal(db.searchHandles("al", 2).length, 2);
 });
 
 test("deleteUserData anonymizes private channel messages and drops reactions and reads", () => {

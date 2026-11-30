@@ -16,7 +16,7 @@ const fileUrl = file => `/dm/files/${file.id}${extname(file.object_key)}`;
 
 export function createDmService(deps) {
   const { store, io, getSession, getRequestUser, getRole, isBanned, isMuted, identity,
-    getEmailByUsername, checkRateLimit, validateContent, consumeCooldown, s3, getReportById } = deps;
+    getEmailByHandle, checkRateLimit, validateContent, consumeCooldown, s3, getReportById } = deps;
   const privateBucket = () => deps.privateBucket();
   function actor(user) {
     if (!user) fail('sign in with an account', 401);
@@ -46,9 +46,9 @@ export function createDmService(deps) {
     const other = peer(conversation, email);
     let profile = { ...identity(other), ...deps.peerProfile?.(other) };
     const blockedByMe = store.hasBlock(email, other);
-    if (blockedByMe) profile = { username: profile.username, avatar: null, color: null,
+    if (blockedByMe) profile = { username: profile.username, handle: profile.handle, avatar: null, color: null,
       isToken: false, verified: false, redVerified: false, pronouns: "", status: "", online: false };
-    return { id: conversation.id, peer: { username: profile.username, avatar: profile.avatar,
+    return { id: conversation.id, peer: { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar,
       color: profile.color, isOwner: profile.isToken, verified: profile.verified, redVerified: profile.redVerified,
       pronouns: profile.pronouns || "", status: profile.status || "online", online: !!profile.online, blockedByMe },
       updatedAt: conversation.updated_at, latestSeq: conversation.latest_seq,
@@ -59,11 +59,13 @@ export function createDmService(deps) {
     const { ownerEmail, ...data } = message;
     const reply = data.replyTo ? store.getMessage(data.replyTo) : null;
     const authorBlocked = store.hasBlock(email, ownerEmail);
-    return { ...data, authorBlocked, profileUsername: identity(ownerEmail).username, mine: ownerEmail === email,
+    const author = identity(ownerEmail);
+    return { ...data, username: author.username, handle: author.handle ?? null, authorBlocked,
+      profileUsername: author.handle ?? author.username, mine: ownerEmail === email,
       ...(authorBlocked ? { avatar: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
       replyTo: data.replyTo ? { id: data.replyTo, deleted: !reply,
         ...(reply && reply.conversationId === data.conversationId ? {
-          username: reply.username, text: reply.text, image: reply.image, color: reply.color,
+          username: identity(reply.ownerEmail).username, handle: identity(reply.ownerEmail).handle ?? null, text: reply.text, image: reply.image, color: reply.color,
           avatar: reply.avatar, isToken: reply.isToken, verified: reply.verified, redVerified: reply.redVerified,
           ...(store.hasBlock(email, reply.ownerEmail) ? { authorBlocked: true, username: "blocked", avatar: null,
             color: "var(--muted)", isToken: false, verified: false, redVerified: false } : {}),
@@ -90,7 +92,7 @@ export function createDmService(deps) {
   }
   function openConversation(email, payload) {
     if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
-    const other = getEmailByUsername(payload.username);
+    const other = getEmailByHandle(payload.username);
     if (!other || other === email || isBanned(other)) fail('account unavailable', 404);
     if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many conversations', 429);
     if (deps.canMessage && !deps.canMessage(email, other) && !store.list(email).some(c => peer(c, email) === other))
@@ -199,7 +201,7 @@ export function createDmService(deps) {
     });
     on('dmBlockUser', (email, payload) => {
       if (typeof payload.username !== 'string' || payload.username.length > 80) fail('invalid account', 400);
-      const other = getEmailByUsername(payload.username);
+      const other = getEmailByHandle(payload.username);
       if (!other || other === email) fail('no account with that username', 404);
       if (!checkRateLimit(email, 'dm-open', 30, 60_000)) fail('too many requests', 429);
       const conversation = store.open(randomUUID(), email, other);

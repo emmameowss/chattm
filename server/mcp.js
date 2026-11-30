@@ -195,8 +195,8 @@ export function createMcpService(deps) {
     const server = new McpServer(
       { name: "chattm", title: "chat™", version: "1.0.0" },
       {
-        instructions: `you are acting in chat™ as ${data.username(ctx.email)}. messages you send show a "sent through MCP" label. ` +
-          "people are identified by username; email addresses are never shared.",
+        instructions: `you are acting in chat™ as ${data.username(ctx.email)} (@${data.handle(ctx.email)}). messages you send show a "sent through MCP" label. ` +
+          "people are identified by username (their @handle); display names are not unique. email addresses are never shared.",
       },
     );
 
@@ -219,11 +219,11 @@ export function createMcpService(deps) {
     const readOnly = { readOnlyHint: true, openWorldHint: false };
     const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
     const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
-    const username = z.string().min(1).max(40).describe("a chat™ username");
+    const username = z.string().min(1).max(40).describe("a chat™ username (handle), with or without @");
 
     tool("get_my_profile", {
       title: "Get my profile",
-      description: "Your chat™ username, role, profile, status, name color and privacy settings.",
+      description: "Your chat™ display name, username, role, profile, status, name color and privacy settings.",
       annotations: readOnly,
     }, () => data.myProfile(ctx.email));
 
@@ -375,15 +375,17 @@ export function createMcpService(deps) {
 
     tool("update_profile", {
       title: "Update my profile",
-      description: "Change your username, pronouns or bio. Leave out anything you don't want to change.",
+      description: "Change your display name, username, pronouns or bio. Usernames can change once a week. Leave out anything you don't want to change.",
       inputSchema: {
-        username: z.string().min(1).max(20).optional(),
+        display_name: z.string().min(1).max(20).optional(),
+        username: z.string().min(1).max(21).optional(),
         pronouns: z.string().max(40).optional(),
         bio: z.string().max(300).optional(),
       },
       annotations: writes,
-    }, ({ username: name, pronouns, bio }) => {
-      if (name !== undefined) actions.renameUser(ctx.email, name.trim());
+    }, async ({ display_name: displayName, username: handle, pronouns, bio }) => {
+      if (displayName !== undefined) actions.renameUser(ctx.email, displayName.trim());
+      if (handle !== undefined) await data.setHandle(ctx.email, handle);
       if (pronouns !== undefined || bio !== undefined) actions.updateProfileAs(ctx.email, { pronouns, bio });
       return data.myProfile(ctx.email);
     });
@@ -419,7 +421,7 @@ export function createMcpService(deps) {
     if (!STAFF.includes(ctx.role)) return server;
 
     const target = (name) => {
-      const email = data.emailForUsername(name);
+      const email = data.emailForHandle(name);
       if (!email) throw Object.assign(new Error(`no user called ${name}`), { expose: true, statusCode: 404 });
       return email;
     };
