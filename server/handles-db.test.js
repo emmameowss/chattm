@@ -69,3 +69,27 @@ test("deleteUserData frees the handle", () => {
   db.deleteUserData("gone@x");
   assert.equal(db.getEmailByHandle("goner"), null);
 });
+
+test("saving the same handle or a first handle records no history", () => {
+  db.saveHandle("hist@x", "histone", { confirmed: 0 });
+  db.saveHandle("hist@x", "histone", { confirmed: 1, source: "user" });
+  assert.deepEqual(db.getHandleHistory("hist@x"), []);
+});
+
+test("handle changes are recorded with their source", () => {
+  db.saveHandle("alice@x", "alpha", { confirmed: 1 });
+  db.saveHandle("alice@x", "alpha2", { confirmed: 1, changedAt: 1000, source: "clerk" });
+  assert.deepEqual(db.getHandleHistory("alice@x"), [{ oldHandle: "alpha", newHandle: "alpha2", changedAt: 1000, source: "clerk" }]);
+});
+
+test("getEmailByHandleAt finds who held a handle at a time", () => {
+  db.saveHandle("bob@x", "alpha", { confirmed: 1, changedAt: 2000 });
+  assert.equal(db.getEmailByHandleAt("alpha", 999), "alice@x");
+  assert.equal(db.getEmailByHandleAt("@ALPHA", 1001), "bob@x");
+  assert.equal(db.getEmailByHandleAt("nobody", 1), null);
+});
+
+test("deleteUserData removes username history", () => {
+  db.deleteUserData("alice@x");
+  assert.deepEqual(db.getHandleHistory("alice@x"), []);
+});

@@ -73,6 +73,18 @@ db.exec(`
     confirmed INTEGER NOT NULL DEFAULT 0
   );
 
+  CREATE TABLE IF NOT EXISTS handle_history (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL,
+    old_handle TEXT NOT NULL,
+    new_handle TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    source TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_handle_history_old ON handle_history(old_handle, changed_at);
+  CREATE INDEX IF NOT EXISTS idx_handle_history_email ON handle_history(email);
+
   CREATE TABLE IF NOT EXISTS avatars (
     email TEXT PRIMARY KEY,
     url TEXT NOT NULL
@@ -1012,9 +1024,29 @@ export function isHandleTaken(handle, exceptEmail) {
   return !!holder && holder.email !== exceptEmail;
 }
 
-export function saveHandle(email, handle, { confirmed = 0, changedAt } = {}) {
-  stmts.saveHandle.run({ email, handle: normalizeHandle(handle), confirmed: confirmed ? 1 : 0,
-    changed_at: changedAt ?? null, keep_changed: changedAt === undefined ? 1 : 0 });
+export function saveHandle(email, handle, { confirmed = 0, changedAt, source = "user" } = {}) {
+  const next = normalizeHandle(handle);
+  db.transaction(() => {
+    const previous = getHandle(email);
+    stmts.saveHandle.run({ email, handle: next, confirmed: confirmed ? 1 : 0,
+      changed_at: changedAt ?? null, keep_changed: changedAt === undefined ? 1 : 0 });
+    if (previous && previous !== next) {
+      db.prepare(`INSERT INTO handle_history (email, old_handle, new_handle, changed_at, source)
+        VALUES (?, ?, ?, ?, ?)`).run(email, previous, next, changedAt ?? Date.now(), source);
+    }
+  })();
+}
+
+export function getHandleHistory(email) {
+  return db.prepare(`SELECT old_handle, new_handle, changed_at, source FROM handle_history
+    WHERE email = ? ORDER BY changed_at DESC, id DESC`).all(email)
+    .map((row) => ({ oldHandle: row.old_handle, newHandle: row.new_handle, changedAt: row.changed_at, source: row.source }));
+}
+
+export function getEmailByHandleAt(input, time) {
+  const row = db.prepare(`SELECT email FROM handle_history WHERE old_handle = ? AND changed_at > ?
+    ORDER BY changed_at, id LIMIT 1`).get(normalizeHandle(input), time);
+  return row?.email ?? getEmailByHandle(input);
 }
 
 export function ensureHandle(email, name) {
@@ -1924,7 +1956,7 @@ export function deleteUserData(email) {
     db.prepare("UPDATE pc_messages SET owner_email = ? WHERE owner_email = ?").run(pcOwner, email);
     db.prepare("DELETE FROM pc_reactions WHERE email = ?").run(email);
     db.prepare("DELETE FROM pc_reads WHERE email = ?").run(email);
-    for (const table of ["message_reactions", "profiles", "usernames", "handles", "avatars", "colors", "verified_users",
+    for (const table of ["message_reactions", "profiles", "usernames", "handles", "handle_history", "avatars", "colors", "verified_users",
       "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
       "verification_notifications", "dm_reads", "mcp_connections"]) {
       db.prepare(`DELETE FROM ${table} WHERE email = ?`).run(email);
