@@ -86,6 +86,8 @@ import {
   getStoredUsername,
   saveUsername,
   getEmailByHandle,
+  getEmailByHandleAt,
+  getHandleHistory,
   searchHandles,
   getHandle,
   getHandleRecord,
@@ -1494,8 +1496,8 @@ async function clerkIdFor(email) {
   return list.data?.[0]?.id ?? null;
 }
 
-function applyHandle(email, handle, { confirmed, changedAt }) {
-  saveHandle(email, handle, { confirmed, changedAt });
+function applyHandle(email, handle, { confirmed, changedAt, source = "user" }) {
+  saveHandle(email, handle, { confirmed, changedAt, source });
   forEachUserSocket(email, (s) => {
     s.handle = handle;
     s.handleConfirmed = !!confirmed;
@@ -1515,10 +1517,10 @@ function syncClerkHandle(email, clerkUsername, { changedAt } = {}) {
   }
   if (action === "reassign") {
     const next = deriveHandle(getStoredUsername(holder.email) ?? handle, (h) => h === handle || !!getHandleHolder(h));
-    applyHandle(holder.email, next, { confirmed: 0, changedAt: null });
+    applyHandle(holder.email, next, { confirmed: 0, changedAt: null, source: "reassigned" });
   }
-  if (action === "take" || action === "reassign") applyHandle(email, handle, { confirmed: 1, changedAt });
-  else if (action === "same" && !holder.confirmed) applyHandle(email, handle, { confirmed: 1 });
+  if (action === "take" || action === "reassign") applyHandle(email, handle, { confirmed: 1, changedAt, source: "clerk" });
+  else if (action === "same" && !holder.confirmed) applyHandle(email, handle, { confirmed: 1, source: "clerk" });
 }
 
 const handleChangesInFlight = new Set();
@@ -1555,7 +1557,7 @@ async function saveHandleChange(email, input, { force = false } = {}) {
     }
   }
   if (isHandleTaken(handle, email)) throw actionError(`the username "${handle}" is already taken`, 409);
-  applyHandle(email, handle, { confirmed: 1, changedAt: firstConfirm ? record.changedAt ?? null : Date.now() });
+  applyHandle(email, handle, { confirmed: 1, changedAt: firstConfirm ? record.changedAt ?? null : Date.now(), source: "user" });
   forEachUserSocket(email, (s) => s.emit("handleSaved", handle));
   return handle;
 }
@@ -2566,13 +2568,14 @@ io.on("connection", (socket) => {
     socket.emit('uRole', getRole(socket.userEmail));
   });
 
-  socket.on("getProfile", (reqUsername) => {
+  socket.on("getProfile", (reqUsername, at) => {
     if (!reqUsername || typeof reqUsername !== "string") {
       socket.emit("profileData", null);
       return;
     }
     try {
-      const email = getEmailByHandle(reqUsername);
+      const staff = ["mod", "admin", "owner"].includes(getRole(socket.userEmail));
+      const email = staff && Number.isFinite(at) ? getEmailByHandleAt(reqUsername, at) : getEmailByHandle(reqUsername);
       if (!email) {
         socket.emit("profileData", null);
         return;
@@ -4715,6 +4718,7 @@ httpServer.on("request", async (req, res) => {
         email: targetEmail,
         username,
         handle: getHandle(targetEmail),
+        handleHistory: getHandleHistory(targetEmail),
         role,
         hidden: isHidden(normalizeEmail(targetEmail)),
         color: getColor(targetEmail),
