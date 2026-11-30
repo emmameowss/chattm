@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { themeBackground, themeIsLight, bannerFallback, statusExpiry } from "../app/profile.js";
+import { themeBackground, themeIsLight, bannerFallback, statusExpiry, themeLuminanceAt, cssLuminance, plateTone } from "../app/profile.js";
 
 const presets = [
   { value: "flag:trans", gradient: "linear-gradient(90deg,#55cdfc,#f7a8b8,#fff,#f7a8b8,#55cdfc)" },
@@ -66,4 +66,31 @@ test("statusExpiry maps clear-after choices to absolute times", () => {
   assert.equal(statusExpiry("today", now), new Date(2026, 10, 29, 0, 0).getTime());
   const week = statusExpiry("week", now);
   assert.ok(week > now + 6 * 24 * 60 * 60 * 1000 && week <= now + 7 * 24 * 60 * 60 * 1000);
+});
+
+test("themeLuminanceAt interpolates down the vertical gradient", () => {
+  const theme = { top: "#000000", bottom: "#ffffff" };
+  assert.equal(themeLuminanceAt(theme, presets, 0), 0);
+  assert.equal(themeLuminanceAt(theme, presets, 1), 1);
+  assert.ok(Math.abs(themeLuminanceAt(theme, presets, 0.5) - 0.5) < 1e-9);
+  assert.equal(themeLuminanceAt(null, presets, 0.5), null);
+  const trans = themeLuminanceAt({ preset: "flag:trans" }, presets, 0.5);
+  assert.equal(trans, 1);
+});
+
+test("cssLuminance averages every colour in a computed style value", () => {
+  assert.equal(cssLuminance("rgb(255, 255, 255)"), 1);
+  assert.equal(cssLuminance("rgb(0, 0, 0)"), 0);
+  assert.ok(Math.abs(cssLuminance("linear-gradient(90deg, rgb(0, 0, 0), rgb(255, 255, 255))") - 0.5) < 1e-9);
+  assert.equal(cssLuminance("rgba(0, 0, 0, 0) none"), null);
+  assert.equal(cssLuminance("none"), null);
+});
+
+test("plateTone follows the name colour first, then the background", () => {
+  assert.equal(plateTone({ backgroundLum: 0.8, nameLum: 0.7 }), "dark");
+  assert.equal(plateTone({ backgroundLum: 0.05, nameLum: 0.03 }), "light");
+  assert.equal(plateTone({ backgroundLum: 0.6, nameLum: 0.25 }), "light");
+  assert.equal(plateTone({ backgroundLum: 0.05, nameLum: null }), "dark");
+  assert.equal(plateTone({ backgroundLum: 0.6, nameLum: null }), "light");
+  assert.equal(plateTone({ backgroundLum: null, nameLum: null }), null);
 });

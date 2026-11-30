@@ -2456,6 +2456,20 @@ html.light .profile {
     --profile-ring: rgba(255, 255, 255, 0.7);
 }
 
+.profile.has-theme .plate-dark {
+    --profile-text: #f6f6f6;
+    --profile-muted: rgba(255, 255, 255, 0.85);
+    --profile-panel: rgba(0, 0, 0, 0.5);
+    color: var(--profile-text);
+}
+
+.profile.has-theme .plate-light {
+    --profile-text: #141414;
+    --profile-muted: rgba(0, 0, 0, 0.72);
+    --profile-panel: rgba(255, 255, 255, 0.62);
+    color: var(--profile-text);
+}
+
 .profile [hidden] {
     display: none !important;
 }

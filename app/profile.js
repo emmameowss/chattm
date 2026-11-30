@@ -54,6 +54,63 @@ export function themeIsLight(theme, presets) {
   return values.reduce((a, b) => a + b, 0) / values.length > LIGHT_THRESHOLD;
 }
 
+export function themeLuminanceAt(theme, presets, fraction) {
+  const values = themeStops(theme, presets).map(luminance).filter((v) => v !== null);
+  if (!values.length) return null;
+  if (values.length === 1) return values[0];
+  const position = Math.min(1, Math.max(0, fraction)) * (values.length - 1);
+  const index = Math.min(values.length - 2, Math.floor(position));
+  const t = position - index;
+  return values[index] + (values[index + 1] - values[index]) * t;
+}
+
+export function cssLuminance(value) {
+  const values = [];
+  for (const match of String(value ?? "").matchAll(/rgba?\(([^)]+)\)/g)) {
+    const [r, g, b, a = "1"] = match[1].split(/[\s,\/]+/).filter(Boolean);
+    if (parseFloat(a) === 0) continue;
+    values.push(0.2126 * channelLuminance(+r) + 0.7152 * channelLuminance(+g) + 0.0722 * channelLuminance(+b));
+  }
+  if (!values.length) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+export function plateTone({ backgroundLum, nameLum }) {
+  if (nameLum != null && nameLum > 0.4) return "dark";
+  if (nameLum != null && nameLum < 0.12) return "light";
+  if (nameLum != null) return backgroundLum != null && backgroundLum < 0.06 ? "dark" : "light";
+  if (backgroundLum == null) return null;
+  return backgroundLum > LIGHT_THRESHOLD ? "light" : "dark";
+}
+
+const PLATE_SELECTOR = ".profile-identity, .profile-status, .profile-bio, .profile-actions, .profile-view-full, .profile-about, .profile-details";
+
+function nameLuminance(nameEl) {
+  if (!nameEl) return null;
+  const style = getComputedStyle(nameEl);
+  const clipped = (style.webkitBackgroundClip || style.backgroundClip) === "text";
+  return clipped ? cssLuminance(style.backgroundImage) : cssLuminance(style.color);
+}
+
+function applyPlateTones(root, theme, presets) {
+  const plates = root.querySelectorAll(PLATE_SELECTOR);
+  for (const plate of plates) plate.classList.remove("plate-light", "plate-dark");
+  if (!root.classList.contains("has-theme") || !root.isConnected) return;
+  const rootBox = root.getBoundingClientRect();
+  const offset = parseFloat(getComputedStyle(root).backgroundPositionY) || 0;
+  const height = Math.max(1, rootBox.height - offset);
+  for (const plate of plates) {
+    if (plate.hidden) continue;
+    const box = plate.getBoundingClientRect();
+    const fraction = (box.top + box.height / 2 - rootBox.top - offset) / height;
+    const tone = plateTone({
+      backgroundLum: themeLuminanceAt(theme, presets, fraction),
+      nameLum: plate.classList.contains("profile-identity") ? nameLuminance(plate.querySelector(".profile-name")) : null,
+    });
+    if (tone) plate.classList.add(`plate-${tone}`);
+  }
+}
+
 export function bannerFallback(nameColor, username, presets) {
   if (nameColor) {
     const preset = findPreset(nameColor, presets);
@@ -310,4 +367,5 @@ export function renderProfile(root, data, mode, handlers = {}) {
     }
   }
   root.replaceChildren(...children);
+  requestAnimationFrame(() => applyPlateTones(root, theme, list));
 }
