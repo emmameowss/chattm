@@ -41,49 +41,145 @@
     </head>
     <body>
         <div id="site-bg" aria-hidden="true"></div>
-        <h1>chat™</h1>
-        <form id="username-form">
-            <button type="button" id="profile-btn"></button>
-            <div id="quick-status">
-                <button type="button" id="quick-status-btn" aria-label="change status" aria-haspopup="menu" aria-expanded="false" aria-controls="quick-status-menu"></button>
-                <div id="quick-status-menu" role="menu" aria-label="choose status" hidden></div>
-            </div>
-            <div class="divider"></div>
-            <button type="button" id="more-btn">
-                <i class="ti ti-dots-vertical"></i>
-            </button>
-            <div id="more-menu">
-                <button type="button" id="settings-btn">
-                    <i class="ti ti-settings"></i> settings
-                </button>
-                <button type="button" id="stats-btn">
-                    <i class="ti ti-chart-bar"></i> stats
-                </button>
-                <a href="/privacy" target="_blank"
-                    ><button type="button">
-                        <i class="ti ti-shield"></i> privacy
-                    </button></a
-                >
-                <a href="/terms" target="_blank"
-                    ><button type="button">
-                        <i class="ti ti-file-alert"></i> terms
-                    </button></a
-                >
-                <!-- <a href="https://status.emmameowss.gay" target="_blank"><button type="button"><i class="ti ti-progress-check"></i> status</button></a> -->
-                <div
-                    class="menu-divider"
-                    id="owner-divider"
-                    style="display: none"
-                ></div>
-                <button type="button" id="signout">
-                    <i class="ti ti-logout"></i> sign out
-                </button>
-                <button type="button" id="admin-btn" style="display: none">
-                    <i class="ti ti-shield-lock"></i> admin
-                </button>
-                <div id="app-version">v2.5.0</div>
-            </div>
-        </form>
+        <div id="app-shell">
+            <aside id="sidebar">
+                <h1>chat™</h1>
+                <nav id="channels">
+                    <div id="channels-header">channels</div>
+                    <div id="channels-list"></div>
+                    <button type="button" id="add-channel-btn" style="display: none">
+                        + new channel
+                    </button>
+                    <button type="button" id="add-private-channel-btn" title="new private channel">
+                        <span class="add-private-label">+ new private channel</span>
+                        <i class="ti ti-lock-plus add-private-icon" aria-hidden="true"></i>
+                    </button>
+                    <section id="direct-messages" hidden aria-label="direct messages">
+                        <div id="dm-list-header">direct messages</div>
+                        <div id="dm-list"></div>
+                    </section>
+                </nav>
+                <form id="username-form">
+                    <button type="button" id="profile-btn"></button>
+                    <div id="quick-status">
+                        <button type="button" id="quick-status-btn" aria-label="change status" aria-haspopup="menu" aria-expanded="false" aria-controls="quick-status-menu"></button>
+                        <div id="quick-status-menu" role="menu" aria-label="choose status" hidden></div>
+                    </div>
+                    <button type="button" id="admin-shortcut" hidden><i class="ti ti-shield-lock" aria-hidden="true"></i></button>
+                    <button type="button" id="more-btn">
+                        <i class="ti ti-dots-vertical"></i>
+                    </button>
+                    <div id="more-menu">
+                        <button type="button" id="settings-btn">
+                            <i class="ti ti-settings"></i> settings
+                        </button>
+                        <button type="button" id="stats-btn">
+                            <i class="ti ti-chart-bar"></i> stats
+                        </button>
+                        <a href="/privacy" target="_blank"
+                            ><button type="button">
+                                <i class="ti ti-shield"></i> privacy
+                            </button></a
+                        >
+                        <a href="/terms" target="_blank"
+                            ><button type="button">
+                                <i class="ti ti-file-alert"></i> terms
+                            </button></a
+                        >
+                        <!-- <a href="https://status.emmameowss.gay" target="_blank"><button type="button"><i class="ti ti-progress-check"></i> status</button></a> -->
+                        <div
+                            class="menu-divider"
+                            id="owner-divider"
+                            style="display: none"
+                        ></div>
+                        <button type="button" id="signout">
+                            <i class="ti ti-logout"></i> sign out
+                        </button>
+                        <button type="button" id="admin-btn" style="display: none">
+                            <i class="ti ti-shield-lock"></i> admin
+                        </button>
+                        <div id="app-version">v2.5.0</div>
+                    </div>
+                </form>
+            </aside>
+            <main id="chat-pane">
+                <div id="channel-header">
+                    <span id="channel-header-name"></span>
+                    <span id="channel-topic" class="channel-topic"></span>
+                    <form id="channel-topic-form" class="channel-topic-form" hidden>
+                        <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
+                    </form>
+                    <button type="button" id="channel-settings-btn" class="channel-topic-edit" aria-label="channel settings"><i class="ti ti-settings" aria-hidden="true"></i></button>
+                    <div id="message-search">
+                        <form id="message-search-form" role="search">
+                            <button type="button" id="message-search-toggle" aria-label="search messages" aria-expanded="false" aria-controls="message-search-input"><i class="ti ti-search" aria-hidden="true"></i></button>
+                            <input type="text" id="message-search-input" maxlength="100" placeholder="search messages" aria-label="search messages" aria-controls="message-search-results" autocomplete="off" tabindex="-1" />
+                        </form>
+                        <div id="message-search-results" role="dialog" aria-label="search results" hidden>
+                            <div class="search-results-header">
+                                <span id="search-results-title" aria-live="polite"></span>
+                                <label class="search-scope"><input type="checkbox" id="search-all-channels" /> all channels</label>
+                            </div>
+                            <div id="search-results-list"></div>
+                        </div>
+                    </div>
+                    <button type="button" id="userlist-toggle" aria-pressed="true" aria-label="hide member list"><i class="ti ti-users" aria-hidden="true"></i><span id="online-count"></span></button>
+                </div>
+                <div id="pinned-bar" hidden>
+                    <i class="ti ti-pin pinned-bar-icon" aria-hidden="true"></i>
+                    <button type="button" id="pinned-bar-jump" class="pinned-bar-body" aria-label="jump to pinned message">
+                        <span id="pinned-bar-name" class="pinned-bar-name"></span>
+                        <span id="pinned-bar-text" class="pinned-bar-text"></span>
+                    </button>
+                    <button type="button" id="pinned-bar-unpin" class="pinned-bar-unpin" aria-label="unpin message" hidden><i class="ti ti-x" aria-hidden="true"></i></button>
+                </div>
+                <div id="dm-header" hidden>
+                    <button type="button" id="dm-peer-btn"></button>
+                    <span id="dm-block-status" role="status"></span>
+                </div>
+                <ul></ul>
+                <div id="composer-wrap">
+                    <div id="bottom-hints">
+                        <p id="command-suggestion" style="display: none"></p>
+                        <p id="typing-indicator"></p>
+                    </div>
+                    <div id="reply-bar" style="display: none">
+                        <span id="reply-bar-text"
+                            ><i class="ti ti-arrow-back-up"></i> replying to
+                            <b id="reply-bar-username"></b
+                        ></span>
+                        <button type="button" id="reply-bar-cancel">
+                            <i class="ti ti-x"></i>
+                        </button>
+                    </div>
+                    <form id="message-form">
+                        <input
+                            type="file"
+                            accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.mp3,.ogg,.wav,.pdf,.txt,.md,.zip,.rar,.7z,.tar,.gz,.json,.csv,.psd,.fig"
+                            id="file-input"
+                            style="display: none"
+                        />
+                        <button type="button" id="attach-btn">
+                            <i class="ti ti-paperclip"></i>
+                        </button>
+                        <button type="button" id="emoji-btn">
+                            <i class="ti ti-mood-smile"></i>
+                        </button>
+                        <input
+                            type="text"
+                            id="message-input"
+                            autocomplete="off"
+                            placeholder="message"
+                        />
+                        <button type="submit"><i class="ti ti-send-2"></i></button>
+                    </form>
+                    <span id="char-counter" style="display: none"></span>
+                </div>
+            </main>
+            <div id="userlist"></div>
+        </div>
+        <div class="pane-resize" id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="resize sidebar" tabindex="0"></div>
+        <div class="pane-resize" id="userlist-resize" role="separator" aria-orientation="vertical" aria-label="resize user list" tabindex="0"></div>
         <div id="stats-backdrop" style="display: none"></div>
         <div id="stats-panel" style="display: none">
             <button type="button" id="stats-close">&times;</button>
@@ -544,6 +640,58 @@
                 </section>
             </div>
         </div>
+        <div id="ch-settings-backdrop" hidden></div>
+        <div id="ch-settings" role="dialog" aria-modal="true" aria-labelledby="ch-settings-title" hidden>
+            <header class="pc-settings-header">
+                <div>
+                    <h2 id="ch-settings-title"><i class="ti ti-hash" aria-hidden="true"></i> <span id="ch-settings-name"></span></h2>
+                    <p id="ch-settings-summary"></p>
+                </div>
+                <button type="button" id="ch-settings-close" aria-label="close channel settings"><i class="ti ti-x" aria-hidden="true"></i></button>
+            </header>
+            <div class="pc-tabs" role="tablist" aria-label="channel settings">
+                <button type="button" role="tab" id="ch-tab-settings" class="pc-tab" data-tab="settings" aria-controls="ch-panel-settings">settings</button>
+                <button type="button" role="tab" id="ch-tab-permissions" class="pc-tab" data-tab="permissions" aria-controls="ch-panel-permissions">permissions</button>
+            </div>
+            <div class="pc-panels">
+                <section id="ch-panel-settings" class="pc-panel" role="tabpanel" aria-labelledby="ch-tab-settings" data-tab="settings">
+                    <form id="ch-settings-form" class="pc-settings-form">
+                        <label class="settings-field">
+                            <span class="settings-field-label">name</span>
+                            <input type="text" id="ch-settings-name-input" maxlength="24" autocomplete="off" />
+                        </label>
+                        <label class="settings-field">
+                            <span class="settings-field-label">topic</span>
+                            <input type="text" id="ch-settings-topic-input" maxlength="200" placeholder="add a topic" autocomplete="off" />
+                        </label>
+                        <div class="settings-save-row">
+                            <button type="submit" id="ch-settings-save" class="settings-primary">save</button>
+                        </div>
+                    </form>
+                    <label class="settings-switch-row">
+                        <span class="settings-row-label">mute mentions in this channel</span>
+                        <input type="checkbox" role="switch" id="ch-settings-mute" class="settings-switch" />
+                    </label>
+                    <p id="ch-settings-hint" class="settings-hint"></p>
+                    <div id="ch-danger">
+                        <h4 class="settings-subheading settings-danger-heading">danger zone</h4>
+                        <div class="settings-button-row">
+                            <button type="button" id="ch-delete" class="settings-danger"><i class="ti ti-trash" aria-hidden="true"></i> delete channel</button>
+                        </div>
+                    </div>
+                </section>
+                <section id="ch-panel-permissions" class="pc-panel" role="tabpanel" aria-labelledby="ch-tab-permissions" data-tab="permissions" hidden>
+                    <div class="pc-permission">
+                        <span class="settings-row-label" id="ch-posting-label">who can post</span>
+                        <div id="ch-posting" class="settings-segmented ch-segmented" role="radiogroup" aria-labelledby="ch-posting-label">
+                            <button type="button" role="radio" data-value="everyone">everyone</button>
+                            <button type="button" role="radio" data-value="staff">staff only</button>
+                        </div>
+                    </div>
+                    <p id="ch-posting-hint" class="settings-hint"></p>
+                </section>
+            </div>
+        </div>
         <div id="pc-invite" role="dialog" aria-modal="true" aria-labelledby="pc-invite-title" hidden>
             <div id="pc-invite-box">
                 <header class="pc-settings-header">
@@ -581,47 +729,7 @@
             <button type="button" id="profile-full-close" aria-label="close profile">&times;</button>
             <div id="profile-full-body"></div>
         </div>
-        <div id="userlist"></div>
-        <div class="pane-resize" id="userlist-resize" role="separator" aria-orientation="vertical" aria-label="resize user list" tabindex="0"></div>
-        <div id="bottom-hints">
-            <p id="command-suggestion" style="display: none"></p>
-            <p id="typing-indicator"></p>
-        </div>
         <div id="emoji-picker" style="display: none"></div>
-        </div>
-        <div id="composer-wrap">
-            <div id="reply-bar" style="display: none">
-                <span id="reply-bar-text"
-                    ><i class="ti ti-arrow-back-up"></i> replying to
-                    <b id="reply-bar-username"></b
-                ></span>
-                <button type="button" id="reply-bar-cancel">
-                    <i class="ti ti-x"></i>
-                </button>
-            </div>
-            <form id="message-form">
-                <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.mp3,.ogg,.wav,.pdf,.txt,.md,.zip,.rar,.7z,.tar,.gz,.json,.csv,.psd,.fig"
-                    id="file-input"
-                    style="display: none"
-                />
-                <button type="button" id="attach-btn">
-                    <i class="ti ti-paperclip"></i>
-                </button>
-                <button type="button" id="emoji-btn">
-                    <i class="ti ti-mood-smile"></i>
-                </button>
-                <input
-                    type="text"
-                    id="message-input"
-                    autocomplete="off"
-                    placeholder="message"
-                />
-                <button type="submit"><i class="ti ti-send-2"></i></button>
-            </form>
-            <span id="char-counter" style="display: none"></span>
-        </div>
         <p id="upload-error"></p>
         <p id="upload-status"></p>
         <div id="modal-overlay" style="display: none">
@@ -711,57 +819,6 @@
                 <div class="report-dialog-footer"><span id="report-privacy-note">only moderators and admins can see this report.</span><div><button type="button" id="report-dialog-cancel">cancel</button><button type="submit" id="report-submit">send report</button></div></div>
             </form>
         </dialog>
-        <div id="channel-header">
-            <span id="channel-header-name"></span>
-            <span id="channel-topic" class="channel-topic"></span>
-            <button type="button" id="channel-topic-edit" class="channel-topic-edit" aria-label="edit channel topic" hidden><i class="ti ti-pencil" aria-hidden="true"></i></button>
-            <form id="channel-topic-form" class="channel-topic-form" hidden>
-                <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
-            </form>
-            <button type="button" id="channel-settings-btn" class="channel-topic-edit" aria-label="channel settings" hidden><i class="ti ti-settings" aria-hidden="true"></i></button>
-            <div id="message-search">
-                <form id="message-search-form" role="search">
-                    <button type="button" id="message-search-toggle" aria-label="search messages" aria-expanded="false" aria-controls="message-search-input"><i class="ti ti-search" aria-hidden="true"></i></button>
-                    <input type="text" id="message-search-input" maxlength="100" placeholder="search messages" aria-label="search messages" aria-controls="message-search-results" autocomplete="off" tabindex="-1" />
-                </form>
-                <div id="message-search-results" role="dialog" aria-label="search results" hidden>
-                    <div class="search-results-header">
-                        <span id="search-results-title" aria-live="polite"></span>
-                        <label class="search-scope"><input type="checkbox" id="search-all-channels" /> all channels</label>
-                    </div>
-                    <div id="search-results-list"></div>
-                </div>
-            </div>
-        </div>
-        <div id="pinned-bar" hidden>
-            <i class="ti ti-pin pinned-bar-icon" aria-hidden="true"></i>
-            <button type="button" id="pinned-bar-jump" class="pinned-bar-body" aria-label="jump to pinned message">
-                <span id="pinned-bar-name" class="pinned-bar-name"></span>
-                <span id="pinned-bar-text" class="pinned-bar-text"></span>
-            </button>
-            <button type="button" id="pinned-bar-unpin" class="pinned-bar-unpin" aria-label="unpin message" hidden><i class="ti ti-x" aria-hidden="true"></i></button>
-        </div>
-        <div id="dm-header" hidden>
-            <button type="button" id="dm-peer-btn"></button>
-            <span id="dm-block-status" role="status"></span>
-        </div>
-        <nav id="channels">
-            <div id="channels-header">channels</div>
-            <div id="channels-list"></div>
-            <button type="button" id="add-channel-btn" style="display: none">
-                + new channel
-            </button>
-            <button type="button" id="add-private-channel-btn" title="new private channel">
-                <span class="add-private-label">+ new private channel</span>
-                <i class="ti ti-lock-plus add-private-icon" aria-hidden="true"></i>
-            </button>
-            <section id="direct-messages" hidden aria-label="direct messages">
-                <div id="dm-list-header">direct messages</div>
-                <div id="dm-list"></div>
-            </section>
-        </nav>
-        <div class="pane-resize" id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="resize sidebar" tabindex="0"></div>
-        <ul></ul>
         <script>
             window.clerkAppearance = {
                 variables: {

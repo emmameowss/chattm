@@ -45,6 +45,8 @@ const actionLabels = {
   'message.delete': 'delete another user’s message',
   'message.pin': 'pin message',
   'channel.topic': 'change channel topic',
+  'channel.rename': 'rename channel',
+  'channel.posting': 'change who can post',
   'message.unpin': 'unpin message',
   'report.delete': 'permanently delete report',
   'report.dismiss': 'dismiss report',

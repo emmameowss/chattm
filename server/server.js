@@ -62,6 +62,9 @@ import {
   searchMessages,
   listChannels,
   setChannelTopic,
+  getChannelPosting,
+  setChannelPosting,
+  renameChannel,
   channelExists,
   createChannel,
   deleteChannel,
@@ -385,6 +388,8 @@ const STAFF_ACTIONS = {
   deletemessage: { action: "message.delete", category: "content" },
   pinmessage: { action: "message.pin", category: "content" },
   channeltopic: { action: "channel.topic", category: "content" },
+  renamechannel: { action: "channel.rename", category: "content" },
+  channelposting: { action: "channel.posting", category: "content" },
   unpinmessage: { action: "message.unpin", category: "content" },
 };
 
@@ -1499,7 +1504,12 @@ async function deliverChannelMessage(sender, data, destination, { via = null } =
   addMessage(message);
   const stored = getMessageById(message.id);
   for (const recipient of io.sockets.sockets.values()) {
-    if (recipient.currentChannel !== destination) continue;
+    if (recipient.currentChannel !== destination) {
+      if (recipient.userEmail && recipient.userEmail !== sender.email && !dmStore.hasBlock(recipient.userEmail, sender.email)) {
+        recipient.emit("channelActivity", destination);
+      }
+      continue;
+    }
     const publicMessage = channelMessageFor(stored, recipient.userEmail);
     if (publicMessage) recipient.emit("message", publicMessage);
   }
@@ -1511,7 +1521,7 @@ async function postChannelMessageAs(email, { channel, text, replyTo = null }, { 
   const username = getStoredUsername(email);
   if (!username) throw actionError("set up your chat™ username on the web first", 403);
   if (typeof channel !== "string" || !channelExists(channel)) throw actionError("channel not found", 404);
-  const blocked = postingError(email, role);
+  const blocked = postingError(email, role) || channelPostingError(channel, role);
   if (blocked) throw actionError(blocked, 403);
   if (typeof text !== "string" || !text.trim()) throw actionError("message is empty");
   if (text.startsWith("/")) throw actionError("slash commands can't be sent from here");
@@ -1802,6 +1812,15 @@ function channelTopics() {
   return Object.fromEntries(listChannels().map((c) => [c.name, c.topic]));
 }
 
+function channelSettings() {
+  return Object.fromEntries(listChannels().map((c) => [c.name, { posting: c.posting }]));
+}
+
+function channelPostingError(channel, role) {
+  if (PIN_ROLES.includes(role) || getChannelPosting(channel) !== "staff") return null;
+  return `only staff can post in #${channel}`;
+}
+
 function broadcastMessageUpdate(message) {
   for (const s of io.sockets.sockets.values()) {
     if (s.currentDm || s.currentChannel !== message.channel) continue;
@@ -1814,7 +1833,8 @@ function editChannelMessageAs(email, messageId, text, { channel = null } = {}) {
   const message = typeof messageId === "string" ? getMessageById(messageId) : null;
   if (!message || message.system || (channel && message.channel !== channel)) throw actionError("message not found", 404);
   if (message.ownerEmail !== email) throw actionError("you can only edit your own messages", 403);
-  const blocked = postingError(email, getRole(email));
+  const role = getRole(email);
+  const blocked = postingError(email, role) || channelPostingError(message.channel, role);
   if (blocked) throw actionError(blocked, 403);
   if (typeof text !== "string") throw actionError("message must be text");
   if (!text.trim() && !message.image) throw actionError("message is empty");
@@ -2568,6 +2588,7 @@ io.on("connection", (socket) => {
     listChannels().map((c) => c.name),
   );
   socket.emit("channelTopics", channelTopics());
+  socket.emit("channelSettings", channelSettings());
   // strip ownerEmail before sending history to client
   socket.emit(
     "history",
@@ -3251,6 +3272,52 @@ io.on("connection", (socket) => {
     emitUserList("main");
   });
 
+  socket.on("renameChannel", (payload) => {
+    const from = typeof payload?.from === "string" ? payload.from : "";
+    if (getRole(socket.userEmail) !== "owner") {
+      recordStaffAction(socket, "renamechannel", { target: from.slice(0, 80) || null, outcome: "denied" });
+      return socket.emit("commandError", "only the owner can rename channels", "error");
+    }
+    const to = String(payload?.to ?? "").trim().toLowerCase().replace(/\s+/g, "-");
+    const fail = (failure) => {
+      recordStaffAction(socket, "renamechannel", { target: from.slice(0, 80) || null, outcome: "failed", details: { failure, to: to.slice(0, 80) } });
+      socket.emit("commandError", failure, "error");
+    };
+    if (from === "main") return fail("the main channel cannot be renamed");
+    if (!channelExists(from)) return fail("channel not found");
+    if (!/^[a-z0-9-]{1,24}$/.test(to)) return fail("invalid channel name (use a-z, 0-9, - ; max 24)");
+    if (to === from) return;
+    if (channelExists(to)) return fail("a channel with that name already exists");
+    renameChannel(from, to);
+    for (const s of io.sockets.sockets.values()) {
+      if (s.currentChannel !== from) continue;
+      s.leave(roomOf(from));
+      s.join(roomOf(to));
+      s.currentChannel = to;
+    }
+    recordStaffAction(socket, "renamechannel", { target: to, details: { from, to } });
+    io.emit("channelRenamed", { from, to });
+    io.emit("channels", listChannels().map((c) => c.name));
+    io.emit("channelTopics", channelTopics());
+    io.emit("channelSettings", channelSettings());
+  });
+
+  socket.on("setChannelPosting", (payload) => {
+    const channel = typeof payload?.channel === "string" ? payload.channel : "";
+    if (!["admin", "owner"].includes(getRole(socket.userEmail))) {
+      recordStaffAction(socket, "channelposting", { target: channel.slice(0, 80) || null, outcome: "denied" });
+      return socket.emit("commandError", "only admins can change who can post", "error");
+    }
+    if (!channelExists(channel)) return socket.emit("commandError", "channel not found", "error");
+    const posting = payload.posting === "staff" || payload.posting === "everyone" ? payload.posting : null;
+    if (!posting) return;
+    const previous = getChannelPosting(channel);
+    if (previous === posting) return;
+    setChannelPosting(channel, posting);
+    recordStaffAction(socket, "channelposting", { target: channel, details: { previous, posting } });
+    io.emit("channelSettings", channelSettings());
+  });
+
   socket.on("message", async (data) => {
     if (socket.currentDm || !socket.currentChannel || !data || typeof data !== "object") return;
     const destination = socket.currentChannel;
@@ -3306,6 +3373,12 @@ io.on("connection", (socket) => {
         await cmd.run(socket, rest, data);
         return;
       }
+    }
+
+    const channelBlocked = channelPostingError(destination, getRole(socket.userEmail));
+    if (channelBlocked) {
+      socket.emit("commandError", channelBlocked, "error");
+      return;
     }
 
     await deliverChannelMessage(

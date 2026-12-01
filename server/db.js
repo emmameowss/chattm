@@ -291,6 +291,9 @@ try {
   db.exec("ALTER TABLE channels ADD COLUMN topic TEXT");
 } catch {}
 try {
+  db.exec("ALTER TABLE channels ADD COLUMN posting TEXT NOT NULL DEFAULT 'everyone'");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN pinned_at INTEGER");
 } catch {}
 try {
@@ -502,7 +505,7 @@ const stmts = {
 
   // Channels
   listChannels: db.prepare(
-    `SELECT name, created_at, topic FROM channels ORDER BY created_at ASC`,
+    `SELECT name, created_at, topic, posting FROM channels ORDER BY created_at ASC`,
   ),
   getChannel: db.prepare(`SELECT name FROM channels WHERE name = ?`),
   insertChannel: db.prepare(
@@ -829,7 +832,23 @@ export function listChannels() {
       createdAt: r.created_at,
       createdBy: r.created_by,
       topic: r.topic ?? null,
+      posting: r.posting === "staff" ? "staff" : "everyone",
     }));
+}
+
+export function getChannelPosting(name) {
+  return db.prepare("SELECT posting FROM channels WHERE name = ?").get(name)?.posting === "staff" ? "staff" : "everyone";
+}
+
+export function setChannelPosting(name, posting) {
+  db.prepare("UPDATE channels SET posting = ? WHERE name = ?").run(posting === "staff" ? "staff" : "everyone", name);
+}
+
+export function renameChannel(from, to) {
+  db.transaction(() => {
+    db.prepare("UPDATE channels SET name = ? WHERE name = ?").run(to, from);
+    db.prepare("UPDATE messages SET channel = ? WHERE channel = ?").run(to, from);
+  })();
 }
 
 export function setChannelTopic(name, topic) {

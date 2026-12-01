@@ -103,11 +103,16 @@ function applyPlateTones(root, theme, presets) {
     if (plate.hidden) continue;
     const box = plate.getBoundingClientRect();
     const fraction = (box.top + box.height / 2 - rootBox.top - offset) / height;
+    const backgroundLum = themeLuminanceAt(theme, presets, fraction);
+    const isIdentity = plate.classList.contains("profile-identity");
     const tone = plateTone({
-      backgroundLum: themeLuminanceAt(theme, presets, fraction),
-      nameLum: plate.classList.contains("profile-identity") ? nameLuminance(plate.querySelector(".profile-name")) : null,
+      backgroundLum,
+      nameLum: isIdentity ? nameLuminance(plate.querySelector(".profile-name")) : null,
     });
     if (tone) plate.classList.add(`plate-${tone}`);
+    if (isIdentity && backgroundLum != null) {
+      plate.style.setProperty("--plate-shade", String(Math.min(0.5, 0.18 + backgroundLum * 0.45).toFixed(2)));
+    }
   }
 }
 
@@ -230,11 +235,76 @@ function buildMore(data, handlers, canBlock) {
   return more;
 }
 
+function buildPresencePicker(data, handlers) {
+  const options = handlers.presenceOptions;
+  const picker = el("details", "profile-presence-picker");
+  const summary = el("summary", "profile-presence-btn");
+  summary.setAttribute("aria-haspopup", "menu");
+  const current = el("span", "profile-presence-current");
+  const chevron = el("i", "ti ti-chevron-down");
+  chevron.setAttribute("aria-hidden", "true");
+  summary.append(current, chevron);
+  const menu = el("div", "profile-presence-menu");
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "choose status");
+  const dot = (color) => el("span", `status-dot ${color}`);
+  const items = options.map((option) => {
+    const item = button("profile-presence-option", undefined, () => {
+      picker.open = false;
+      handlers.onSetPresence(option.value);
+      render(option.value);
+      const avatarDot = picker.closest(".profile")?.querySelector(".profile-presence");
+      if (avatarDot) {
+        avatarDot.dataset.status = option.value;
+        avatarDot.title = option.value;
+      }
+      summary.focus();
+    });
+    item.dataset.value = option.value;
+    item.setAttribute("role", "menuitemradio");
+    item.tabIndex = -1;
+    const text = el("span", "profile-presence-option-text");
+    text.appendChild(el("span", "profile-presence-option-label", option.label));
+    if (option.hint) text.appendChild(el("span", "profile-presence-option-hint", option.hint));
+    const check = el("i", "ti ti-check profile-presence-check");
+    check.setAttribute("aria-hidden", "true");
+    item.append(dot(option.color), text, check);
+    return item;
+  });
+  function render(value) {
+    const option = options.find((o) => o.value === value) || options[0];
+    current.replaceChildren(dot(option.color), el("span", null, option.label));
+    summary.setAttribute("aria-label", `change status, currently ${option.label}`);
+    for (const item of items) item.setAttribute("aria-checked", String(item.dataset.value === option.value));
+  }
+  menu.append(...items);
+  menu.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+  });
+  picker.addEventListener("toggle", () => {
+    summary.setAttribute("aria-expanded", String(picker.open));
+    if (handlers.onLayout) handlers.onLayout();
+    if (picker.open) (items.find((item) => item.getAttribute("aria-checked") === "true") || items[0]).focus();
+  });
+  picker.append(summary, menu);
+  render(handlers.presence || data.status || "online");
+  return picker;
+}
+
 function buildActions(data, mode, handlers, isSelf) {
   const actions = el("div", "profile-actions");
   if (isSelf) {
+    const inCard = mode === "card";
+    if (inCard && handlers.onSetPresence && handlers.presenceOptions?.length) {
+      actions.appendChild(buildPresencePicker(data, handlers));
+    }
     if (handlers.onEdit) actions.appendChild(button("profile-edit-btn", "edit profile", () => handlers.onEdit(data)));
-    if (handlers.onSetStatus) actions.appendChild(button("profile-status-btn", "set status", () => handlers.onSetStatus(data)));
+    if (inCard && handlers.onSetStatus) actions.appendChild(button("profile-status-btn", "set status", () => handlers.onSetStatus(data)));
     return actions;
   }
   if (handlers.onMessage) {

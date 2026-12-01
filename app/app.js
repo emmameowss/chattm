@@ -405,23 +405,18 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const nameSpan = document.createElement("span");
     nameSpan.textContent = username;
     applyFlagColor(nameSpan, nameColorFor(myColor, username, handle));
-    btn.appendChild(nameSpan);
+    const nameRow = document.createElement("span");
+    nameRow.className = "profile-btn-name";
+    nameRow.appendChild(nameSpan);
     const shownBadge = myShownBadge();
-    if (shownBadge === "owner") {
+    if (BADGE_IMAGES[shownBadge]) {
       const badge = document.createElement("img");
-      badge.src = "https://cdn.chattm.app/verified_owner.png";
-      badge.style.cssText =
-        "width:13px;height:13px;vertical-align:middle;margin-left:3px";
-      btn.appendChild(badge);
-    } else if (shownBadge === "red") {
-      btn.appendChild(makeRedCheckBadge(13));
-    } else if (shownBadge === "verified") {
-      const badge = document.createElement("img");
-      badge.src = "https://cdn.chattm.app/verified.png";
-      badge.style.cssText =
-        "width:13px;height:13px;vertical-align:middle;margin-left:3px";
-      btn.appendChild(badge);
+      badge.className = "profile-btn-badge";
+      badge.src = BADGE_IMAGES[shownBadge];
+      badge.alt = "";
+      nameRow.appendChild(badge);
     }
+    btn.appendChild(nameRow);
   }
 
   updateProfileBtn();
@@ -514,7 +509,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   const quietHours = { enabled: false, start: "22:00", end: "08:00", ...loadJson("quietHours", {}) };
   let mutedChannels = new Set(Array.isArray(loadJson("mutedChannels", [])) ? loadJson("mutedChannels", []) : []);
 
-  const paneLimits = { sidebar: { min: 140, max: 320, fallback: 180 }, userlist: { min: 140, max: 320, fallback: 180 } };
+  const paneLimits = { sidebar: { min: 140, max: 320, fallback: 230 }, userlist: { min: 140, max: 320, fallback: 180 } };
   const minChatWidth = 360;
 
   function paneWidth(name) {
@@ -1105,6 +1100,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   let renderedHistory = []; // for re-render on mode toggle
   let currentChannel = "main";
   let channelList = ["main"];
+  let channelOptions = {};
   let currentDm = null;
   let dmConversations = [];
   let switchingDm = false;
@@ -1140,9 +1136,13 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
   function updateComposer() {
     const blocked = activeDm()?.blocked;
-    const disabled = sendPending || switchingDm || accountMuted ||
-      (currentDm ? blocked : publicChatMuted && !["mod", "admin", "owner"].includes(role));
-    document.querySelector("#message-input").disabled = !!disabled;
+    const staff = ["mod", "admin", "owner"].includes(role);
+    const readOnly = !currentDm && !currentPrivate && !staff && channelOptions[currentChannel]?.posting === "staff";
+    const disabled = sendPending || switchingDm || accountMuted || readOnly ||
+      (currentDm ? blocked : publicChatMuted && !staff);
+    const input = document.querySelector("#message-input");
+    input.placeholder = readOnly ? `only staff can post in #${currentChannel}` : "message";
+    input.disabled = !!disabled;
     document.querySelector('#message-form button[type="submit"]').disabled = !!disabled;
     document.querySelector("#attach-btn").disabled = !!disabled;
   }
@@ -1256,6 +1256,58 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     renderBlockedUsers();
     updateComposer();
   }
+  function showMessageSkeleton() {
+    const ul = document.querySelector("#chat-pane > ul");
+    ul.replaceChildren(...[62, 38, 80, 45, 70, 30].map((width) => {
+      const li = document.createElement("li");
+      li.className = "msg-skeleton";
+      li.setAttribute("aria-hidden", "true");
+      li.style.setProperty("--skeleton-width", `${width}%`);
+      const avatar = document.createElement("span");
+      avatar.className = "msg-skeleton-avatar";
+      const lines = document.createElement("span");
+      lines.className = "msg-skeleton-lines";
+      lines.append(document.createElement("span"), document.createElement("span"));
+      li.append(avatar, lines);
+      return li;
+    }));
+  }
+
+  function renderEmptyState() {
+    const ul = document.querySelector("#chat-pane > ul");
+    ul.querySelector(":scope > .list-empty")?.remove();
+    if (ul.querySelector(":scope > li[data-id], :scope > .msg-skeleton")) return;
+    const li = document.createElement("li");
+    li.className = "list-empty";
+    const icon = document.createElement("i");
+    icon.setAttribute("aria-hidden", "true");
+    const title = document.createElement("p");
+    title.className = "list-empty-title";
+    const hint = document.createElement("p");
+    hint.className = "list-empty-hint";
+    const conversation = currentDm && dmConversations.find((c) => c.id === currentDm);
+    const privateChannel = !currentDm && activePrivate();
+    if (currentDm) {
+      icon.className = "ti ti-message-circle";
+      title.textContent = `this is the start of your conversation with ${conversation && !conversation.blockedByMe ? conversation.peer.username : "them"}`;
+      hint.textContent = "only the two of you can see these messages";
+    } else if (privateChannel) {
+      icon.className = "ti ti-lock";
+      title.textContent = `this is the start of ${privateChannel.name}`;
+      hint.textContent = "only members of this private channel can see it";
+    } else {
+      icon.className = "ti ti-hash";
+      title.textContent = `this is the start of #${currentChannel}`;
+      hint.textContent = channelOptions[currentChannel]?.posting === "staff"
+        ? "only staff can post here"
+        : "be the first to say something";
+    }
+    li.append(icon, title, hint);
+    ul.appendChild(li);
+  }
+
+  if (!document.querySelector("#chat-pane > ul > li[data-id]")) showMessageSkeleton();
+
   function renderHistory(messages) {
     document.querySelector("ul").replaceChildren();
     renderedHistory = messages;
@@ -1264,6 +1316,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     messages.forEach(renderMessage);
     atBottom = true;
     msgList.scrollTop = msgList.scrollHeight;
+    renderEmptyState();
   }
   function resetConversationUi() {
     closeEditor();
@@ -2688,8 +2741,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   const STATUS_OPTIONS = [
     { value: "online", label: "Online", color: "online" },
     { value: "idle", label: "Idle", color: "idle" },
-    { value: "dnd", label: "Do Not Disturb", color: "dnd" },
-    { value: "invisible", label: "Invisible", color: "offline" },
+    { value: "dnd", label: "Do Not Disturb", color: "dnd", hint: "no notification sounds or alerts" },
+    { value: "invisible", label: "Invisible", color: "offline", hint: "you'll appear offline" },
   ];
 
   function statusDot(value) {
@@ -3047,6 +3100,14 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         closeProfile(false);
         openStatusEditor(document.querySelector("#profile-btn"));
       },
+      presence: myStatus || "online",
+      presenceOptions: STATUS_OPTIONS,
+      onSetPresence: (value) => {
+        socket.emit("setStatus", value);
+        myStatus = value;
+        updateQuickStatus();
+      },
+      onLayout: positionProfileCard,
       renderEmoji: makeReactionEmoji,
       onViewFull: mode === "card" ? (profile) => openProfileFull(profile.handle || profile.username, returnFocus) : undefined,
     };
@@ -3072,7 +3133,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const anchor = profileView.anchor?.isConnected ? profileView.anchor.getBoundingClientRect() : null;
     let left = (viewportWidth - width) / 2;
     let top = (viewportHeight - height) / 2;
-    if (anchor) {
+    const panel = profileView.anchor?.isConnected ? profileView.anchor.closest("#username-form")?.getBoundingClientRect() : null;
+    if (panel && panel.top > viewportHeight / 2) {
+      top = panel.top - gap - height;
+      left = panel.left + gap;
+    } else if (anchor) {
       top = anchor.top;
       left = anchor.right + gap;
       if (left + width > viewportWidth - margin) left = anchor.left - gap - width;
@@ -3137,11 +3202,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     isOwner = role === "owner";
     updateProfileBtn();
     renderChannelHeader();
+    updateComposer();
+    renderChannelSettings();
     renderColorSettings();
     renderBadgeSettings();
-    const adminButton = document.querySelector("#admin-btn");
-    adminButton.style.display = ["mod", "admin", "owner"].includes(role) ? "" : "none";
-    adminButton.innerHTML = role === "mod" ? '<i class="ti ti-flag"></i> reports' : '<i class="ti ti-shield-lock"></i> admin';
+    updateAdminButtons();
     if (isProfileOpenFor(username)) refreshProfileView();
   });
   socket.on("profilePresenceChanged", targetUsername => refreshProfileView(targetUsername));
@@ -3183,7 +3248,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !profileView) return;
     if (document.querySelector("dialog[open]") || document.querySelector("#modal-overlay")?.style.display === "flex") return;
-    const openMenu = profileContainer().querySelector(".profile-more[open]");
+    const openMenu = profileContainer().querySelector(".profile-more[open], .profile-presence-picker[open]");
     event.preventDefault();
     if (openMenu) {
       openMenu.open = false;
@@ -3196,7 +3261,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   document.addEventListener("click", (event) => {
     if (!profileView) return;
     const container = profileContainer();
-    for (const menu of container.querySelectorAll(".profile-more[open]")) {
+    for (const menu of container.querySelectorAll(".profile-more[open], .profile-presence-picker[open]")) {
       if (!menu.contains(event.target)) menu.open = false;
     }
     if (!event.target.isConnected || container.contains(event.target)) return;
@@ -3646,16 +3711,34 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   const addChannelBtn = document.querySelector("#add-channel-btn");
   const addPrivateChannelBtn = document.querySelector("#add-private-channel-btn");
 
+  const channelUnread = new Map();
+
+  function markChannelUnread(name) {
+    if (!name || (name === currentChannel && !currentDm && !currentPrivate)) return;
+    channelUnread.set(name, (channelUnread.get(name) || 0) + 1);
+    renderChannels();
+  }
+
+  socket.on("channelActivity", markChannelUnread);
+
   function renderChannels() {
     channelsListEl.innerHTML = "";
     channelList.forEach((name) => {
       const item = document.createElement("div");
+      const count = channelUnread.get(name) || 0;
       item.className =
-        "channel-item" + (!currentDm && !currentPrivate && name === currentChannel ? " active" : "");
+        "channel-item" + (!currentDm && !currentPrivate && name === currentChannel ? " active" : "") + (count ? " unread" : "");
       const label = document.createElement("span");
       label.className = "channel-name";
       label.textContent = name;
       item.appendChild(label);
+      if (count) {
+        item.setAttribute("aria-label", `${name}, ${count} unread messages`);
+        const badge = document.createElement("span");
+        badge.className = "dm-unread";
+        badge.textContent = count > 99 ? "99+" : count;
+        item.appendChild(badge);
+      }
       item.addEventListener("click", () => switchChannel(name));
       if (isOwner && name !== "main") {
         const del = document.createElement("button");
@@ -3743,6 +3826,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function switchChannel(name) {
     if (name === currentChannel && !currentDm && !currentPrivate && !switchingDm) return;
+    channelUnread.delete(name);
     closePcSettings();
     viewRequest++;
     emitTyping(false);
@@ -3753,9 +3837,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     document.documentElement.classList.remove("dm-view");
     resetConversationUi();
     renderDmList();
-    document.querySelector("ul").innerHTML = "";
     renderedHistory = [];
     lastMsgMeta = null;
+    showMessageSkeleton();
     socket.emit("switchChannel", name);
   }
 
@@ -3925,17 +4009,18 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   });
 
   const channelTopicEl = document.querySelector("#channel-topic");
-  const channelTopicEdit = document.querySelector("#channel-topic-edit");
   const channelTopicForm = document.querySelector("#channel-topic-form");
   const channelTopicInput = document.querySelector("#channel-topic-input");
   let channelTopics = {};
+  let topicKey = null;
+  let topicExpanded = false;
 
   const channelSettingsBtn = document.querySelector("#channel-settings-btn");
 
   const pcSettingsEl = document.querySelector("#pc-settings");
   const pcSettingsBackdrop = document.querySelector("#pc-settings-backdrop");
-  const pcTabs = [...document.querySelectorAll(".pc-tab")];
-  const pcPanels = [...document.querySelectorAll(".pc-panel")];
+  const pcTabs = [...document.querySelectorAll("#pc-settings .pc-tab")];
+  const pcPanels = [...document.querySelectorAll("#pc-settings .pc-panel")];
   const pcSettingsForm = document.querySelector("#pc-settings-form");
   const pcNameInput = document.querySelector("#pc-settings-name-input");
   const pcTopicInput = document.querySelector("#pc-settings-topic-input");
@@ -4146,7 +4231,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     });
   }
 
-  channelSettingsBtn.addEventListener("click", openPcSettings);
+  channelSettingsBtn.addEventListener("click", () => {
+    if (currentPrivate) openPcSettings();
+    else openChannelSettings();
+  });
   document.querySelector("#pc-settings-close").addEventListener("click", closePcSettings);
   pcSettingsBackdrop.addEventListener("click", closePcSettings);
 
@@ -4156,6 +4244,169 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     e.preventDefault();
     if (!pcInviteEl.hidden) closePcInvite();
     else closePcSettings();
+  });
+
+  const chSettingsEl = document.querySelector("#ch-settings");
+  const chSettingsBackdrop = document.querySelector("#ch-settings-backdrop");
+  const chNameInput = document.querySelector("#ch-settings-name-input");
+  const chTopicInput = document.querySelector("#ch-settings-topic-input");
+  const chSaveBtn = document.querySelector("#ch-settings-save");
+  const chMuteInput = document.querySelector("#ch-settings-mute");
+  const chTabs = [...document.querySelectorAll("#ch-settings .pc-tab")];
+  const chPanels = [...document.querySelectorAll("#ch-settings .pc-panel")];
+  let chSettingsChannel = null;
+  let chSettingsReturnFocus = null;
+
+  function showChTab(name, focus = false) {
+    for (const tab of chTabs) {
+      const active = tab.dataset.tab === name;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && focus) tab.focus();
+    }
+    for (const panel of chPanels) panel.hidden = panel.dataset.tab !== name;
+  }
+
+  for (const tab of chTabs) {
+    tab.addEventListener("click", () => showChTab(tab.dataset.tab));
+    tab.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      const next = chTabs[(chTabs.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + chTabs.length) % chTabs.length];
+      showChTab(next.dataset.tab, true);
+    });
+  }
+
+  function channelPosting(name = currentChannel) {
+    return channelOptions[name]?.posting === "staff" ? "staff" : "everyone";
+  }
+
+  function fillChannelForm(force = false) {
+    const topic = channelTopics[chSettingsChannel] || "";
+    if (force || document.activeElement !== chNameInput) chNameInput.value = chSettingsChannel;
+    if (force || document.activeElement !== chTopicInput) chTopicInput.value = topic;
+  }
+
+  const syncChannelPosting = bindSegmented(document.querySelector("#ch-posting"), () => channelPosting(chSettingsChannel), (value) => {
+    if (!chSettingsChannel || value === channelPosting(chSettingsChannel)) return;
+    socket.emit("setChannelPosting", { channel: chSettingsChannel, posting: value });
+  });
+
+  function renderChannelSettings() {
+    if (!chSettingsChannel) return;
+    const isMain = chSettingsChannel === "main";
+    const canAdmin = ["admin", "owner"].includes(role);
+    document.querySelector("#ch-settings-name").textContent = chSettingsChannel;
+    document.querySelector("#ch-settings-summary").textContent =
+      `public channel · ${channelPosting(chSettingsChannel) === "staff" ? "only staff can post" : "everyone can post"}`;
+    chNameInput.disabled = !isOwner || isMain;
+    chTopicInput.disabled = !canEditTopic();
+    chSaveBtn.parentElement.hidden = chNameInput.disabled && chTopicInput.disabled;
+    for (const button of document.querySelectorAll("#ch-posting button")) button.disabled = !canAdmin;
+    syncChannelPosting();
+    document.querySelector("#ch-posting-hint").textContent = canAdmin
+      ? "staff only turns the channel into a read-only space for everyone else, like an announcements channel."
+      : "only admins can change this.";
+    chMuteInput.checked = mutedChannels.has(chSettingsChannel);
+    document.querySelector("#ch-settings-hint").textContent = isMain && isOwner
+      ? "#main can't be renamed or deleted."
+      : (chNameInput.disabled && !isMain ? "only the owner can rename or delete channels." : "");
+    document.querySelector("#ch-danger").hidden = !isOwner || isMain;
+  }
+
+  function openChannelSettings() {
+    if (currentPrivate || currentDm) return;
+    chSettingsChannel = currentChannel;
+    chSettingsReturnFocus = document.activeElement;
+    fillChannelForm(true);
+    chSettingsEl.hidden = false;
+    chSettingsBackdrop.hidden = false;
+    renderChannelSettings();
+    showChTab("settings", true);
+  }
+
+  function closeChannelSettings() {
+    if (!chSettingsChannel) return;
+    chSettingsChannel = null;
+    chSettingsEl.hidden = true;
+    chSettingsBackdrop.hidden = true;
+    if (chSettingsReturnFocus?.isConnected) chSettingsReturnFocus.focus();
+    chSettingsReturnFocus = null;
+  }
+
+  document.querySelector("#ch-settings-close").addEventListener("click", closeChannelSettings);
+  chSettingsBackdrop.addEventListener("click", closeChannelSettings);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !chSettingsChannel || e.defaultPrevented) return;
+    if (document.querySelector("#modal-overlay").style.display === "flex") return;
+    e.preventDefault();
+    closeChannelSettings();
+  });
+
+  chMuteInput.addEventListener("change", () => {
+    if (!chSettingsChannel) return;
+    if (chMuteInput.checked) mutedChannels.add(chSettingsChannel);
+    else mutedChannels.delete(chSettingsChannel);
+    localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+  });
+
+  document.querySelector("#ch-settings-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const channel = chSettingsChannel;
+    if (!channel) return;
+    const name = chNameInput.value.trim().toLowerCase().replace(/\s+/g, "-");
+    const topic = chTopicInput.value.replace(/\s+/g, " ").trim();
+    let changed = false;
+    if (!chTopicInput.disabled && topic !== (channelTopics[channel] || "")) {
+      socket.emit("setChannelTopic", { channel, topic: topic || null });
+      changed = true;
+    }
+    if (!chNameInput.disabled && name && name !== channel) {
+      socket.emit("renameChannel", { from: channel, to: name });
+      changed = true;
+    }
+    if (changed) showToast("channel settings saved", "success");
+  });
+
+  document.querySelector("#ch-delete").addEventListener("click", async () => {
+    const channel = chSettingsChannel;
+    if (!channel || !isOwner || channel === "main") return;
+    const ok = await showModal({ message: `delete #${channel}? all its messages will be removed.` });
+    if (!ok) return;
+    closeChannelSettings();
+    socket.emit("deleteChannel", channel);
+  });
+
+  socket.on("channelSettings", (settings) => {
+    channelOptions = settings && typeof settings === "object" ? settings : {};
+    renderChannelSettings();
+    updateComposer();
+    if (!currentDm && !currentPrivate) renderEmptyState();
+  });
+
+  socket.on("channelRenamed", ({ from, to }) => {
+    if (currentChannel === from) currentChannel = to;
+    if (chSettingsChannel === from) {
+      chSettingsChannel = to;
+      fillChannelForm(true);
+    }
+    if (channelUnread.has(from)) {
+      channelUnread.set(to, channelUnread.get(from));
+      channelUnread.delete(from);
+    }
+    if (mutedChannels.delete(from)) {
+      mutedChannels.add(to);
+      localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+    }
+    for (const message of renderedHistory) if (message.channel === from) message.channel = to;
+    if (!currentDm && !currentPrivate) {
+      renderChannelHeader();
+      renderEmptyState();
+      updateComposer();
+    }
+    renderChannelSettings();
   });
 
   pcSettingsForm.addEventListener("submit", async (e) => {
@@ -4312,22 +4563,28 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       hash.textContent = "#";
       name.replaceChildren(hash, document.createTextNode(currentChannel));
     }
-    channelSettingsBtn.hidden = !privateChannel;
     const topic = (privateChannel ? privateChannel.topic : channelTopics[currentChannel]) || "";
     const editable = canEditTopic();
+    const key = privateChannel ? `pc:${privateChannel.id}` : currentChannel;
+    if (key !== topicKey) {
+      topicKey = key;
+      topicExpanded = false;
+    }
     channelTopicEl.textContent = topic || (editable ? "add a topic" : "");
     channelTopicEl.title = topic;
     channelTopicEl.classList.toggle("empty", !topic);
-    channelTopicEl.classList.toggle("editable", editable);
+    channelTopicEl.classList.toggle("editable", editable && !topic);
     channelTopicEl.hidden = !topic && !editable;
-    if (editable) {
+    document.querySelector("#channel-header").classList.toggle("topic-open", !!topic && topicExpanded);
+    if (topic || editable) {
       channelTopicEl.setAttribute("role", "button");
       channelTopicEl.tabIndex = 0;
     } else {
       channelTopicEl.removeAttribute("role");
       channelTopicEl.removeAttribute("tabindex");
     }
-    channelTopicEdit.hidden = !editable || !topic;
+    if (topic) channelTopicEl.setAttribute("aria-expanded", String(topicExpanded));
+    else channelTopicEl.removeAttribute("aria-expanded");
     if (!editable) closeTopicEditor();
     renderPinnedBar();
   }
@@ -4337,7 +4594,6 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     channelTopicInput.value = channelTopics[currentChannel] || "";
     channelTopicForm.hidden = false;
     channelTopicEl.hidden = true;
-    channelTopicEdit.hidden = true;
     channelTopicInput.focus();
     channelTopicInput.select();
   }
@@ -4348,16 +4604,22 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     renderChannelHeader();
   }
 
-  channelTopicEl.addEventListener("click", () => {
-    if (canEditTopic()) openTopicEditor();
-  });
+  function activateTopic() {
+    if (channelTopicEl.classList.contains("empty")) {
+      if (canEditTopic()) openTopicEditor();
+      return;
+    }
+    topicExpanded = !topicExpanded;
+    renderChannelHeader();
+  }
+
+  channelTopicEl.addEventListener("click", activateTopic);
   channelTopicEl.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && canEditTopic()) {
+    if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      openTopicEditor();
+      activateTopic();
     }
   });
-  channelTopicEdit.addEventListener("click", openTopicEditor);
   channelTopicForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const topic = channelTopicInput.value.replace(/\s+/g, " ").trim();
@@ -4390,6 +4652,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     closeTopicEditor();
     renderChannelHeader();
     renderChannels();
+    renderEmptyState();
+    updateComposer();
     typingUsers.clear();
     updateTypingIndicator();
   });
@@ -4482,6 +4746,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function appendMessage(li) {
     const ul = document.querySelector("ul");
     const shouldScroll = atBottom;
+    for (const placeholder of ul.querySelectorAll(":scope > .list-empty, :scope > .msg-skeleton")) placeholder.remove();
     ul.appendChild(li);
     if (shouldScroll) scrollToBottom();
 
@@ -4498,8 +4763,15 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
 
     // nuke the oldest message because why not
+    let trimmed = false;
     while (ul.children.length > maxmessages) {
       ul.removeChild(ul.firstChild);
+      trimmed = true;
+    }
+    const first = ul.firstElementChild;
+    if (trimmed && first?.dataset.day && !first.classList.contains("day-divider")) {
+      const message = renderedHistory.find((m) => m.id === first.dataset.id);
+      if (message) ul.prepend(makeDayDivider(message.time));
     }
   }
 
@@ -4553,8 +4825,12 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!document.hidden) activitya();
   });
   socket.on("message", (data) => {
+    if (currentDm || currentPrivate) {
+      if (!isMe(data.handle) && !isSystemMessage(data)) markChannelUnread(data.channel || currentChannel);
+      return;
+    }
     // ignore stray messages from another channel (race during a switch)
-    if (currentDm || currentPrivate || switchingDm) return;
+    if (switchingDm) return;
     if (data.channel && data.channel !== currentChannel) return;
     if (isSystemMessage(data)) return;
     renderedHistory.push(data);
@@ -5202,11 +5478,54 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     return content;
   }
 
+  function dayKey(time) {
+    const date = new Date(time);
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  }
+
+  function dayLabel(time) {
+    const date = new Date(time);
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (dayKey(date) === dayKey(today)) return "today";
+    if (dayKey(date) === dayKey(yesterday)) return "yesterday";
+    const options = { weekday: "short", month: "short", day: "numeric" };
+    if (date.getFullYear() !== today.getFullYear()) options.year = "numeric";
+    return date.toLocaleDateString(undefined, options).toLowerCase();
+  }
+
+  function makeDayDivider(time) {
+    const divider = document.createElement("li");
+    divider.className = "day-divider";
+    divider.dataset.day = dayKey(time);
+    divider.setAttribute("role", "separator");
+    const label = document.createElement("span");
+    label.textContent = dayLabel(time);
+    divider.appendChild(label);
+    return divider;
+  }
+
+  function startsNewDay(data) {
+    const last = document.querySelector("#chat-pane > ul").lastElementChild;
+    if (last?.dataset.day === dayKey(data.time)) return false;
+    appendMessage(makeDayDivider(data.time));
+    return true;
+  }
+
+  function tidyDayDividers() {
+    for (const divider of document.querySelectorAll("#chat-pane > ul > .day-divider")) {
+      const next = divider.nextElementSibling;
+      if (!next || next.dataset.day !== divider.dataset.day || next.classList.contains("day-divider")) divider.remove();
+    }
+  }
+
   function renderMessage(data) {
+    const newDay = startsNewDay(data);
     if (data.system && data.privateChannelId) {
       const li = document.createElement("li");
       li.className = "msg-system";
       li.dataset.id = data.id;
+      li.dataset.day = dayKey(data.time);
       li.textContent = data.text;
       li.title = new Date(data.time).toLocaleString();
       lastMsgMeta = null;
@@ -5218,6 +5537,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const color = data.authorBlocked ? "var(--muted)" : nameColorFor(data.color, ausername, data.handle);
 
     const isContinuation =
+      !newDay &&
       displayPrefs.density !== "separate" &&
       lastMsgMeta &&
       lastMsgMeta.username === ausername &&
@@ -5233,6 +5553,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       const li = document.createElement("li");
       li.className = "msg-cont";
       li.dataset.id = data.id;
+      li.dataset.day = dayKey(data.time);
       li.classList.toggle("msg-pinned", !!data.pinned);
       const content = buildMsgContent(data, color);
       placeContentEditedLabel(content, data);
@@ -5255,6 +5576,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const li = document.createElement("li");
     li.className = "msg";
     li.dataset.id = data.id;
+    li.dataset.day = dayKey(data.time);
     li.classList.toggle("msg-pinned", !!data.pinned);
 
     // left: avatar or initial placeholder
@@ -5426,6 +5748,7 @@ socket.on("messageDeleted", (messageId) => {
     const nextLi = li.nextElementSibling;
     
     li.remove();
+    tidyDayDividers();
     
     const deletedIndex = renderedHistory.findIndex(m => m.id === messageId);
     if (deletedIndex !== -1) {
@@ -5475,6 +5798,7 @@ socket.on("messageDeleted", (messageId) => {
           const newLi = document.createElement("li");
           newLi.className = "msg";
           newLi.dataset.id = currentMsg.id;
+          newLi.dataset.day = dayKey(currentMsg.time);
           
           const avatarCol = document.createElement("div");
           avatarCol.className = "msg-avatar";
@@ -6097,6 +6421,26 @@ socket.on("messageDeleted", (messageId) => {
   });
 
   const userPresence = new Map();
+  const userlistToggle = document.querySelector("#userlist-toggle");
+  let onlineCount = 0;
+  let userlistHidden = localStorage.getItem("userlistHidden") === "1";
+
+  function updateUserlistToggle() {
+    document.documentElement.classList.toggle("userlist-hidden", userlistHidden);
+    document.querySelector("#online-count").textContent = onlineCount || "";
+    userlistToggle.setAttribute("aria-pressed", String(!userlistHidden));
+    const label = `${userlistHidden ? "show" : "hide"} member list, ${onlineCount} online`;
+    userlistToggle.setAttribute("aria-label", label);
+    userlistToggle.title = label;
+  }
+
+  userlistToggle.addEventListener("click", () => {
+    userlistHidden = !userlistHidden;
+    if (userlistHidden) localStorage.setItem("userlistHidden", "1");
+    else localStorage.removeItem("userlistHidden");
+    updateUserlistToggle();
+  });
+  updateUserlistToggle();
 
   function renderUserlist(users) {
     const ul = document.querySelector("#userlist");
@@ -6104,6 +6448,8 @@ socket.on("messageDeleted", (messageId) => {
 
     const online = users.filter((u) => u.online);
     const offline = users.filter((u) => !u.online);
+    onlineCount = online.length;
+    updateUserlistToggle();
 
     if (online.length) {
       const header = document.createElement("div");
@@ -6193,6 +6539,7 @@ socket.on("messageDeleted", (messageId) => {
   // clear chat command
   socket.on("clear", () => {
     document.querySelector("ul").innerHTML = "";
+    renderEmptyState();
   });
 
   // command autocomplete
@@ -6378,13 +6725,7 @@ socket.on("messageDeleted", (messageId) => {
         );
       }
       document.querySelector("#owner-divider").style.display = "block";
-      if (["mod", "admin", "owner"].includes(role)) {
-        const adminButton = document.querySelector("#admin-btn");
-        adminButton.style.display = "";
-        adminButton.innerHTML = role === "mod"
-          ? '<i class="ti ti-flag"></i> reports'
-          : '<i class="ti ti-shield-lock"></i> admin';
-      }
+      updateAdminButtons();
 
       renderDmList();
       if (color) {
@@ -6503,6 +6844,28 @@ socket.on("messageDeleted", (messageId) => {
       submit.textContent = "send report";
     }
   });
+  function adminPanelPath() {
+    return role === "mod" ? "/admin/reports" : "/admin";
+  }
+
+  function updateAdminButtons() {
+    const staff = ["mod", "admin", "owner"].includes(role);
+    const isMod = role === "mod";
+    const adminButton = document.querySelector("#admin-btn");
+    adminButton.style.display = staff ? "" : "none";
+    adminButton.innerHTML = isMod ? '<i class="ti ti-flag"></i> reports' : '<i class="ti ti-shield-lock"></i> admin';
+    const shortcut = document.querySelector("#admin-shortcut");
+    shortcut.hidden = !staff;
+    shortcut.querySelector("i").className = `ti ${isMod ? "ti-flag" : "ti-shield-lock"}`;
+    const label = `open ${isMod ? "reports" : "admin panel"} in a new tab`;
+    shortcut.setAttribute("aria-label", label);
+    shortcut.title = label;
+  }
+
   document.querySelector("#admin-btn").addEventListener("click", () => {
-    window.location.href = role === "mod" ? "/admin/reports" : "/admin";
+    window.location.href = adminPanelPath();
+  });
+
+  document.querySelector("#admin-shortcut").addEventListener("click", () => {
+    window.open(adminPanelPath(), "_blank", "noopener");
   });
