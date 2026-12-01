@@ -533,6 +533,18 @@ function renderEmojiEditor() {
     }
     file.addEventListener('change', updateChosenFile)
 
+    preview.tabIndex = 0
+    preview.setAttribute('role', 'button')
+    preview.setAttribute('aria-label', existing ? 'choose a replacement image' : 'choose an image')
+    preview.addEventListener('click', () => {
+        if (!file.disabled) file.click()
+    })
+    preview.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        if (!file.disabled) file.click()
+    })
+
     const handleImageDrop = event => {
         event.preventDefault()
         preview.classList.remove('drag-over')

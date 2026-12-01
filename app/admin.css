@@ -3152,6 +3152,16 @@ body.admin-page input {
     background: var(--bg);
     color: var(--muted);
     text-align: center;
+    cursor: pointer;
+}
+
+.admin-emoji-page .admin-emoji-editor-preview:hover {
+    border-color: var(--muted);
+}
+
+.admin-emoji-page .admin-emoji-editor-preview:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: 2px;
 }
 
 .admin-emoji-page .admin-emoji-editor-preview.drag-over {
