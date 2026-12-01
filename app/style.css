@@ -4774,7 +4774,10 @@ body.login-page {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 16px;
+    min-height: 100vh;
+    height: auto;
+    overflow-y: auto;
+    padding: 72px 20px 40px;
 }
 
 body.login-page p {
@@ -4782,27 +4785,60 @@ body.login-page p {
     font-size: 13px;
 }
 
-body.login-page a button {
-    border-color: var(--pink);
-    color: var(--pink);
-}
-
-body.login-page a button:hover {
-    background: var(--pink-dim);
-}
-
-/* uniform, full-width primary buttons on the login page */
-body.login-page #hca-login-link button,
-body.login-page #pw-toggle,
-body.login-page #pw-login-form button[type="submit"],
-body.login-page #pw-signup-form button[type="submit"] {
-    width: 240px;
-    max-width: 80vw;
-}
-
-/* stretch inputs to fill their form (base form rule centers them otherwise) */
-body.login-page #pw-auth input {
+.login-main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
     width: 100%;
+    max-width: 320px;
+}
+
+#clerk-signin {
+    width: 100%;
+}
+
+#clerk-signin h1 {
+    position: static;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+    text-align: center;
+    z-index: auto;
+}
+
+body.login-page .login-note {
+    color: var(--pink);
+    font-size: 12px;
+}
+
+body.login-page .login-error {
+    color: var(--danger);
+    font-size: 12px;
+    text-align: center;
+}
+
+body.login-page .login-online {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 11px;
+}
+
+body.login-page .login-online[hidden],
+body.login-page .login-note[hidden],
+body.login-page .login-error[hidden] {
+    display: none;
+}
+
+.login-online-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pink);
 }
 
 #command-suggestion {

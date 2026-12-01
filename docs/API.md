@@ -125,6 +125,13 @@ cached (10m) server-wide stats
 
 **response:** `{ "users": number, "messages": number, "emoji": number, "totalSize": number, "uploads": number }`
 
+### `GET /online`
+number of accounts online right now, the same count the chat shows (invisible users are left out). Used by the login page
+
+**response:** `{ "count": number }`
+
+**rate limit:** 30/minute per IP
+
 ### `GET /channels`
 **response:** `{ "channels": [{ "name": string, "created_at": number }] }`
 

@@ -4145,6 +4145,20 @@ httpServer.on("request", async (req, res) => {
     return;
   }
 
+  if (url.pathname === "/online" && req.method === "GET") {
+    if (!checkRateLimit(getClientIp(req), "online", 30, 60 * 1000)) {
+      res.writeHead(429, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "rate limited" }));
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+    });
+    res.end(JSON.stringify({ count: onlineUserCount() }));
+    return;
+  }
+
   if (url.pathname === "/version") {
     const versionIp = getClientIp(req);
     if (!checkRateLimit(versionIp, "version", 30, 60 * 1000)) {

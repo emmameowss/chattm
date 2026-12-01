@@ -2,7 +2,23 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <script>localStorage.removeItem("session");</script>
+        <script>
+            localStorage.removeItem("session");
+            (function () {
+                const root = document.documentElement;
+                const theme =
+                    localStorage.getItem("theme") ||
+                    (localStorage.getItem("lightMode") === "true" ? "light" : "dark");
+                const light =
+                    theme === "light" ||
+                    (theme === "system" &&
+                        window.matchMedia("(prefers-color-scheme: light)").matches);
+                root.classList.toggle("light", light);
+                const accent = localStorage.getItem("accent");
+                const accents = ["pink", "purple", "blue", "teal", "green", "orange", "red"];
+                root.dataset.accent = accents.includes(accent) ? accent : "pink";
+            })();
+        </script>
         <meta
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
@@ -25,22 +41,16 @@
     </head>
     <body class="login-page">
         <h1>chat™</h1>
-        <p>you need to sign in to chat</p>
 
-        <!-- Clerk mounts its sign-in / sign-up UI here -->
-        <div
-            id="clerk-signin"
-            style="width: 100%; max-width: 400px; margin: 0 auto"
-        ></div>
-        <p
-            id="clerk-error"
-            style="
-                display: none;
-                color: var(--pink);
-                margin: 0;
-                font-size: 0.85em;
-            "
-        ></p>
+        <main class="login-main">
+            <p id="login-signed-out" class="login-note" hidden>you've been signed out</p>
+            <div id="clerk-signin"></div>
+            <p id="clerk-error" class="login-error" hidden></p>
+            <p id="login-online" class="login-online" hidden>
+                <span class="login-online-dot" aria-hidden="true"></span>
+                <span id="login-online-count"></span>
+            </p>
+        </main>
 
         <script>
             (function () {
@@ -68,13 +78,210 @@
                 const clerkError = document.getElementById("clerk-error");
                 function showClerkError(msg) {
                     clerkError.textContent = msg;
-                    clerkError.style.display = "block";
+                    clerkError.hidden = false;
                 }
 
-                // ── Clerk sign-in ──
-                // Once Clerk loads, either the user is already signed in (in
-                // which case we exchange their Clerk session for one of our own
-                // app sessions), or we mount Clerk's sign-in UI.
+                const onlineLine = document.getElementById("login-online");
+                const onlineCount = document.getElementById("login-online-count");
+                async function refreshOnline() {
+                    try {
+                        const res = await fetch("/online", { cache: "no-store" });
+                        if (!res.ok) throw new Error();
+                        const { count } = await res.json();
+                        onlineCount.textContent = count + " online";
+                        onlineLine.hidden = !(count > 0);
+                    } catch {
+                        onlineLine.hidden = true;
+                    }
+                }
+                refreshOnline();
+                setInterval(refreshOnline, 30000);
+
+                function cssVar(name) {
+                    return getComputedStyle(document.documentElement)
+                        .getPropertyValue(name)
+                        .trim();
+                }
+
+                function clerkAppearance() {
+                    const bg = cssVar("--bg");
+                    const border = cssVar("--border");
+                    const text = cssVar("--text");
+                    const muted = cssVar("--muted");
+                    const accent = cssVar("--pink");
+                    const accentDim = cssVar("--pink-dim");
+                    const danger = cssVar("--danger");
+                    const font = '"DM Mono", monospace';
+                    const outlined = {
+                        background: "transparent",
+                        border: "1px solid " + border,
+                        boxShadow: "none",
+                        color: muted,
+                        fontFamily: font,
+                        fontSize: "12px",
+                        fontWeight: 400,
+                        "&:hover": {
+                            background: "transparent",
+                            borderColor: accent,
+                            color: accent,
+                        },
+                        "&::after": { display: "none" },
+                    };
+                    return {
+                        layout: {
+                            logoPlacement: "none",
+                            socialButtonsVariant: "blockButton",
+                        },
+                        variables: {
+                            colorBackground: bg,
+                            colorInputBackground: bg,
+                            colorInputText: text,
+                            colorText: text,
+                            colorTextSecondary: muted,
+                            colorPrimary: accent,
+                            colorDanger: danger,
+                            colorNeutral: text,
+                            fontFamily: font,
+                            fontFamilyButtons: font,
+                            fontSize: "13px",
+                            borderRadius: "6px",
+                        },
+                        elements: {
+                            rootBox: { width: "100%", textTransform: "lowercase" },
+                            cardBox: {
+                                width: "100%",
+                                background: "transparent",
+                                border: "none",
+                                boxShadow: "none",
+                                overflow: "visible",
+                            },
+                            card: {
+                                background: "transparent",
+                                border: "none",
+                                boxShadow: "none",
+                                padding: "0",
+                                gap: "20px",
+                            },
+                            header: { gap: "4px" },
+                            headerTitle: {
+                                fontSize: "13px",
+                                fontWeight: 400,
+                                color: muted,
+                                letterSpacing: "0.02em",
+                            },
+                            headerSubtitle: { fontSize: "12px", color: muted },
+                            socialButtonsBlockButton: outlined,
+                            socialButtonsBlockButtonText: {
+                                fontWeight: 400,
+                                textTransform: "lowercase",
+                            },
+                            dividerLine: { background: border },
+                            dividerText: { color: muted, fontSize: "11px" },
+                            formFieldLabel: {
+                                color: muted,
+                                fontSize: "11px",
+                                fontWeight: 400,
+                            },
+                            formFieldInput: {
+                                background: bg,
+                                border: "1px solid " + border,
+                                boxShadow: "none",
+                                fontFamily: font,
+                                fontSize: "13px",
+                                textTransform: "none",
+                                "&:focus": {
+                                    borderColor: accent,
+                                    boxShadow: "none",
+                                },
+                            },
+                            otpCodeFieldInput: {
+                                border: "1px solid " + border,
+                                boxShadow: "none",
+                                "&:focus": { borderColor: accent },
+                            },
+                            formButtonPrimary: {
+                                background: "transparent",
+                                border: "1px solid " + accent,
+                                boxShadow: "none",
+                                color: accent,
+                                fontFamily: font,
+                                fontSize: "12px",
+                                fontWeight: 400,
+                                textTransform: "lowercase",
+                                "&:hover": {
+                                    background: accentDim,
+                                    color: accent,
+                                },
+                                "&:focus": { boxShadow: "none" },
+                                "&:active": { boxShadow: "none" },
+                                "&::after": { display: "none" },
+                            },
+                            buttonArrowIcon: { display: "none" },
+                            alternativeMethodsBlockButton: outlined,
+                            identityPreview: {
+                                border: "1px solid " + border,
+                                boxShadow: "none",
+                            },
+                            identityPreviewText: { textTransform: "none" },
+                            formFieldAction: { color: muted, fontWeight: 400 },
+                            formResendCodeLink: { color: accent },
+                            footer: {
+                                background: "transparent",
+                                border: "none",
+                                "& > div:first-of-type": {
+                                    background: "transparent",
+                                    borderTop: "none",
+                                },
+                                "& > div:last-child:has(> div + div)": {
+                                    display: "none",
+                                },
+                            },
+                            footerItem: { display: "none" },
+                            footerActionText: { color: muted },
+                            footerActionLink: {
+                                color: accent,
+                                fontWeight: 400,
+                                "&:hover": { color: accent },
+                            },
+                            badge: { display: "none" },
+                            lastAuthenticationStrategyBadge: {
+                                textTransform: "lowercase",
+                                fontWeight: 400,
+                                background: bg,
+                                border: "1px solid " + border,
+                                boxShadow: "none",
+                                color: muted,
+                            },
+                        },
+                    };
+                }
+
+                const localization = {
+                    socialButtonsBlockButton: "continue with {{provider}}",
+                    formFieldInputPlaceholder__emailAddress: "you@example.com",
+                    formFieldInputPlaceholder__emailAddress_username: "you@example.com or username",
+                    formFieldInputPlaceholder__username: "username",
+                    formFieldInputPlaceholder__password: "password",
+                    signIn: {
+                        start: {
+                            title: "sign in to chat™",
+                            titleCombined: "sign in or sign up to chat™",
+                            subtitle: "",
+                            subtitleCombined: "",
+                            actionText: "no account?",
+                            actionLink: "sign up",
+                        },
+                    },
+                    signUp: {
+                        start: {
+                            title: "create your chat™ account",
+                            subtitle: "",
+                            actionText: "already have an account?",
+                            actionLink: "sign in",
+                        },
+                    },
+                };
+
                 async function exchangeClerkSession() {
                     try {
                         const token = await window.Clerk.session.getToken();
@@ -101,12 +308,21 @@
                         showClerkError("couldn't load sign-in, please refresh");
                         return;
                     }
-                    await window.Clerk.load();
+                    await window.Clerk.load({ localization });
                     const params = new URLSearchParams(location.search);
-                    // came from /signout → end the Clerk session too, then reload
-                    if (params.get("signedout") && window.Clerk.user) {
-                        await window.Clerk.signOut({ redirectUrl: "/" });
-                        return;
+                    if (params.get("signedout")) {
+                        if (window.Clerk.user) {
+                            await window.Clerk.signOut({ redirectUrl: "/?signedout=1" });
+                            return;
+                        }
+                        document.getElementById("login-signed-out").hidden = false;
+                        params.delete("signedout");
+                        const rest = params.toString();
+                        history.replaceState(
+                            {},
+                            "",
+                            location.pathname + (rest ? "?" + rest : "") + location.hash,
+                        );
                     }
                     if (window.Clerk.user && window.Clerk.session) {
                         exchangeClerkSession();
@@ -114,35 +330,14 @@
                         window.Clerk.mountSignIn(
                             document.getElementById("clerk-signin"),
                             {
+                                withSignUp: true,
                                 fallbackRedirectUrl: "/",
                                 signUpFallbackRedirectUrl: "/",
-                                // dark appearance matching the app palette
-                                appearance: {
-                                    variables: {
-                                        colorBackground: "#141414",
-                                        colorInputBackground: "#0e0e0e",
-                                        colorInputText: "#e8e8e8",
-                                        colorText: "#e8e8e8",
-                                        colorTextSecondary: "#8a8a8a",
-                                        colorPrimary: "#f5a9b8",
-                                        // light neutral so shades read on a dark bg
-                                        colorNeutral: "#ffffff",
-                                        borderRadius: "10px",
-                                    },
-                                    elements: {
-                                        rootBox: { width: "100%" },
-                                        cardBox: {
-                                            width: "100%",
-                                            boxShadow: "none",
-                                            border: "1px solid #242424",
-                                        },
-                                    },
-                                },
+                                appearance: clerkAppearance(),
                             },
                         );
                     }
                 });
-
             })();
         </script>
     </body>
