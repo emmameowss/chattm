@@ -295,16 +295,18 @@ export function createPrivateChannelService(deps) {
     if (!message.replyTo) return null;
     const reply = store.getMessage(message.replyTo);
     if (!reply || reply.channelId !== message.channelId) return { id: message.replyTo, deleted: true };
+    const look = reply.system ? reply : identity(reply.ownerEmail);
     return { id: reply.id, deleted: false, username: reply.system ? reply.username ?? null : username(reply.ownerEmail),
       handle: reply.system ? null : handleOf(reply.ownerEmail), text: reply.text ?? null, image: reply.image ?? null,
-      color: reply.color ?? null, avatar: reply.avatar ?? null, isToken: !!reply.isToken, verified: !!reply.verified,
-      redVerified: !!reply.redVerified,
+      color: look.color ?? null, avatar: look.avatar ?? null, isToken: !!look.isToken, verified: !!look.verified,
+      redVerified: !!look.redVerified,
       ...(hasBlock(viewer, reply.ownerEmail) ? { authorBlocked: true, username: "blocked", avatar: null,
         color: "var(--muted)", isToken: false, verified: false, redVerified: false } : {}) };
   }
   function publicMessage(message, viewer) {
     const system = !!message.system;
     const authorBlocked = !system && hasBlock(viewer, message.ownerEmail);
+    const look = system ? message : identity(message.ownerEmail);
     return {
       id: message.id,
       privateChannelId: message.channelId,
@@ -314,11 +316,11 @@ export function createPrivateChannelService(deps) {
       text: message.text ?? null,
       image: message.image ?? null,
       time: message.time,
-      color: message.color ?? null,
-      avatar: message.avatar ?? null,
-      isToken: !!message.isToken,
-      verified: !!message.verified,
-      redVerified: !!message.redVerified,
+      color: look.color ?? null,
+      avatar: look.avatar ?? null,
+      isToken: !!look.isToken,
+      verified: !!look.verified,
+      redVerified: !!look.redVerified,
       mentions: message.mentions ?? [],
       replyTo: replyFor(message, viewer),
       editedAt: message.editedAt,

@@ -575,6 +575,7 @@ const commands = {
       socket.username = nick;
       saveUsername(socket.userEmail, nick);
       refreshDmProfiles();
+      emitAuthorProfile(socket.userEmail);
       if (prevUser && prevUser !== nick) {
         socket.emit("userRenamed", { from: prevUser, to: nick });
       }
@@ -619,6 +620,7 @@ const commands = {
         socket.cachedColor = RED_VERIFIED_COLOR;
         socket.emit("colorChanged", RED_VERIFIED_COLOR);
         emitAllUserLists();
+        emitAuthorProfile(socket.userEmail);
         return;
       }
       const color = prideFlags[colorinput] ??
@@ -632,6 +634,7 @@ const commands = {
       socket.cachedColor = color;
       socket.emit("colorChanged", color);
       emitAllUserLists();
+      emitAuthorProfile(socket.userEmail);
     },
   },
   "/hide": {
@@ -1265,6 +1268,7 @@ async function buildAdminUserList() {
     const clerkAvatar = clerkUser.hasImage ? clerkUser.imageUrl : null;
     if (clerkAvatar && getAvatar(email) !== clerkAvatar) {
       setAvatar(email, clerkAvatar);
+      emitAuthorProfile(email);
     }
     usersByEmail.set(email, {
       username:
@@ -1376,17 +1380,40 @@ function summarizeReactions(reactions, email) {
   return [...groups.values()];
 }
 
+function authorLook(email) {
+  const { avatar, color, isToken, verified, redVerified } = userIdentity(email);
+  return { avatar, color, isToken, verified, redVerified };
+}
+
 function channelMessageFor(message, email) {
   if (message.ownerEmail && dmStore.hasBlock(email, message.ownerEmail)) return null;
   const { ownerEmail, ...result } = message;
+  if (ownerEmail && !result.system) Object.assign(result, authorLook(ownerEmail));
   result.reactions = summarizeReactions(message.reactions, email);
   if (result.replyTo) {
     const original = getMessageById(result.replyTo.id);
     if (original?.ownerEmail && dmStore.hasBlock(email, original.ownerEmail)) {
       result.replyTo = { id: result.replyTo.id, authorBlocked: true, username: "blocked", hidden: true };
+    } else if (original?.ownerEmail && !original.system) {
+      result.replyTo = { ...result.replyTo, ...authorLook(original.ownerEmail) };
     }
   }
   return result;
+}
+
+function emitAuthorProfile(email, previousHandle = null) {
+  const identity = userIdentity(email);
+  if (!identity.handle) return;
+  const payload = {
+    handle: identity.handle,
+    previousHandle: previousHandle && previousHandle !== identity.handle ? previousHandle : null,
+    username: identity.username,
+    ...authorLook(email),
+  };
+  for (const s of io.sockets.sockets.values()) {
+    if (!s.userEmail || dmStore.hasBlock(s.userEmail, email)) continue;
+    s.emit("authorProfileChanged", payload);
+  }
 }
 const ROLE_VALUES = { user: 0, mod: 1, admin: 2, owner: 3 };
 
@@ -1554,6 +1581,7 @@ function applyNameColor(email, input) {
     s.emit("colorChanged", color);
   });
   emitAllUserLists();
+  emitAuthorProfile(email);
   return color;
 }
 
@@ -1580,6 +1608,7 @@ function renameUser(email, name) {
   refreshDmProfiles();
   emitOnlineUserCount();
   emitAllUserLists();
+  emitAuthorProfile(email);
   return name;
 }
 
@@ -1594,6 +1623,7 @@ async function clerkIdFor(email) {
 }
 
 function applyHandle(email, handle, { confirmed, changedAt, source = "user" }) {
+  const previousHandle = getHandle(email);
   saveHandle(email, handle, { confirmed, changedAt, source });
   forEachUserSocket(email, (s) => {
     s.handle = handle;
@@ -1602,6 +1632,7 @@ function applyHandle(email, handle, { confirmed, changedAt, source = "user" }) {
   });
   refreshDmProfiles();
   emitAllUserLists();
+  emitAuthorProfile(email, previousHandle);
 }
 
 function syncClerkHandle(email, clerkUsername, { changedAt } = {}) {
@@ -2144,6 +2175,7 @@ function setUserColorEverywhere(email, color) {
     s.cachedColor = color;
     s.emit("colorChanged", color);
   });
+  emitAuthorProfile(email);
 }
 
 function forEachUserSocket(email, callback) {
@@ -2668,6 +2700,7 @@ io.on("connection", (socket) => {
       setBadgeDisplay(socket.userEmail, input);
       forEachUserSocket(socket.userEmail, (s) => s.emit("badgeDisplayChanged", input));
       emitAllUserLists();
+      emitAuthorProfile(socket.userEmail);
     } catch (error) {
       socket.emit("commandError", error.message, "error");
     }
@@ -2926,6 +2959,7 @@ io.on("connection", (socket) => {
       socket.cachedAvatar = url;
       socket.emit("savedAvatar", url);
       refreshDmProfiles();
+      emitAuthorProfile(socket.userEmail);
       emitUserList(socket.currentChannel);
     } catch (e) {
       console.error("refreshAvatar failed:", e);
@@ -2959,6 +2993,7 @@ io.on("connection", (socket) => {
     if (prevUser && prevUser !== name) {
       socket.broadcast.emit("userRenamedSys", { from: prevUser, to: name });
       socket.emit("userRenamed", { from: prevUser, to: name });
+      emitAuthorProfile(socket.userEmail);
     }
     emitAllUserLists();
   });
@@ -3582,7 +3617,10 @@ httpServer.on("request", async (req, res) => {
           }
           // Clerk image → in-app avatar. If migration failed we keep the
           // existing avatar rather than dropping the user's picture.
-          if (clerkUser.hasImage) setAvatar(email, clerkUser.imageUrl);
+          if (clerkUser.hasImage && getAvatar(email) !== clerkUser.imageUrl) {
+            setAvatar(email, clerkUser.imageUrl);
+            emitAuthorProfile(email);
+          }
         } catch (e) {
           console.error("clerk avatar sync failed:", e);
         }
@@ -4815,6 +4853,7 @@ httpServer.on("request", async (req, res) => {
           if (['admin', 'owner'].includes(socket.userRole)) socket.emit('userVerificationChanged', targetEmail);
         }
         emitAllUserLists();
+        emitAuthorProfile(targetEmail);
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ success: true, role: newRole, verified, redVerified }));
       } catch (error) {
@@ -4877,6 +4916,7 @@ httpServer.on("request", async (req, res) => {
       s.emit("colorChanged", color);
     });
     emitAllUserLists();
+    emitAuthorProfile(targetEmail);
     sendJson(res, 200, { success: true, color });
     return;
   }
@@ -5301,6 +5341,7 @@ httpServer.on("request", async (req, res) => {
         }
 
         notifyVerificationChange(targetEmail, previousVerification);
+        emitAuthorProfile(targetEmail);
 
         // Emit to admin users for auto-refresh
         for (const [, s] of io.sockets.sockets) {

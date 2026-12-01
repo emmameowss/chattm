@@ -60,13 +60,15 @@ export function createDmService(deps) {
     const reply = data.replyTo ? store.getMessage(data.replyTo) : null;
     const authorBlocked = store.hasBlock(email, ownerEmail);
     const author = identity(ownerEmail);
+    const replyAuthor = reply ? identity(reply.ownerEmail) : null;
     return { ...data, username: author.username, handle: author.handle ?? null, authorBlocked,
+      avatar: author.avatar, color: author.color, isToken: author.isToken, verified: author.verified, redVerified: author.redVerified,
       profileUsername: author.handle ?? author.username, mine: ownerEmail === email,
       ...(authorBlocked ? { avatar: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
       replyTo: data.replyTo ? { id: data.replyTo, deleted: !reply,
         ...(reply && reply.conversationId === data.conversationId ? {
-          username: identity(reply.ownerEmail).username, handle: identity(reply.ownerEmail).handle ?? null, text: reply.text, image: reply.image, color: reply.color,
-          avatar: reply.avatar, isToken: reply.isToken, verified: reply.verified, redVerified: reply.redVerified,
+          username: replyAuthor.username, handle: replyAuthor.handle ?? null, text: reply.text, image: reply.image, color: replyAuthor.color,
+          avatar: replyAuthor.avatar, isToken: replyAuthor.isToken, verified: replyAuthor.verified, redVerified: replyAuthor.redVerified,
           ...(store.hasBlock(email, reply.ownerEmail) ? { authorBlocked: true, username: "blocked", avatar: null,
             color: "var(--muted)", isToken: false, verified: false, redVerified: false } : {}),
         } : {}) } : null };

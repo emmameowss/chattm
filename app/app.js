@@ -3365,6 +3365,43 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
   });
 
+  socket.on("authorProfileChanged", (profile) => {
+    const matches = (h) => !!h && (h === profile.handle || h === profile.previousHandle);
+    const look = {
+      handle: profile.handle,
+      username: profile.username,
+      avatar: profile.avatar,
+      color: profile.color,
+      isToken: profile.isToken,
+      verified: profile.verified,
+      redVerified: profile.redVerified,
+    };
+    let changed = false;
+    for (const message of renderedHistory) {
+      if (!message.system && !message.authorBlocked && matches(message.handle)) {
+        Object.assign(message, look);
+        if (message.profileUsername) message.profileUsername = profile.handle;
+        changed = true;
+      }
+      const reply = message.replyTo;
+      if (reply && !reply.deleted && !reply.hidden && !reply.authorBlocked && matches(reply.handle)) {
+        message.replyTo = { ...reply, ...look };
+        changed = true;
+      }
+    }
+    if (pinnedMessage && !pinnedMessage.authorBlocked && matches(pinnedMessage.handle)) {
+      Object.assign(pinnedMessage, look);
+      renderPinnedBar();
+    }
+    if (!changed) return;
+    const list = document.querySelector("ul");
+    const stick = atBottom;
+    const offset = list.scrollHeight - list.scrollTop;
+    renderPrivateHistory(renderedHistory);
+    if (stick) scrollToBottom();
+    else list.scrollTop = list.scrollHeight - offset;
+  });
+
   const searchInput = document.querySelector("#message-search-input");
   const searchResults = document.querySelector("#message-search-results");
   const searchList = document.querySelector("#search-results-list");
