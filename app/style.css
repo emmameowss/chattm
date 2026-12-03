@@ -2400,9 +2400,13 @@ button:active {
 }
 
 @media (min-width: 900px) {
-    #settings-inner[data-section="profile"] {
+    #settings-inner {
         width: min(1010px, calc(100vw - 32px));
         height: min(640px, calc(100vh - 32px));
+    }
+
+    .settings-section {
+        max-width: none;
     }
 
     .settings-profile-layout {

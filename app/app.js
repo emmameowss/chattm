@@ -52,15 +52,14 @@ function isSystemMessage(data) {
 const moreBtn = document.querySelector("#more-btn");
 const moreMenu = document.querySelector("#more-menu");
 
-moreBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
+moreBtn.addEventListener("click", () => {
   moreMenu.classList.toggle("open");
 });
 
 document.addEventListener("click", (e) => {
   const modalOverlay = document.querySelector("#modal-overlay");
   if (modalOverlay.contains(e.target)) return;
-  if (!moreMenu.contains(e.target) && e.target !== moreBtn) {
+  if (!moreMenu.contains(e.target) && !moreBtn.contains(e.target)) {
     moreMenu.classList.remove("open");
   }
 });
@@ -90,7 +89,6 @@ function showSettingsSection(name, focusContent = false) {
   document.querySelector("#settings-section-title").textContent =
     settingsNavItems.find((item) => item.dataset.section === name)?.querySelector("span").textContent || name;
   settingsInner.dataset.view = "section";
-  settingsInner.dataset.section = name;
   document.querySelector("#settings-sections").scrollTop = 0;
   settingsPanel.dispatchEvent(new CustomEvent("settingssection", { detail: name }));
   if (focusContent) (settingsCompact.matches ? document.querySelector("#settings-back") : document.querySelector("#settings-section-title")).focus();
@@ -3173,6 +3171,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       return;
     }
     closeProfile(false);
+    moreMenu.classList.remove("open");
     profileView = { username: targetUsername, at, mode: "card", anchor: anchor || null, returnFocus: anchor || document.activeElement };
     renderProfileLoading(profileCard, "card");
     profileCard.hidden = false;
