@@ -184,6 +184,7 @@ function buildAvatar(data, presence) {
     placeholder.style.backgroundColor = `hsl(${nameHash(data.username || "?") % 360}, 55%, 38%)`;
     wrap.appendChild(placeholder);
   }
+  window.applyAvatarRing(wrap.firstChild, data.avatarRing);
   if (presence) {
     const dot = el("span", "profile-presence");
     dot.dataset.status = presence;

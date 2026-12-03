@@ -19,3 +19,11 @@ window.makeNameplate = function makeNameplate(value) {
   plate.style.backgroundImage = background;
   return plate;
 };
+
+window.applyAvatarRing = function applyAvatarRing(avatar, value) {
+  const ring = window.nameplateBackground(value);
+  avatar.classList.toggle("avatar-ring", !!ring);
+  if (!ring) return;
+  avatar.style.setProperty("--avatar-ring", ring);
+  avatar.style.setProperty("--avatar-fill", avatar.style.backgroundColor || "var(--bg)");
+};

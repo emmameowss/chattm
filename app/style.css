@@ -1944,6 +1944,28 @@ button:active {
     gap: 5px;
 }
 
+.settings-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.settings-status-row .settings-custom-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.settings-status-row .settings-button-row {
+    flex-shrink: 0;
+}
+
+.settings-field-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
 .settings-field-label {
     font-size: 11px;
     color: var(--muted);
@@ -2354,6 +2376,81 @@ button:active {
     border-top: none;
 }
 
+.settings-tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 6px;
+}
+
+.settings-tab-panel[hidden] {
+    display: none;
+}
+
+.settings-fold {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.settings-fold summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 12px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    list-style: none;
+}
+
+.settings-fold summary::-webkit-details-marker {
+    display: none;
+}
+
+.settings-fold summary:hover {
+    background: var(--row-hover);
+}
+
+.settings-fold summary:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: -2px;
+}
+
+.settings-fold summary .ti {
+    color: var(--muted);
+    transition: transform 0.15s;
+}
+
+.settings-fold[open] summary .ti {
+    transform: rotate(180deg);
+}
+
+.settings-fold-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.settings-fold-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 12px 14px;
+}
+
+#settings-profile-bar {
+    position: sticky;
+    bottom: -12px;
+    z-index: 5;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
 .settings-banner-picker {
     position: relative;
     align-self: flex-start;
@@ -2400,11 +2497,10 @@ button:active {
     display: flex;
     flex-wrap: wrap;
     gap: 14px;
-    transition: opacity 0.15s;
 }
 
 .settings-theme-colors.is-inactive {
-    opacity: 0.55;
+    display: none;
 }
 
 .settings-theme-color {
@@ -2476,7 +2572,7 @@ button:active {
     background: var(--bg);
 }
 
-.settings-nameplate-options {
+.settings-nameplate-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
     gap: 6px;
@@ -2494,6 +2590,36 @@ button:active {
 
 #settings-panel .settings-nameplate-option.active {
     border-color: var(--pink);
+}
+
+.settings-ring-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#settings-panel .settings-ring-option {
+    width: 38px;
+    height: 38px;
+    padding: 2px;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    background: none;
+}
+
+#settings-panel .settings-ring-option.active {
+    border-color: var(--pink);
+}
+
+.settings-ring-swatch {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+}
+
+.settings-ring-swatch.avatar-ring.avatar-ring {
+    border-width: 5px;
 }
 
 #settings-profile-state.settings-state-error {
@@ -4770,6 +4896,18 @@ html.replying #mention-picker {
 .channel-item:focus-visible {
     outline: 2px solid var(--pink);
     outline-offset: -2px;
+}
+
+.avatar-ring.avatar-ring {
+    border: 2px solid transparent;
+    background:
+        linear-gradient(var(--avatar-fill), var(--avatar-fill)) padding-box,
+        var(--avatar-ring) border-box;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+.profile-avatar.avatar-ring.avatar-ring {
+    border-width: 5px;
 }
 
 .nameplate {

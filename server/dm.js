@@ -46,9 +46,9 @@ export function createDmService(deps) {
     const other = peer(conversation, email);
     let profile = { ...identity(other), ...deps.peerProfile?.(other) };
     const blockedByMe = store.hasBlock(email, other);
-    if (blockedByMe) profile = { username: profile.username, handle: profile.handle, avatar: null, color: null,
+    if (blockedByMe) profile = { username: profile.username, handle: profile.handle, avatar: null, avatarRing: null, color: null,
       isToken: false, verified: false, redVerified: false, pronouns: "", status: "", online: false };
-    return { id: conversation.id, peer: { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar,
+    return { id: conversation.id, peer: { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar, avatarRing: profile.avatarRing,
       color: profile.color, isOwner: profile.isToken, verified: profile.verified, redVerified: profile.redVerified,
       pronouns: profile.pronouns || "", status: profile.status || "online", online: !!profile.online, blockedByMe },
       updatedAt: conversation.updated_at, latestSeq: conversation.latest_seq,
@@ -62,9 +62,9 @@ export function createDmService(deps) {
     const author = identity(ownerEmail);
     const replyAuthor = reply ? identity(reply.ownerEmail) : null;
     return { ...data, username: author.username, handle: author.handle ?? null, authorBlocked,
-      avatar: author.avatar, color: author.color, isToken: author.isToken, verified: author.verified, redVerified: author.redVerified,
+      avatar: author.avatar, avatarRing: author.avatarRing, color: author.color, isToken: author.isToken, verified: author.verified, redVerified: author.redVerified,
       profileUsername: author.handle ?? author.username, mine: ownerEmail === email,
-      ...(authorBlocked ? { avatar: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
+      ...(authorBlocked ? { avatar: null, avatarRing: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
       replyTo: data.replyTo ? { id: data.replyTo, deleted: !reply,
         ...(reply && reply.conversationId === data.conversationId ? {
           username: replyAuthor.username, handle: replyAuthor.handle ?? null, text: reply.text, image: reply.image, color: replyAuthor.color,

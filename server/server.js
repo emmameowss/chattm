@@ -131,6 +131,7 @@ import {
   setProfileBannerFocus,
   setProfileTheme,
   setProfileNameplate,
+  setProfileAvatarRing,
   setCustomStatus,
   clearCustomStatus,
   clearExpiredCustomStatuses,
@@ -164,7 +165,7 @@ import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateNameplate, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateProfileStyle, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
@@ -1168,6 +1169,11 @@ function badgeSettingsFor(email) {
   };
 }
 
+function profileStyles(email) {
+  const { nameplate, avatarRing } = getProfileData(email);
+  return { nameplate, avatarRing };
+}
+
 function buildUserList(channel = "main", includeHidden = false) {
   const publicBadges = (email, flags) => includeHidden
     ? { isOwner: !!flags.owner, verified: !!flags.verified, redVerified: !!flags.redVerified }
@@ -1191,7 +1197,7 @@ function buildUserList(channel = "main", includeHidden = false) {
         status: !includeHidden && isInvisible(s.userEmail) ? "offline" : s.cachedStatus ?? "online",
         online: includeHidden || !isInvisible(s.userEmail),
         customStatus: customStatusFor(s.userEmail, { includeHidden }),
-        nameplate: getProfileData(s.userEmail).nameplate,
+        ...profileStyles(s.userEmail),
       });
     }
   }
@@ -1213,6 +1219,7 @@ function buildUserList(channel = "main", includeHidden = false) {
       online: false,
       customStatus: customStatusFor(row.email, { includeHidden }),
       nameplate: row.nameplate ?? null,
+      avatarRing: row.avatar_ring ?? null,
     });
   }
 
@@ -1395,8 +1402,8 @@ function summarizeReactions(reactions, email) {
 }
 
 function authorLook(email) {
-  const { avatar, color, isToken, verified, redVerified } = userIdentity(email);
-  return { avatar, color, isToken, verified, redVerified };
+  const { avatar, avatarRing, color, isToken, verified, redVerified } = userIdentity(email);
+  return { avatar, avatarRing, color, isToken, verified, redVerified };
 }
 
 function channelMessageFor(message, email) {
@@ -2280,7 +2287,7 @@ function consumeMessageCooldown(email) {
 const userIdentity = email => {
   const badges = shownBadges(email, { owner: getRole(email) === "owner", verified: isVerified(email), redVerified: isRedVerified(email) });
   return { username: getStoredUsername(email) || "deleted user", handle: getHandle(email), avatar: getAvatar(email) || null,
-    color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
+    avatarRing: getProfileData(email).avatarRing, color: getColor(email) || null, verified: badges.verified, redVerified: badges.redVerified, isToken: badges.isOwner };
 };
 
 const sessionAllowed = user => !isIpBanned(user.ip) && (!user.clerkSessionId || clerkSessionCache.get(user.clerkSessionId)?.active !== false);
@@ -2713,12 +2720,18 @@ io.on("connection", (socket) => {
       if (!checkRateLimit(socket.userEmail, "set-appearance", 30, 60_000)) throw actionError("you're changing your profile too fast, slow down", 429);
       const input = payload && typeof payload === "object" ? payload : {};
       const theme = input.theme === undefined ? undefined : validateTheme(input.theme, themePresetIds);
-      const nameplate = input.nameplate === undefined ? undefined : validateNameplate(input.nameplate, themePresetIds);
+      const nameplate = input.nameplate === undefined ? undefined : validateProfileStyle(input.nameplate, themePresetIds, "nameplate");
+      const avatarRing = input.avatarRing === undefined ? undefined : validateProfileStyle(input.avatarRing, themePresetIds, "avatar ring");
       const bannerFocus = input.bannerFocus && typeof input.bannerFocus === "object"
         ? validateFocus(input.bannerFocus.x, input.bannerFocus.y)
         : undefined;
       if (theme) setProfileTheme(socket.userEmail, theme);
       if (nameplate !== undefined) setProfileNameplate(socket.userEmail, nameplate);
+      if (avatarRing !== undefined) {
+        setProfileAvatarRing(socket.userEmail, avatarRing);
+        refreshDmProfiles();
+        emitAuthorProfile(socket.userEmail);
+      }
       if (bannerFocus) setProfileBannerFocus(socket.userEmail, bannerFocus.x, bannerFocus.y);
       announceProfileChange(socket.userEmail);
     } catch (error) {
@@ -3027,6 +3040,7 @@ io.on("connection", (socket) => {
         pronouns: profile.pronouns ?? "",
         color: getColor(email),
         avatar: getAvatar(email),
+        avatarRing: profile.avatarRing,
         role,
         ...shownBadges(email, { owner: role === "owner", verified: isVerified(email), redVerified: isRedVerified(email) }),
         online: isOnline,

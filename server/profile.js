@@ -23,12 +23,12 @@ export function validateTheme(input, presetIds) {
   return { top: top.toLowerCase(), bottom: bottom.toLowerCase(), preset: null };
 }
 
-export function validateNameplate(input, presetIds) {
+export function validateProfileStyle(input, presetIds, name) {
   if (input === null || input === "") return null;
-  if (typeof input !== "string") throw new Error("Invalid nameplate");
+  if (typeof input !== "string") throw new Error(`Invalid ${name}`);
   if (presetIds.has(input)) return input;
   if (/^custom:#[0-9a-f]{6}:#[0-9a-f]{6}$/i.test(input)) return input.toLowerCase();
-  throw new Error("Unknown nameplate");
+  throw new Error(`Unknown ${name}`);
 }
 
 export const BACKGROUND_DIRECTIONS = ["180deg", "135deg", "90deg", "45deg", "radial"];

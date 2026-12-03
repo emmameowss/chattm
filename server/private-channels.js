@@ -328,6 +328,7 @@ export function createPrivateChannelService(deps) {
       time: message.time,
       color: look.color ?? null,
       avatar: look.avatar ?? null,
+      avatarRing: look.avatarRing ?? null,
       isToken: !!look.isToken,
       verified: !!look.verified,
       redVerified: !!look.redVerified,
@@ -340,7 +341,7 @@ export function createPrivateChannelService(deps) {
       via: message.via ?? null,
       mine: message.ownerEmail === viewer,
       authorBlocked,
-      ...(authorBlocked ? { avatar: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
+      ...(authorBlocked ? { avatar: null, avatarRing: null, color: null, isToken: false, verified: false, redVerified: false } : {}),
     };
   }
   function post(channelId, email, payload) {
@@ -608,7 +609,7 @@ export function createPrivateChannelService(deps) {
     return {
       members: store.listMembers(channel.id).map(member => {
         const profile = identity(member.email);
-        return { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar, color: profile.color, rank: member.rank, joinedAt: member.joinedAt,
+        return { username: profile.username, handle: profile.handle ?? null, avatar: profile.avatar, avatarRing: profile.avatarRing, color: profile.color, rank: member.rank, joinedAt: member.joinedAt,
           promotedAt: member.promotedAt };
       }),
       invites: store.invitesForChannel(channel.id).map(found => ({ id: found.id, username: username(found.inviteeEmail),
