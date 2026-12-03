@@ -319,7 +319,8 @@ function isAllowedMediaHost(hostname) {
 
 function containsBlockedLink(text) {
   if (!text) return false
-  const urls = text.match(/(https?:\/\/[^\s]+)/gi) || []
+  const urls = [...text.matchAll(/(?=(https?:\/\/(?:(?!\|\||\*\*|~~|`)\S)+))/gi)]
+    .flatMap(([, url]) => [url, url.replace(/[*_]+$/, "")])
 
   for (const url of urls) {
     try {

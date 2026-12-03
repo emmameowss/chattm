@@ -1,4 +1,5 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
+import { parseFormatting, plainText } from "./formatting.js";
 localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
@@ -595,7 +596,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function notifyBackground(title, body, onClick) {
     if (!notificationPrefs.browserNotifications || !alertsAllowed() || !document.hidden) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    const notification = new Notification(title, { body: body || "", icon: "/favicon.ico" });
+    const notification = new Notification(title, { body: plainText(body), icon: "/favicon.ico" });
     notification.onclick = () => {
       window.focus();
       onClick?.();
@@ -3324,6 +3325,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         const insert = shortcode + " ";
         input.value = val.slice(0, pos) + insert + val.slice(pos);
         input.selectionStart = input.selectionEnd = pos + insert.length;
+        resizeComposer();
         input.focus();
         emojiPicker.style.display = "none";
       });
@@ -3379,7 +3381,17 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     clearTimeout(typeTimeout);
     typeTimeout = setTimeout(() => emitTyping(false), 2000);
     updateCharCounter()
+    resizeComposer();
   });
+
+  function resizeComposer() {
+    const input = document.querySelector("#message-input");
+    input.style.height = "auto";
+    const base = input.offsetHeight;
+    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+    document.documentElement.style.setProperty("--composer-growth", `${Math.max(0, input.offsetHeight - base)}px`);
+    if (atBottom) scrollToBottom();
+  }
 
   const typingUsers = new Set();
 
@@ -3583,7 +3595,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       header.appendChild(time);
       const text = document.createElement("span");
       text.className = "search-result-text";
-      text.appendChild(highlightMatches(message.text ?? "", query));
+      text.appendChild(highlightMatches(plainText(message.text), query));
       item.append(header, text);
       item.addEventListener("click", () => jumpToSearchResult(message));
       return item;
@@ -3677,7 +3689,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
     const badge = makeVerificationBadge(shown, 12);
     if (badge) name.after(badge);
-    const text = message.text ? message.text.replace(/\s+/g, " ").trim() : "sent an attachment";
+    const text = message.text ? plainText(message.text).replace(/\s+/g, " ").trim() : "sent an attachment";
     document.querySelector("#pinned-bar-text").textContent = text;
     document.querySelector("#pinned-bar-jump").title = `${message.username}: ${text}`;
     pinnedUnpin.hidden = currentPrivate ? !canPrivate("pin") : !["mod", "admin", "owner"].includes(role);
@@ -4667,7 +4679,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const fileInput = document.querySelector("#file-input");
     const file = fileInput.files[0];
     const text = textInput.value;
-    if (!text && !file) return;
+    if (!text.trim() && !file) return;
     const destination = { conversationId: currentDm, channel: currentChannel, privateChannelId: currentPrivate };
     const replyTo = replyingTo?.id || null;
     sendPending = true;
@@ -4698,6 +4710,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       if (currentDm === destination.conversationId && currentChannel === destination.channel &&
         currentPrivate === destination.privateChannelId) {
         if (textInput.value === text) textInput.value = "";
+        resizeComposer();
         if (fileInput.files[0] === file) fileInput.value = "";
         updateCharCounter();
         document.querySelector("#attach-btn").style.borderColor = "";
@@ -5073,7 +5086,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
       const snippet = document.createElement("span");
       snippet.className = "reply-ref-snippet";
-      const text = rt.text ? rt.text.replace(/\s+/g, " ").trim() : "";
+      const text = rt.text ? plainText(rt.text).replace(/\s+/g, " ").trim() : "";
       snippet.textContent = rt.hidden ? "message hidden" : text
         ? text.length > 60
           ? text.slice(0, 60) + "…"
@@ -5436,8 +5449,50 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function buildMsgText(data, color) {
     const text = document.createElement("span");
     text.className = "msg-text";
-    text.appendChild(functioninglinks(data.text, flags[color] ? null : color, data.time));
+    text.appendChild(renderFormatting(parseFormatting(data.text), flags[color] ? null : color, data.time));
     return text;
+  }
+
+  function renderFormatting(nodes, color, time) {
+    const fragment = document.createDocumentFragment();
+    const tags = { bold: "strong", italic: "em", strike: "s", code: "code", block: "code", spoiler: "span" };
+    for (const node of nodes) {
+      if (node.type === "text") {
+        fragment.appendChild(document.createTextNode(node.text));
+      } else if (node.type === "link" || node.type === "atom") {
+        fragment.appendChild(functioninglinks(node.text, color, time));
+      } else {
+        const element = document.createElement(tags[node.type]);
+        if (node.children) element.appendChild(renderFormatting(node.children, color, time));
+        else element.textContent = node.text;
+        if (node.type === "block") element.className = "msg-code-block";
+        fragment.appendChild(node.type === "spoiler" ? makeSpoiler(element) : element);
+      }
+    }
+    return fragment;
+  }
+
+  function makeSpoiler(content) {
+    content.className = "spoiler-content";
+    const spoiler = document.createElement("span");
+    spoiler.className = "spoiler";
+    spoiler.tabIndex = 0;
+    spoiler.setAttribute("role", "button");
+    spoiler.setAttribute("aria-label", "show spoiler");
+    spoiler.appendChild(content);
+    const reveal = (event) => {
+      if (spoiler.classList.contains("revealed")) return;
+      if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      spoiler.classList.add("revealed");
+      spoiler.removeAttribute("role");
+      spoiler.removeAttribute("tabindex");
+      spoiler.removeAttribute("aria-label");
+    };
+    spoiler.addEventListener("click", reveal);
+    spoiler.addEventListener("keydown", reveal);
+    return spoiler;
   }
 
   function placeContentEditedLabel(content, data) {
@@ -6648,8 +6703,14 @@ socket.on("messageDeleted", (messageId) => {
       if (suggestion.style.display !== "none" && suggestionInsert !== null) {
         e.preventDefault();
         document.querySelector("#message-input").value = suggestionInsert;
+        resizeComposer();
         hideSuggestion();
       }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      document.querySelector("#message-form").requestSubmit();
+      return;
     }
     if (e.key === "Escape" && replyingTo) {
       cancelReply();

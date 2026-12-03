@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=DM+Sans:wght@300;400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&family=DM+Sans:wght@300;400;500&display=swap");
 
 *,
 *::before,
@@ -367,7 +367,7 @@ button:active {
 
 #emoji-picker {
     position: fixed;
-    bottom: 68px;
+    bottom: calc(68px + var(--composer-growth, 0px));
     left: 60px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -478,11 +478,38 @@ button:active {
 #message-form {
     padding: 12px 20px 12px 12px;
     display: flex;
+    align-items: flex-end;
     gap: 6px;
 }
 
-#message-form input[type="text"] {
+#message-input {
     flex: 1;
+    min-width: 0;
+    max-height: 200px;
+    padding: 7px 10px;
+    resize: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 18px;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+#message-input:focus {
+    border-color: var(--pink);
+}
+
+#message-form button {
+    height: 34px;
+}
+
+#message-input:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
 #reply-bar {
@@ -3638,7 +3665,7 @@ html.light .profile {
 
 #char-counter {
     position: fixed;
-    bottom: 68px;
+    bottom: calc(68px + var(--composer-growth, 0px));
     right: calc(var(--userlist-width) + 16px);
     font-size: 12px;
     color: var(--muted);
@@ -4484,7 +4511,7 @@ a:hover {
 
 #mention-picker {
     position: fixed;
-    bottom: 68px;
+    bottom: calc(68px + var(--composer-growth, 0px));
     left: calc(var(--sidebar-width) + 16px);
     width: min(460px, calc(100vw - var(--sidebar-width) - 32px));
     max-height: 320px;
@@ -4580,7 +4607,7 @@ html.replying #mention-picker {
 #upload-error,
 #upload-status {
     position: fixed;
-    bottom: 72px;
+    bottom: calc(72px + var(--composer-growth, 0px));
     left: 50%;
     transform: translateX(-50%);
     font-size: 12px;
@@ -5308,7 +5335,7 @@ html.light .dev-badge {
 /* my emoji panel */
 #my-emoji-panel {
     position: fixed;
-    bottom: 68px;
+    bottom: calc(68px + var(--composer-growth, 0px));
     left: 60px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -6278,7 +6305,8 @@ body.admin-page::after {
         min-width: 26px;
     }
 
-    input[type="text"] {
+    input[type="text"],
+    #message-input {
         font-size: 16px;
     }
 
@@ -6366,7 +6394,7 @@ body.admin-page::after {
     }
 
     #mention-picker {
-        bottom: 72px;
+        bottom: calc(72px + var(--composer-growth, 0px));
         left: 12px;
         width: calc(100vw - 24px);
     }
@@ -6378,11 +6406,11 @@ body.admin-page::after {
 
     #upload-error,
     #upload-status {
-        bottom: 76px;
+        bottom: calc(76px + var(--composer-growth, 0px));
     }
 
     #char-counter {
-        bottom: 76px;
+        bottom: calc(76px + var(--composer-growth, 0px));
         right: 12px;
         font-size: 10px;
     }
@@ -6500,14 +6528,14 @@ body.admin-page::after {
     }
 
     #emoji-picker {
-        bottom: 68px;
+        bottom: calc(68px + var(--composer-growth, 0px));
         left: 12px;
         grid-template-columns: repeat(6, 36px);
         max-width: calc(100vw - 24px);
     }
 
     #my-emoji-panel {
-        bottom: 68px;
+        bottom: calc(68px + var(--composer-growth, 0px));
         left: 12px;
         width: calc(100vw - 24px);
         max-width: 300px;
@@ -7430,6 +7458,48 @@ li.msg-pinned::before {
 
 .msg-text {
     display: contents;
+    white-space: pre-wrap;
+}
+
+.msg-text code {
+    padding: 1px 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.95em;
+}
+
+.msg-text .msg-code-block {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin: 4px 0;
+    padding: 8px 10px;
+    border-radius: var(--radius);
+}
+
+.spoiler {
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.spoiler:not(.revealed) {
+    background: var(--muted);
+    cursor: pointer;
+}
+
+.spoiler:not(.revealed) .spoiler-content {
+    visibility: hidden;
+}
+
+.spoiler:not(.revealed) :is(.embedded-image, video, .media-reveal) {
+    display: none !important;
+}
+
+.spoiler:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: 1px;
 }
 
 .msg-content .msg-edited {
