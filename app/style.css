@@ -1897,6 +1897,7 @@ button:active {
 
 #settings-sections {
     flex: 1;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 20px 24px 24px;
 }
@@ -2570,6 +2571,10 @@ button:active {
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--bg);
+}
+
+.settings-nameplate-preview .badge-wrap::after {
+    display: none;
 }
 
 .settings-nameplate-grid {
