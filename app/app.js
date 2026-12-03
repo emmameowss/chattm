@@ -467,6 +467,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   let myAvatar = null;
   let myBanner = null;
   let myTheme = null;
+  let myNameplate = null;
   let myVerified = false;
   let myRedVerified = false;
   let myColor = null;
@@ -502,6 +503,13 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       nameRow.appendChild(badge);
     }
     btn.appendChild(nameRow);
+  }
+
+  function applyNameplate(el, value) {
+    el.querySelector(":scope > .nameplate")?.remove();
+    const plate = window.makeNameplate(value);
+    el.classList.toggle("has-nameplate", !!plate);
+    if (plate) el.prepend(plate);
   }
 
   updateProfileBtn();
@@ -1813,6 +1821,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   const bannerRemove = document.querySelector("#settings-banner-remove");
   const profilePreview = document.querySelector("#settings-profile-preview");
   const BANNER_MAX_BYTES = 5 * 1024 * 1024;
+  const nameplateLeftInput = document.querySelector("#settings-nameplate-left");
+  const nameplateRightInput = document.querySelector("#settings-nameplate-right");
+  const nameplateList = document.querySelector("#settings-nameplates");
+  let pendingNameplate = null;
   let pendingTheme = null;
   let pendingFocus = { x: 50, y: 50 };
   let bannerUploading = false;
@@ -1839,6 +1851,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       accountFields.pronouns.value.trim() !== myPronouns ||
       accountFields.bio.value.trim() !== myBio ||
       themeChanged() ||
+      pendingNameplate !== myNameplate ||
       focusChanged();
   }
 
@@ -2044,6 +2057,85 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     });
   }
 
+  function customNameplate() {
+    return `custom:${nameplateLeftInput.value}:${nameplateRightInput.value}`;
+  }
+
+  function choosePendingNameplate(value) {
+    pendingNameplate = value;
+    renderNameplateControls();
+    profileFormChanged();
+  }
+
+  function nameplateOption(value, label, isChip = false) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", "radio");
+    option.className = isChip ? "settings-chip" : "settings-nameplate-option";
+    option.dataset.value = value;
+    option.title = label;
+    if (isChip) option.textContent = label;
+    else {
+      option.setAttribute("aria-label", label);
+      option.append(window.makeNameplate(value));
+    }
+    option.addEventListener("click", () => {
+      choosePendingNameplate(value === "none" ? null : value === "custom" ? customNameplate() : value);
+    });
+    return option;
+  }
+
+  function buildNameplateOptions() {
+    const head = document.createElement("div");
+    head.className = "settings-chip-list";
+    head.append(nameplateOption("none", "no nameplate", true), nameplateOption("custom", "custom colors", true));
+    const groups = [
+      ["pride flags", nameColors.filter((color) => color.value.startsWith("flag:"))],
+      ["gradients", nameColors.filter((color) => color.group === "gradients")],
+    ];
+    nameplateList.replaceChildren(head, ...groups.flatMap(([title, plates]) => {
+      const heading = document.createElement("span");
+      heading.className = "settings-field-label";
+      heading.textContent = title;
+      const list = document.createElement("div");
+      list.className = "settings-nameplate-options";
+      list.append(...plates.map((plate) => nameplateOption(plate.value, plate.label)));
+      return [heading, list];
+    }));
+  }
+
+  function renderNameplateControls() {
+    if (!nameplateList.children.length) buildNameplateOptions();
+    const selected = !pendingNameplate ? "none" : pendingNameplate.startsWith("custom:") ? "custom" : pendingNameplate;
+    document.querySelector("#settings-nameplate-colors").classList.toggle("is-inactive", selected !== "custom");
+    for (const option of nameplateList.querySelectorAll("[role='radio']")) {
+      const active = option.dataset.value === selected;
+      option.classList.toggle("active", active);
+      option.setAttribute("aria-checked", String(active));
+    }
+  }
+
+  function renderNameplatePreview() {
+    const kind = previewBadgeKind();
+    document.querySelector("#settings-nameplate-preview").replaceChildren(makeUserlistEntry({
+      username: accountFields.username.value.trim() || username,
+      handle,
+      avatar: pendingAvatar === undefined ? myAvatar : pendingAvatar ? pendingAvatarUrl : null,
+      color: pendingColor(),
+      online: true,
+      status: myStatus === "invisible" ? "offline" : myStatus,
+      customStatus: myCustomStatus,
+      isOwner: kind === "owner",
+      redVerified: kind === "red",
+      verified: kind === "verified",
+      nameplate: pendingNameplate,
+    }));
+  }
+
+  for (const input of [nameplateLeftInput, nameplateRightInput]) {
+    input.addEventListener("input", () => choosePendingNameplate(customNameplate()));
+  }
+
   function resetAccountForm() {
     if (pendingAvatarUrl) URL.revokeObjectURL(pendingAvatarUrl);
     pendingAvatar = undefined;
@@ -2056,10 +2148,15 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     pendingFocus = { x: myBanner?.focusX ?? 50, y: myBanner?.focusY ?? 50 };
     themeTopInput.value = pendingTheme?.top || THEME_DEFAULT_TOP;
     themeBottomInput.value = pendingTheme?.bottom || THEME_DEFAULT_BOTTOM;
+    pendingNameplate = myNameplate;
+    if (pendingNameplate?.startsWith("custom:")) {
+      [, nameplateLeftInput.value, nameplateRightInput.value] = pendingNameplate.split(":");
+    }
     accountFormLoaded = true;
     renderAccountAvatar();
     renderBannerControls();
     renderThemeControls();
+    renderNameplateControls();
     renderCustomStatusSettings();
     profileFormChanged();
   }
@@ -2097,6 +2194,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       else if (pendingTheme.preset) appearance.theme = { preset: pendingTheme.preset };
       else appearance.theme = { top: pendingTheme.top, bottom: pendingTheme.bottom };
     }
+    if (pendingNameplate !== myNameplate) appearance.nameplate = pendingNameplate;
     if (focusChanged()) appearance.bannerFocus = { x: pendingFocus.x, y: pendingFocus.y };
     if (Object.keys(appearance).length) socket.emit("setProfileAppearance", appearance);
     let failed = false;
@@ -2383,6 +2481,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function renderProfilePreview() {
     if (!accountFormLoaded) return;
+    renderNameplatePreview();
     renderProfile(profilePreview, previewProfileData(), "preview", {
       isSelf: true,
       presets: nameColors,
@@ -3084,6 +3183,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     myStatus = data.status === "offline" ? "invisible" : data.status ?? "online";
     updateQuickStatus();
     myPronouns = data.pronouns ?? "";
+    myNameplate = data.nameplate ?? null;
+    applyNameplate(document.querySelector("#username-form"), myNameplate);
     myBanner = data.bannerUrl ? { url: data.bannerUrl, focusX: data.bannerFocusX ?? 50, focusY: data.bannerFocusY ?? 50 } : null;
     myTheme = data.themePreset || data.themeTop
       ? { top: data.themeTop ?? null, bottom: data.themeBottom ?? null, preset: data.themePreset ?? null }
@@ -6842,6 +6943,8 @@ socket.on("messageDeleted", (messageId) => {
       return div;
     }
 
+    applyNameplate(div, u.nameplate);
+
     // avatar with status dot overlay
     const avWrap = document.createElement("div");
     avWrap.className = "ul-avatar-wrap";
@@ -6986,6 +7089,7 @@ socket.on("messageDeleted", (messageId) => {
         color: member.color,
         online: self || !!presence?.online,
         status: self ? myStatus : presence?.status,
+        nameplate: self ? myNameplate : presence?.nameplate,
         blockedByMe: !!presence?.blockedByMe,
       };
     }));
@@ -6994,7 +7098,7 @@ socket.on("messageDeleted", (messageId) => {
   socket.on("userlist", (users) => {
     userPresence.clear();
     for (const u of users) {
-      if (u.handle) userPresence.set(u.handle, { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe, customStatus: u.customStatus ?? null });
+      if (u.handle) userPresence.set(u.handle, { online: !!u.online, status: u.status, blockedByMe: !!u.blockedByMe, customStatus: u.customStatus ?? null, nameplate: u.nameplate ?? null });
     }
     if (currentDm || currentPrivate || switchingDm) return;
     mentionCandidates = users

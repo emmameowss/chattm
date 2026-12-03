@@ -4,6 +4,7 @@
         <script src="/confetti.js" defer></script>
         <script src="/verification-notifications.js"></script>
         <script src="/name-colors.js"></script>
+        <script src="/nameplates.js"></script>
         <!--SITE_BACKGROUND-->
         <script src="/backgrounds.js"></script>
         <script type="module" src="/announcement.js"></script>
@@ -221,6 +222,8 @@
                                 <div class="settings-profile-preview-col">
                                     <span class="settings-field-label" id="settings-profile-preview-label">preview</span>
                                     <div id="settings-profile-preview" class="profile profile-preview" role="group" aria-labelledby="settings-profile-preview-label"></div>
+                                    <span class="settings-field-label">nameplate</span>
+                                    <div id="settings-nameplate-preview" class="settings-nameplate-preview" inert></div>
                                 </div>
                                 <div class="settings-profile-form">
                                     <div class="settings-avatar-row">
@@ -276,6 +279,19 @@
                                         </label>
                                     </div>
                                     <div id="settings-theme-presets" class="settings-theme-presets" role="radiogroup" aria-label="profile theme"></div>
+                                    <h4 class="settings-subheading" data-search="pride flag gradient">nameplate</h4>
+                                    <p class="settings-hint">shown behind your name in the member list and the bottom left.</p>
+                                    <div id="settings-nameplate-colors" class="settings-theme-colors">
+                                        <label class="settings-theme-color">
+                                            <input type="color" id="settings-nameplate-left" value="#6a4c93" />
+                                            <span>left</span>
+                                        </label>
+                                        <label class="settings-theme-color">
+                                            <input type="color" id="settings-nameplate-right" value="#ff8fb1" />
+                                            <span>right</span>
+                                        </label>
+                                    </div>
+                                    <div id="settings-nameplates" class="settings-theme-presets" role="radiogroup" aria-label="nameplate"></div>
                                     <div class="settings-save-row">
                                         <span id="settings-profile-state" class="settings-hint" aria-live="polite"></span>
                                         <button type="button" id="settings-profile-reset" class="settings-quiet" disabled>discard</button>

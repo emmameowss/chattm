@@ -130,6 +130,7 @@ import {
   clearProfileBanner,
   setProfileBannerFocus,
   setProfileTheme,
+  setProfileNameplate,
   setCustomStatus,
   clearCustomStatus,
   clearExpiredCustomStatuses,
@@ -163,7 +164,7 @@ import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
 import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerkHandleAction, isEmailTarget, clerkHandleError } from "./handles.js";
-import { imageTypeOf, parseThemePresetIds, validateTheme, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
+import { imageTypeOf, parseThemePresetIds, validateTheme, validateNameplate, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
 const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
@@ -1190,6 +1191,7 @@ function buildUserList(channel = "main", includeHidden = false) {
         status: !includeHidden && isInvisible(s.userEmail) ? "offline" : s.cachedStatus ?? "online",
         online: includeHidden || !isInvisible(s.userEmail),
         customStatus: customStatusFor(s.userEmail, { includeHidden }),
+        nameplate: getProfileData(s.userEmail).nameplate,
       });
     }
   }
@@ -1210,6 +1212,7 @@ function buildUserList(channel = "main", includeHidden = false) {
       status: !includeHidden && ["invisible", "offline"].includes(row.status) ? "offline" : row.status ?? "online",
       online: false,
       customStatus: customStatusFor(row.email, { includeHidden }),
+      nameplate: row.nameplate ?? null,
     });
   }
 
@@ -2710,10 +2713,12 @@ io.on("connection", (socket) => {
       if (!checkRateLimit(socket.userEmail, "set-appearance", 30, 60_000)) throw actionError("you're changing your profile too fast, slow down", 429);
       const input = payload && typeof payload === "object" ? payload : {};
       const theme = input.theme === undefined ? undefined : validateTheme(input.theme, themePresetIds);
+      const nameplate = input.nameplate === undefined ? undefined : validateNameplate(input.nameplate, themePresetIds);
       const bannerFocus = input.bannerFocus && typeof input.bannerFocus === "object"
         ? validateFocus(input.bannerFocus.x, input.bannerFocus.y)
         : undefined;
       if (theme) setProfileTheme(socket.userEmail, theme);
+      if (nameplate !== undefined) setProfileNameplate(socket.userEmail, nameplate);
       if (bannerFocus) setProfileBannerFocus(socket.userEmail, bannerFocus.x, bannerFocus.y);
       announceProfileChange(socket.userEmail);
     } catch (error) {

@@ -369,6 +369,9 @@ try {
   db.exec("ALTER TABLE profiles ADD COLUMN theme_preset TEXT");
 } catch {}
 try {
+  db.exec("ALTER TABLE profiles ADD COLUMN nameplate TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE profiles ADD COLUMN custom_status_emoji TEXT");
 } catch {}
 try {
@@ -642,7 +645,7 @@ const stmts = {
   // Profiles
   getProfileData: db.prepare(
     `SELECT bio, status, pronouns, last_seen, banner_url, banner_key, banner_focus_x, banner_focus_y,
-            theme_top, theme_bottom, theme_preset,
+            theme_top, theme_bottom, theme_preset, nameplate,
             custom_status_emoji, custom_status_text, custom_status_expires
      FROM profiles WHERE email = ?`,
   ),
@@ -676,6 +679,9 @@ const stmts = {
      ON CONFLICT(email) DO UPDATE SET theme_top = excluded.theme_top, theme_bottom = excluded.theme_bottom,
        theme_preset = excluded.theme_preset`,
   ),
+  setProfileNameplate: db.prepare(
+    `INSERT INTO profiles (email, nameplate) VALUES (?, ?) ON CONFLICT(email) DO UPDATE SET nameplate = excluded.nameplate`,
+  ),
   setProfileBio: db.prepare(
     `INSERT INTO profiles (email, bio) VALUES (?, ?) ON CONFLICT(email) DO UPDATE SET bio = excluded.bio`,
   ),
@@ -690,7 +696,7 @@ const stmts = {
   ),
   getRecentUsers: db.prepare(`
     SELECT p.email, p.last_seen, u.username,
-           p.status, p.bio, p.pronouns,
+           p.status, p.bio, p.pronouns, p.nameplate,
            c.color,
            a.url AS avatar,
            CASE WHEN v.email IS NOT NULL THEN 1 ELSE 0 END AS verified,
@@ -1226,6 +1232,7 @@ export function getProfileData(email) {
     themeTop: row?.theme_top ?? null,
     themeBottom: row?.theme_bottom ?? null,
     themePreset: row?.theme_preset ?? null,
+    nameplate: row?.nameplate ?? null,
     customStatusEmoji: row?.custom_status_emoji ?? null,
     customStatusText: row?.custom_status_text ?? null,
     customStatusExpires: row?.custom_status_expires ?? null,
@@ -1382,6 +1389,10 @@ export function clearCustomStatus(email) {
 
 export function clearExpiredCustomStatuses(now) {
   return stmts.clearExpiredCustomStatuses.all(now).map(row => row.email);
+}
+
+export function setProfileNameplate(email, nameplate) {
+  stmts.setProfileNameplate.run(email, nameplate);
 }
 
 export function setProfileBio(email, bio) {
@@ -2151,6 +2162,7 @@ export function exportUserData(email) {
         bottom: profile.theme_bottom ?? null,
         preset: profile.theme_preset ?? null,
       },
+      nameplate: profile.nameplate ?? null,
       customStatus: {
         emoji: profile.custom_status_emoji ?? null,
         text: profile.custom_status_text ?? null,

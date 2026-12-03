@@ -2467,6 +2467,35 @@ button:active {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
+.settings-nameplate-preview {
+    width: 300px;
+    max-width: 100%;
+    padding: 6px 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.settings-nameplate-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 6px;
+}
+
+#settings-panel .settings-nameplate-option {
+    position: relative;
+    isolation: isolate;
+    height: 30px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background: none;
+}
+
+#settings-panel .settings-nameplate-option.active {
+    border-color: var(--pink);
+}
+
 #settings-profile-state.settings-state-error {
     color: var(--danger);
 }
@@ -4727,7 +4756,7 @@ html.replying #mention-picker {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 3px 10px;
+    padding: 4px 10px;
     border-radius: var(--radius);
     cursor: pointer;
     margin: 0 4px;
@@ -4743,6 +4772,55 @@ html.replying #mention-picker {
     outline-offset: -2px;
 }
 
+.nameplate {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-size: 100% 100%;
+    pointer-events: none;
+}
+
+.has-nameplate {
+    --nameplate-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 0 4px rgba(0, 0, 0, 0.6);
+}
+
+html.light .has-nameplate {
+    --nameplate-shadow: 0 0 2px rgba(255, 255, 255, 0.9), 0 0 4px rgba(255, 255, 255, 0.8);
+}
+
+.has-nameplate > .nameplate {
+    -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.4) 70%, rgba(0, 0, 0, 0.8));
+    mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.4) 70%, rgba(0, 0, 0, 0.8));
+}
+
+html.high-contrast .has-nameplate > .nameplate {
+    opacity: 0.4;
+}
+
+.has-nameplate .ul-name,
+.has-nameplate .ul-custom-status-text {
+    text-shadow: var(--nameplate-shadow);
+}
+
+.has-nameplate .ul-name {
+    color: var(--text) !important;
+    background-image: none !important;
+}
+
+.has-nameplate .ul-custom-status {
+    color: var(--text);
+}
+
+.ul-offline.has-nameplate {
+    opacity: 0.8;
+}
+
+.ul-entry.has-nameplate {
+    position: relative;
+    isolation: isolate;
+}
+
 .ul-offline {
     opacity: 0.5;
     filter: grayscale(0.4);
@@ -4754,8 +4832,8 @@ html.replying #mention-picker {
 }
 
 .ul-avatar {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     object-fit: cover;
     display: flex;
@@ -4817,7 +4895,7 @@ html.replying #mention-picker {
 }
 
 .ul-name {
-    font-size: 12px;
+    font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -6338,6 +6416,10 @@ body.admin-page::after {
         display: none;
     }
 
+    #username-form > .nameplate {
+        display: none;
+    }
+
     #username-form {
         grid-column: 2;
         grid-row: 1;
@@ -7048,6 +7130,26 @@ html.dm-view #char-counter {
 
     #username-form:has(#admin-shortcut:not([hidden])) #quick-status {
         right: 88px;
+    }
+
+    .has-nameplate #profile-btn .profile-btn-name > span,
+    .has-nameplate .quick-status-label {
+        text-shadow: var(--nameplate-shadow);
+    }
+
+    .has-nameplate #profile-btn .profile-btn-name > span {
+        color: var(--text) !important;
+        background-image: none !important;
+    }
+
+    .has-nameplate #quick-status-btn {
+        color: var(--text);
+    }
+
+    .has-nameplate #more-btn:not(:hover),
+    .has-nameplate #admin-shortcut:not(:hover) {
+        color: var(--text);
+        background: color-mix(in srgb, var(--bg) 45%, transparent);
     }
 
     html.has-bg #username-form {
