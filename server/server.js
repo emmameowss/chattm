@@ -44,6 +44,8 @@ import {
   getMessagesAround,
   getKeywords,
   setKeywords,
+  getPreferences,
+  setPreferences,
   editMessageText,
   setMessagePinned,
   getPinnedMessages,
@@ -2582,6 +2584,28 @@ function refreshDmProfiles() {
   for (const email of emails) directMessages.update(email);
 }
 
+const isJsonPreference = (value) => {
+  if (value.length > 8000) return false;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object";
+  } catch {
+    return false;
+  }
+};
+const isFlagPreference = (value) => value === "true" || value === "false";
+const PREFERENCE_CHECKS = new Map([
+  ["theme", (value) => ["dark", "light", "system"].includes(value)],
+  ["accent", (value) => /^[a-z]{1,20}$/.test(value)],
+  ["textSize", (value) => ["small", "default", "large"].includes(value)],
+  ["density", (value) => ["grouped", "separate", "compact"].includes(value)],
+  ["notificationSound", (value) => ["beep", "chime", "pop"].includes(value)],
+  ["notificationVolume", (value) => /^\d{1,3}$/.test(value) && Number(value) <= 100],
+  ...["clock24", "reduceMotion", "highContrast", "dataSaver", "showReactions", "tooltipsHidden", "showCharCounter", "soundMentions", "soundDms", "tabUnread"]
+    .map((key) => [key, isFlagPreference]),
+  ...["quietHours", "mutedChannels", "quickReactions"].map((key) => [key, isJsonPreference]),
+]);
+
 io.on("connection", (socket) => {
   socket.userIP = getClientIp(socket.handshake);
   console.log(`${socket.userEmail} connected`);
@@ -2599,6 +2623,7 @@ io.on("connection", (socket) => {
   socket.emit("channelSettings", channelSettings());
   socket.keywords = getKeywords(socket.userEmail);
   socket.emit("keywords", socket.keywords);
+  socket.emit("preferences", getPreferences(socket.userEmail));
   // strip ownerEmail before sending history to client
   socket.emit(
     "history",
@@ -2788,6 +2813,22 @@ io.on("connection", (socket) => {
     forEachUserSocket(socket.userEmail, (s) => {
       s.keywords = next;
       s.emit("keywords", next);
+    });
+    return {};
+  });
+
+  ackHandler("setPreferences", ({ preferences }) => {
+    if (!preferences || typeof preferences !== "object") throw accountError("invalid settings");
+    const next = { ...getPreferences(socket.userEmail) };
+    for (const [key, isValid] of PREFERENCE_CHECKS) {
+      if (!Object.hasOwn(preferences, key)) continue;
+      const value = preferences[key];
+      if (value === null) delete next[key];
+      else if (typeof value === "string" && isValid(value)) next[key] = value;
+    }
+    setPreferences(socket.userEmail, next);
+    forEachUserSocket(socket.userEmail, (s) => {
+      if (s.id !== socket.id) s.emit("preferences", next);
     });
     return {};
   });

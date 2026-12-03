@@ -288,6 +288,9 @@ try {
   db.exec("ALTER TABLE user_settings ADD COLUMN keywords TEXT");
 } catch {}
 try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN preferences TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
 } catch {}
 try {
@@ -2050,6 +2053,16 @@ export function setKeywords(email, keywords) {
     ON CONFLICT(email) DO UPDATE SET keywords = excluded.keywords`).run(email, JSON.stringify(keywords));
 }
 
+export function getPreferences(email) {
+  const row = db.prepare("SELECT preferences FROM user_settings WHERE email = ?").get(email);
+  return parseJsonColumn(row?.preferences, null);
+}
+
+export function setPreferences(email, preferences) {
+  db.prepare(`INSERT INTO user_settings (email, preferences) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET preferences = excluded.preferences`).run(email, JSON.stringify(preferences));
+}
+
 export function setBadgeDisplay(email, display) {
   db.prepare(`INSERT INTO user_settings (email, badge_display) VALUES (?, ?)
     ON CONFLICT(email) DO UPDATE SET badge_display = excluded.badge_display`).run(email, display);
@@ -2145,6 +2158,7 @@ export function exportUserData(email) {
       },
     },
     privacy: getUserSettings(email),
+    preferences: getPreferences(email),
     channelMessages: all(`SELECT id, channel, time, text, image, reply_to FROM messages
       WHERE owner_email = ? AND COALESCE(system, 0) = 0 ORDER BY time`, email).map(m => ({
       id: m.id, channel: m.channel, sentAt: new Date(m.time).toISOString(),

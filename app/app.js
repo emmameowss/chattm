@@ -121,6 +121,92 @@ for (const item of settingsNavItems) {
   item.addEventListener("click", (e) => showSettingsSection(item.dataset.section, settingsCompact.matches && e.detail === 0));
 }
 
+const settingsNav = document.querySelector("#settings-nav");
+const settingsSearchInput = document.querySelector("#settings-search-input");
+const settingsSearchResults = document.querySelector("#settings-search-results");
+const settingLabelSelector = ".settings-subheading, .settings-row-label, .settings-field-label";
+const settingsEntries = settingsNavItems.flatMap((item) => {
+  const name = item.dataset.section;
+  const section = settingsSections.find((el) => el.dataset.section === name);
+  const title = item.querySelector("span").textContent;
+  let current = { name, section, title, label: title, text: title, target: null };
+  const entries = [current];
+  for (const el of section.querySelectorAll(`${settingLabelSelector}, .settings-hint, [role="radio"], button, dd`)) {
+    const text = el.textContent.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!text) continue;
+    if (el.matches(settingLabelSelector)) {
+      current = { name, section, title, label: text, text: `${text} ${el.dataset.search || ""}`, target: el };
+      entries.push(current);
+    } else current.text += ` ${text}`;
+  }
+  return entries;
+});
+
+function findSettings(query) {
+  const words = query.split(/\s+/);
+  const rank = ({ label }) => (label.startsWith(query) ? 0 : label.includes(query) ? 1 : 2);
+  const matches = settingsEntries.filter(({ text, target, section }) => {
+    const hidden = target?.closest("[hidden]");
+    return (!hidden || hidden === section) && words.every((word) => text.includes(word));
+  });
+  const named = matches.filter(({ label }) => words.every((word) => label.includes(word)));
+  return (named.length ? named : matches)
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 12);
+}
+
+function openSettingsResult({ name, target }) {
+  showSettingsSection(name, true);
+  if (!target) return;
+  const row = target.closest(".settings-switch-row, .settings-range-row");
+  const found = row || target;
+  found.scrollIntoView({ block: "center" });
+  row?.querySelector("input")?.focus({ preventScroll: true });
+  found.classList.add("settings-found");
+  setTimeout(() => found.classList.remove("settings-found"), 1600);
+}
+
+function renderSettingsSearch() {
+  const query = settingsSearchInput.value.trim().toLowerCase();
+  settingsNav.classList.toggle("searching", !!query);
+  settingsSearchResults.hidden = !query;
+  const results = query ? findSettings(query) : [];
+  settingsSearchResults.replaceChildren(...results.map((entry) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-search-result";
+    const label = document.createElement("span");
+    label.textContent = entry.label;
+    button.appendChild(label);
+    if (entry.target) {
+      const place = document.createElement("small");
+      place.textContent = entry.title;
+      button.appendChild(place);
+    }
+    button.addEventListener("click", () => openSettingsResult(entry));
+    return button;
+  }));
+  if (query && !results.length) settingsSearchResults.textContent = "no settings found";
+}
+
+function clearSettingsSearch() {
+  settingsSearchInput.value = "";
+  renderSettingsSearch();
+}
+
+settingsSearchInput.addEventListener("input", renderSettingsSearch);
+settingsSearchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    settingsSearchResults.querySelector("button")?.click();
+  } else if (e.key === "Escape" && settingsSearchInput.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    clearSettingsSearch();
+  }
+});
+settingsPanel.addEventListener("settingsclose", clearSettingsSearch);
+
 document.querySelector("#settings-back").addEventListener("click", () => {
   settingsInner.dataset.view = "list";
   settingsNavItems.find((item) => item.dataset.section === settingsSection)?.focus();
@@ -425,6 +511,79 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     openProfileCard(handle || username, e.currentTarget);
   });
 
+  const syncedPreferences = [
+    "theme", "accent", "textSize", "density", "clock24", "reduceMotion", "highContrast", "dataSaver", "showReactions",
+    "tooltipsHidden", "showCharCounter", "soundMentions", "soundDms", "tabUnread", "notificationSound",
+    "notificationVolume", "quietHours", "mutedChannels", "quickReactions",
+  ];
+  const preferenceRefreshers = [];
+  let preferencesReady = false;
+  let preferenceTimer = null;
+
+  if (localStorage.getItem("lightMode") !== null) {
+    if (localStorage.getItem("theme") === null && localStorage.getItem("lightMode") === "true") localStorage.setItem("theme", "light");
+    localStorage.removeItem("lightMode");
+  }
+
+  function unsyncedPreferences() {
+    const keys = loadJson("unsyncedPreferences", []);
+    return new Set(Array.isArray(keys) ? keys.filter((key) => syncedPreferences.includes(key)) : []);
+  }
+
+  function storeUnsyncedPreferences(keys) {
+    if (keys.size) localStorage.setItem("unsyncedPreferences", JSON.stringify([...keys]));
+    else localStorage.removeItem("unsyncedPreferences");
+  }
+
+  function storePreference(key, value) {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  }
+
+  function savePreference(key, value) {
+    storePreference(key, value);
+    if (!syncedPreferences.includes(key)) return;
+    storeUnsyncedPreferences(unsyncedPreferences().add(key));
+    queuePreferenceSync(800);
+  }
+
+  function queuePreferenceSync(delay) {
+    clearTimeout(preferenceTimer);
+    preferenceTimer = setTimeout(syncPreferences, delay);
+  }
+
+  async function syncPreferences() {
+    const keys = unsyncedPreferences();
+    if (!preferencesReady || !keys.size) return;
+    const preferences = Object.fromEntries([...keys].map((key) => [key, localStorage.getItem(key)]));
+    try {
+      await accountRequest("setPreferences", { preferences });
+    } catch {
+      queuePreferenceSync(15000);
+      return;
+    }
+    const left = [...unsyncedPreferences()].filter((key) => !Object.hasOwn(preferences, key) || localStorage.getItem(key) !== preferences[key]);
+    storeUnsyncedPreferences(new Set(left));
+    if (left.length) queuePreferenceSync(800);
+  }
+
+  function refreshPreferences() {
+    for (const refresh of preferenceRefreshers) refresh();
+  }
+
+  function receivePreferences(saved) {
+    const unsynced = unsyncedPreferences();
+    for (const key of syncedPreferences) {
+      if (!saved) {
+        if (localStorage.getItem(key) !== null) unsynced.add(key);
+      } else if (!unsynced.has(key)) storePreference(key, saved[key] ?? null);
+    }
+    storeUnsyncedPreferences(unsynced);
+    preferencesReady = true;
+    refreshPreferences();
+    syncPreferences();
+  }
+
   function storedFlag(key, fallback) {
     const value = localStorage.getItem(key);
     return value === null ? fallback : value === "true";
@@ -436,21 +595,27 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (localStorage.getItem("soundDms") === null) localStorage.setItem("soundDms", !legacyMuted);
     localStorage.removeItem("notifymuted");
   }
-  const notificationPrefs = {
+  const readNotificationPrefs = () => ({
     soundMentions: storedFlag("soundMentions", true),
     soundDms: storedFlag("soundDms", true),
     tabUnread: storedFlag("tabUnread", true),
     browserNotifications: storedFlag("browserNotifications", false),
-  };
+  });
+  const notificationPrefs = readNotificationPrefs();
+  preferenceRefreshers.push(() => {
+    Object.assign(notificationPrefs, readNotificationPrefs());
+    updateTabTitle();
+  });
 
   function bindSwitch(id, key, onChange) {
     const input = document.querySelector(`#${id}`);
     input.checked = notificationPrefs[key];
     input.addEventListener("change", () => {
       notificationPrefs[key] = input.checked;
-      localStorage.setItem(key, input.checked);
+      savePreference(key, input.checked);
       onChange?.(input);
     });
+    preferenceRefreshers.push(() => { input.checked = notificationPrefs[key]; });
     return input;
   }
 
@@ -490,11 +655,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
   updateNotificationHint();
 
-  const soundPrefs = {
+  const readSoundPrefs = () => ({
     sound: ["beep", "chime", "pop"].includes(localStorage.getItem("notificationSound")) ? localStorage.getItem("notificationSound") : "beep",
     volume: Math.min(100, Math.max(0, Number(localStorage.getItem("notificationVolume") ?? 100) || 0)),
-  };
-  if (localStorage.getItem("notificationVolume") === null) soundPrefs.volume = 100;
+  });
+  const soundPrefs = readSoundPrefs();
 
   function loadJson(key, fallback) {
     try {
@@ -505,8 +670,19 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
   }
 
-  const quietHours = { enabled: false, start: "22:00", end: "08:00", ...loadJson("quietHours", {}) };
-  let mutedChannels = new Set(Array.isArray(loadJson("mutedChannels", [])) ? loadJson("mutedChannels", []) : []);
+  const readQuietHours = () => ({ enabled: false, start: "22:00", end: "08:00", ...loadJson("quietHours", {}) });
+  const readMutedChannels = () => {
+    const saved = loadJson("mutedChannels", []);
+    return new Set(Array.isArray(saved) ? saved : []);
+  };
+  const quietHours = readQuietHours();
+  let mutedChannels = readMutedChannels();
+  const saveMutedChannels = () => savePreference("mutedChannels", JSON.stringify([...mutedChannels]));
+  preferenceRefreshers.push(() => {
+    Object.assign(soundPrefs, readSoundPrefs());
+    Object.assign(quietHours, readQuietHours());
+    mutedChannels = readMutedChannels();
+  });
 
   const paneLimits = { sidebar: { min: 140, max: 320, fallback: 230 }, userlist: { min: 140, max: 320, fallback: 180 } };
   const minChatWidth = 360;
@@ -611,8 +787,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   const themeQuery = window.matchMedia("(prefers-color-scheme: light)");
-  let theme = localStorage.getItem("theme") ||
-    (localStorage.getItem("lightMode") === "true" ? "light" : "dark");
+  let theme = localStorage.getItem("theme") || "dark";
   const themeButtons = [...document.querySelectorAll("#settings-theme [data-theme]")];
 
   function applyTheme() {
@@ -627,14 +802,17 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   applyTheme();
+  preferenceRefreshers.push(() => {
+    theme = localStorage.getItem("theme") || "dark";
+    applyTheme();
+  });
   themeQuery.addEventListener("change", () => {
     if (theme === "system") applyTheme();
   });
   for (const button of themeButtons) {
     button.addEventListener("click", () => {
       theme = button.dataset.theme;
-      localStorage.setItem("theme", theme);
-      localStorage.removeItem("lightMode");
+      savePreference("theme", theme);
       applyTheme();
     });
     button.addEventListener("keydown", (e) => {
@@ -651,7 +829,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     ["pink", "#f5a9b8"], ["purple", "#c4a7f5"], ["blue", "#8ab4f8"], ["teal", "#7fd6c8"],
     ["green", "#9ad48a"], ["orange", "#f5b97f"], ["red", "#f28b82"],
   ];
-  const displayPrefs = {
+  const readDisplayPrefs = () => ({
     accent: accentOptions.some(([name]) => name === localStorage.getItem("accent")) ? localStorage.getItem("accent") : "pink",
     textSize: ["small", "default", "large"].includes(localStorage.getItem("textSize")) ? localStorage.getItem("textSize") : "default",
     density: ["grouped", "separate", "compact"].includes(localStorage.getItem("density")) ? localStorage.getItem("density") : "grouped",
@@ -660,7 +838,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     highContrast: localStorage.getItem("highContrast") === "true",
     dataSaver: localStorage.getItem("dataSaver") === "true",
     showReactions: localStorage.getItem("showReactions") !== "false",
-  };
+  });
+  const displayPrefs = readDisplayPrefs();
 
   function applyDisplayPrefs() {
     const root = document.documentElement;
@@ -672,6 +851,13 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     root.classList.toggle("hide-reactions", !displayPrefs.showReactions);
   }
   applyDisplayPrefs();
+  preferenceRefreshers.push(() => {
+    const previous = { ...displayPrefs };
+    Object.assign(displayPrefs, readDisplayPrefs());
+    applyDisplayPrefs();
+    renderMessagePreview();
+    if (renderedHistory.length && ["density", "clock24", "dataSaver"].some((key) => displayPrefs[key] !== previous[key])) rerenderMessages();
+  });
 
   function formatMessageTime(time) {
     return new Date(Number(time)).toLocaleTimeString([], {
@@ -683,14 +869,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function setDisplayPref(key, value, rerender = false) {
     displayPrefs[key] = value;
-    localStorage.setItem(key, value);
+    savePreference(key, value);
     applyDisplayPrefs();
-    if (rerender && renderedHistory.length) {
-      const list = document.querySelector("ul");
-      const offset = list.scrollHeight - list.scrollTop;
-      renderHistory(renderedHistory);
-      list.scrollTop = list.scrollHeight - offset;
-    }
+    renderMessagePreview();
+    if (rerender && renderedHistory.length) rerenderMessages();
   }
 
   function bindSegmented(container, getValue, onSelect) {
@@ -725,6 +907,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const input = document.querySelector(`#${id}`);
     input.checked = getValue();
     input.addEventListener("change", () => onChange(input.checked));
+    preferenceRefreshers.push(() => { input.checked = getValue(); });
     return input;
   }
 
@@ -741,7 +924,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     chip.append(swatch, document.createTextNode(name));
     accentGroup.appendChild(chip);
   }
-  bindSegmented(accentGroup, () => displayPrefs.accent, (value) => setDisplayPref("accent", value));
+  preferenceRefreshers.push(bindSegmented(accentGroup, () => displayPrefs.accent, (value) => setDisplayPref("accent", value)));
 
   const backgroundSolidsList = document.querySelector("#settings-background-solids");
   const backgroundFlagsList = document.querySelector("#settings-background-flags");
@@ -1013,47 +1196,53 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (backgroundEditor && e.detail !== "appearance") closeBackgroundEditor();
   });
   renderBackgroundPicker();
-  bindSegmented(document.querySelector("#settings-text-size"), () => displayPrefs.textSize, (value) => setDisplayPref("textSize", value));
-  bindSegmented(document.querySelector("#settings-density"), () => displayPrefs.density, (value) => setDisplayPref("density", value, true));
+  preferenceRefreshers.push(
+    bindSegmented(document.querySelector("#settings-text-size"), () => displayPrefs.textSize, (value) => setDisplayPref("textSize", value)),
+    bindSegmented(document.querySelector("#settings-density"), () => displayPrefs.density, (value) => setDisplayPref("density", value, true)),
+  );
   bindPrefSwitch("setting-clock24", () => displayPrefs.clock24, (value) => setDisplayPref("clock24", value, true));
   bindPrefSwitch("setting-show-reactions", () => displayPrefs.showReactions, (value) => setDisplayPref("showReactions", value));
   bindPrefSwitch("setting-data-saver", () => displayPrefs.dataSaver, (value) => setDisplayPref("dataSaver", value, true));
   bindPrefSwitch("setting-reduce-motion", () => displayPrefs.reduceMotion, (value) => setDisplayPref("reduceMotion", value));
   bindPrefSwitch("setting-high-contrast", () => displayPrefs.highContrast, (value) => setDisplayPref("highContrast", value));
 
-  bindSegmented(document.querySelector("#settings-sound"), () => soundPrefs.sound, (value) => {
+  preferenceRefreshers.push(bindSegmented(document.querySelector("#settings-sound"), () => soundPrefs.sound, (value) => {
     soundPrefs.sound = value;
-    localStorage.setItem("notificationSound", value);
+    savePreference("notificationSound", value);
     playNotificationSound(value);
-  });
+  }));
   document.querySelector("#settings-sound-test").addEventListener("click", () => playNotificationSound(soundPrefs.sound));
   const volumeInput = document.querySelector("#setting-volume");
   const volumeValue = document.querySelector("#setting-volume-value");
-  const showVolume = () => { volumeValue.textContent = `${soundPrefs.volume}%`; };
-  volumeInput.value = soundPrefs.volume;
+  const showVolume = () => {
+    volumeInput.value = soundPrefs.volume;
+    volumeValue.textContent = `${soundPrefs.volume}%`;
+  };
   showVolume();
+  preferenceRefreshers.push(showVolume);
   volumeInput.addEventListener("input", () => {
     soundPrefs.volume = Number(volumeInput.value);
-    localStorage.setItem("notificationVolume", soundPrefs.volume);
+    savePreference("notificationVolume", soundPrefs.volume);
     showVolume();
   });
   volumeInput.addEventListener("change", () => playNotificationSound(soundPrefs.sound));
 
   const quietStart = document.querySelector("#setting-quiet-start");
   const quietEnd = document.querySelector("#setting-quiet-end");
-  const saveQuietHours = () => localStorage.setItem("quietHours", JSON.stringify(quietHours));
+  const saveQuietHours = () => savePreference("quietHours", JSON.stringify(quietHours));
   const syncQuietInputs = () => {
+    quietStart.value = quietHours.start;
+    quietEnd.value = quietHours.end;
     quietStart.disabled = !quietHours.enabled;
     quietEnd.disabled = !quietHours.enabled;
   };
-  quietStart.value = quietHours.start;
-  quietEnd.value = quietHours.end;
   bindPrefSwitch("setting-quiet-hours", () => quietHours.enabled, (value) => {
     quietHours.enabled = value;
     saveQuietHours();
     syncQuietInputs();
   });
   syncQuietInputs();
+  preferenceRefreshers.push(syncQuietInputs, renderMutedChannels);
   for (const [input, key] of [[quietStart, "start"], [quietEnd, "end"]]) {
     input.addEventListener("change", () => {
       if (!input.value) return;
@@ -1089,7 +1278,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       input.addEventListener("change", () => {
         if (input.checked) mutedChannels.add(key);
         else mutedChannels.delete(key);
-        localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+        saveMutedChannels();
       });
       row.append(label, input);
       return row;
@@ -1486,7 +1675,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   applyTooltips();
   tooltipsSwitch.addEventListener("change", () => {
     tooltipsHidden = tooltipsSwitch.checked;
-    localStorage.setItem("tooltipsHidden", tooltipsHidden);
+    savePreference("tooltipsHidden", tooltipsHidden);
+    applyTooltips();
+  });
+  preferenceRefreshers.push(() => {
+    tooltipsHidden = localStorage.getItem("tooltipsHidden") === "true";
     applyTooltips();
   });
 
@@ -1512,7 +1705,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   applyCharCounter()
   charCounterSwitch.addEventListener('change', () => {
     showCharCounter = charCounterSwitch.checked
-    localStorage.setItem('showCharCounter', showCharCounter)
+    savePreference('showCharCounter', showCharCounter)
+    applyCharCounter()
+  })
+  preferenceRefreshers.push(() => {
+    showCharCounter = localStorage.getItem('showCharCounter') !== 'false'
     applyCharCounter()
   })
 
@@ -1984,22 +2181,22 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     return typed || null;
   }
 
-  function buildDemoMessage(color, badgeKind) {
+  function buildDemoMessage(color, badgeKind, { name = username, avatar = myAvatar, text = "mraow mrrp meow" } = {}) {
     const li = document.createElement("li");
     li.className = "msg";
     const avatarCol = document.createElement("div");
     avatarCol.className = "msg-avatar";
-    if (myAvatar) {
+    if (avatar) {
       const av = document.createElement("img");
-      av.src = myAvatar;
+      av.src = avatar;
       av.className = "avatar";
       av.alt = "";
       avatarCol.appendChild(av);
     } else {
       const placeholder = document.createElement("div");
       placeholder.className = "avatar-placeholder";
-      placeholder.textContent = (username || "?")[0];
-      placeholder.style.backgroundColor = `hsl(${nameHash(username) % 360}, 55%, 38%)`;
+      placeholder.textContent = (name || "?")[0];
+      placeholder.style.backgroundColor = `hsl(${nameHash(name) % 360}, 55%, 38%)`;
       avatarCol.appendChild(placeholder);
     }
     const body = document.createElement("div");
@@ -2010,7 +2207,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     namespan.className = "msg-username";
     const nametext = document.createElement("span");
     applyFlagColor(nametext, color);
-    nametext.textContent = username;
+    nametext.textContent = name;
     namespan.appendChild(nametext);
     const badge = makeVerificationBadge(badgeKind, 14);
     if (badge) namespan.appendChild(badge);
@@ -2020,10 +2217,24 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     header.append(namespan, time);
     const content = document.createElement("div");
     content.className = "msg-content";
-    content.textContent = "mraow mrrp meow";
+    content.textContent = text;
     body.append(header, content);
     li.append(avatarCol, body);
     return li;
+  }
+
+  function renderMessagePreview() {
+    const preview = document.querySelector("#settings-message-preview");
+    if (preview.closest("[hidden]")) return;
+    const cat = (text) => buildDemoMessage(nameColorFor(null, "emma", null), null, { name: "emma", avatar: null, text });
+    let second = cat("mraow mrrp");
+    if (displayPrefs.density !== "separate") {
+      const content = second.querySelector(".msg-content");
+      second = document.createElement("li");
+      second.className = "msg-cont";
+      second.appendChild(content);
+    }
+    preview.replaceChildren(cat("mraow mrrp mraowwrw"), second, buildDemoMessage(nameColorFor(myColor, username, handle), myShownBadge()));
   }
 
   function renderColorPreview() {
@@ -2735,10 +2946,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       loadMyBadges();
     }
     if (e.detail === "account") renderAccountExtras();
+    if (e.detail === "appearance") renderMessagePreview();
     if (e.detail === "privacy") loadPrivacySettings();
     if (e.detail === "apps") loadMcpSettings();
     if (e.detail === "notifications") renderMutedChannels();
-    if (e.detail === "reactions") renderQuickReactionSettings();
+    if (e.detail === "chat") renderQuickReactionSettings();
     if (e.detail === "about") loadVersionStatus();
   });
   settingsPanel.addEventListener("settingsclose", () => {
@@ -3583,6 +3795,41 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     keywordTimer = setTimeout(saveKeywords, 800);
   });
   keywordInput.addEventListener("change", saveKeywords);
+
+  socket.on("preferences", receivePreferences);
+
+  const sectionPreferences = {
+    appearance: ["theme", "accent", "textSize", "density", "clock24", "tooltipsHidden"],
+    chat: ["showReactions", "showCharCounter", "quickReactions", "dataSaver"],
+    notifications: ["soundMentions", "soundDms", "notificationSound", "notificationVolume", "tabUnread", "browserNotifications", "quietHours"],
+    accessibility: ["reduceMotion", "highContrast"],
+  };
+  const resetNotes = {
+    appearance: " your saved custom backgrounds are kept.",
+    notifications: " your keywords and muted channels are kept.",
+  };
+  for (const button of document.querySelectorAll("[data-reset]")) {
+    button.addEventListener("click", async () => {
+      const section = button.dataset.reset;
+      const confirmed = await showModal({
+        message: `put ${section} settings back to their defaults?${resetNotes[section] || ""}`,
+        confirmLabel: "reset",
+      });
+      button.focus();
+      if (!confirmed) return;
+      for (const key of sectionPreferences[section]) savePreference(key, null);
+      refreshPreferences();
+      if (section === "appearance") {
+        if (backgroundEditor) closeBackgroundEditor();
+        if (backgroundState.background) selectBackground(null);
+        if (backgroundState.strength !== 70) {
+          backgroundStrengthInput.value = 70;
+          backgroundStrengthInput.dispatchEvent(new Event("change"));
+        }
+      }
+      showToast(`${section} settings reset`, "success");
+    });
+  }
 
   socket.on("keywords", (list) => {
     const changed = JSON.stringify(list) !== JSON.stringify(keywords);
@@ -4519,7 +4766,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!chSettingsChannel) return;
     if (chMuteInput.checked) mutedChannels.add(chSettingsChannel);
     else mutedChannels.delete(chSettingsChannel);
-    localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+    saveMutedChannels();
   });
 
   document.querySelector("#ch-settings-form").addEventListener("submit", (e) => {
@@ -4568,7 +4815,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
     if (mutedChannels.delete(from)) {
       mutedChannels.add(to);
-      localStorage.setItem("mutedChannels", JSON.stringify([...mutedChannels]));
+      saveMutedChannels();
     }
     for (const message of renderedHistory) if (message.channel === from) message.channel = to;
     if (!currentDm && !currentPrivate) {
@@ -5391,6 +5638,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   let quickReactions = loadQuickReactions();
+  preferenceRefreshers.push(() => {
+    quickReactions = loadQuickReactions();
+    renderQuickReactionSettings();
+  });
 
   function currentQuickReactions() {
     return quickReactions.map((emoji, index) =>
@@ -5503,8 +5754,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   const quickReactionSlots = document.querySelector("#quick-reactions-slots");
 
   function saveQuickReactions() {
-    if (quickReactions.every((emoji, index) => emoji === defaultQuickReactions[index])) localStorage.removeItem("quickReactions");
-    else localStorage.setItem("quickReactions", JSON.stringify(quickReactions));
+    if (quickReactions.every((emoji, index) => emoji === defaultQuickReactions[index])) savePreference("quickReactions", null);
+    else savePreference("quickReactions", JSON.stringify(quickReactions));
   }
 
   function renderQuickReactionSettings() {

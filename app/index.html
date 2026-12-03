@@ -195,12 +195,16 @@
                 <button type="button" id="settings-close" aria-label="close settings"><i class="ti ti-x" aria-hidden="true"></i></button>
                 <nav id="settings-nav" aria-labelledby="settings-title">
                     <h2 id="settings-title">settings</h2>
+                    <div id="settings-search">
+                        <i class="ti ti-search" aria-hidden="true"></i>
+                        <input type="text" id="settings-search-input" placeholder="search" aria-label="search settings" autocomplete="off" spellcheck="false" />
+                    </div>
+                    <div id="settings-search-results" aria-live="polite" hidden></div>
                     <button type="button" class="settings-nav-item" data-section="profile"><i class="ti ti-id-badge-2" aria-hidden="true"></i><span>profile</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="account"><i class="ti ti-user-cog" aria-hidden="true"></i><span>account</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="appearance"><i class="ti ti-palette" aria-hidden="true"></i><span>appearance</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="chat"><i class="ti ti-message" aria-hidden="true"></i><span>chat</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="notifications"><i class="ti ti-bell" aria-hidden="true"></i><span>notifications</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
-                    <button type="button" class="settings-nav-item" data-section="reactions"><i class="ti ti-mood-smile" aria-hidden="true"></i><span>reactions</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="privacy"><i class="ti ti-lock" aria-hidden="true"></i><span>privacy</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="apps"><i class="ti ti-plug-connected" aria-hidden="true"></i><span>connected apps</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="accessibility"><i class="ti ti-accessible" aria-hidden="true"></i><span>accessibility</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
@@ -344,7 +348,7 @@
                             </div>
                         </section>
                         <section class="settings-section" data-section="appearance" hidden>
-                            <h4 class="settings-subheading settings-subheading-first">theme</h4>
+                            <h4 class="settings-subheading settings-subheading-first" data-search="dark mode light mode">theme</h4>
                             <div id="settings-theme" class="settings-segmented" role="radiogroup" aria-label="theme">
                                 <button type="button" role="radio" data-theme="dark"><i class="ti ti-moon" aria-hidden="true"></i> dark</button>
                                 <button type="button" role="radio" data-theme="light"><i class="ti ti-sun" aria-hidden="true"></i> light</button>
@@ -396,7 +400,9 @@
                                 </label>
                                 <p id="settings-background-hint" class="settings-hint" aria-live="polite"></p>
                             </div>
-                            <h4 class="settings-subheading">text size</h4>
+                            <h4 class="settings-subheading">preview</h4>
+                            <ol id="settings-message-preview" aria-label="message preview"></ol>
+                            <h4 class="settings-subheading" data-search="font">text size</h4>
                             <div id="settings-text-size" class="settings-segmented" role="radiogroup" aria-label="text size">
                                 <button type="button" role="radio" data-value="small">small</button>
                                 <button type="button" role="radio" data-value="default">default</button>
@@ -411,13 +417,16 @@
                             <p class="settings-hint">grouped joins messages sent close together. separate shows every message with its name. compact uses smaller avatars and spacing.</p>
                             <h4 class="settings-subheading">display</h4>
                             <label class="settings-switch-row">
-                                <span class="settings-row-label">24-hour time</span>
+                                <span class="settings-row-label" data-search="clock">24-hour time</span>
                                 <input type="checkbox" role="switch" id="setting-clock24" class="settings-switch" />
                             </label>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">hide tooltips</span>
                                 <input type="checkbox" role="switch" id="setting-tooltips" class="settings-switch" />
                             </label>
+                            <div class="settings-button-row settings-reset-row">
+                                <button type="button" data-reset="appearance"><i class="ti ti-restore" aria-hidden="true"></i> reset appearance settings</button>
+                            </div>
                         </section>
                         <section class="settings-section" data-section="chat" hidden>
                             <h4 class="settings-subheading settings-subheading-first">messages</h4>
@@ -429,12 +438,21 @@
                                 <span class="settings-row-label">show character counter</span>
                                 <input type="checkbox" role="switch" id="setting-char-counter" class="settings-switch" />
                             </label>
+                            <h4 class="settings-subheading">quick reactions</h4>
+                            <p class="settings-hint">shown first when you react to a message. click one to swap it.</p>
+                            <div id="quick-reactions-slots"></div>
+                            <div class="settings-button-row">
+                                <button type="button" id="quick-reactions-reset"><i class="ti ti-restore" aria-hidden="true"></i> reset quick reactions</button>
+                            </div>
                             <h4 class="settings-subheading">media</h4>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">data saver</span>
                                 <input type="checkbox" role="switch" id="setting-data-saver" class="settings-switch" />
                             </label>
                             <p class="settings-hint">images and videos in messages load only when you click them.</p>
+                            <div class="settings-button-row settings-reset-row">
+                                <button type="button" data-reset="chat"><i class="ti ti-restore" aria-hidden="true"></i> reset chat settings</button>
+                            </div>
                         </section>
                         <section class="settings-section" data-section="notifications" hidden>
                             <h4 class="settings-subheading settings-subheading-first">sounds</h4>
@@ -485,13 +503,8 @@
                             <h4 class="settings-subheading">muted channels</h4>
                             <p class="settings-hint">no mention or keyword alerts from these channels.</p>
                             <div id="settings-muted-channels"></div>
-                        </section>
-                        <section class="settings-section" data-section="reactions" hidden>
-                            <h4 class="settings-subheading settings-subheading-first">quick reactions</h4>
-                            <p class="settings-hint">shown first when you react to a message. click one to swap it.</p>
-                            <div id="quick-reactions-slots"></div>
-                            <div class="settings-button-row">
-                                <button type="button" id="quick-reactions-reset"><i class="ti ti-restore" aria-hidden="true"></i> reset to defaults</button>
+                            <div class="settings-button-row settings-reset-row">
+                                <button type="button" data-reset="notifications"><i class="ti ti-restore" aria-hidden="true"></i> reset notifications settings</button>
                             </div>
                         </section>
                         <section class="settings-section" data-section="privacy" hidden>
@@ -559,6 +572,9 @@
                                 <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>move between options in settings</dd></div>
                                 <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>move through the status menu</dd></div>
                             </dl>
+                            <div class="settings-button-row settings-reset-row">
+                                <button type="button" data-reset="accessibility"><i class="ti ti-restore" aria-hidden="true"></i> reset accessibility settings</button>
+                            </div>
                         </section>
                         <section class="settings-section" data-section="about" hidden>
                             <div class="settings-about-card">
