@@ -1,5 +1,5 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
-import { parseFormatting, plainText } from "./formatting.js";
+import { keywordPattern, parseFormatting, plainText } from "./formatting.js";
 localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
@@ -487,7 +487,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     } else if (Notification.permission === "denied") {
       notificationHint.textContent = "notifications are blocked for chat™ in your browser settings.";
     } else {
-      notificationHint.textContent = "for mentions and direct messages while chat™ is in the background.";
+      notificationHint.textContent = "for mentions, keywords and direct messages while chat™ is in the background.";
     }
   }
   updateNotificationHint();
@@ -1099,6 +1099,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   let renderedHistory = []; // for re-render on mode toggle
+  let olderView = false;
+  let missedMessages = 0;
+  let keywords = [];
+  let keywordRegex = null;
   let currentChannel = "main";
   let channelList = ["main"];
   let channelOptions = {};
@@ -1321,6 +1325,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
   function resetConversationUi() {
     closeEditor();
+    setOlderView(false);
     if (searchInput.value.trim()) closeSearch();
     else collapseSearch();
     pinnedMessage = null;
@@ -1513,11 +1518,18 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     applyCharCounter()
   })
 
-  function showToast(message, type = 'info') {
+  function showToast(message, type = 'info', onClick = null) {
     const container = document.querySelector('#toast-container');
-    const toast = document.createElement('div');
+    const toast = document.createElement(onClick ? 'button' : 'div');
     toast.className = `toast ${type}`;
     toast.textContent = message;
+    if (onClick) {
+      toast.type = 'button';
+      toast.addEventListener('click', () => {
+        toast.remove();
+        onClick();
+      });
+    }
     container.appendChild(toast);
 
     setTimeout(() => {
@@ -1525,7 +1537,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       toast.style.transform = 'translateY(10px)';
       toast.style.transition = 'opacity 0.2s, transform 0.2s';
       setTimeout(() => toast.remove(), 200);
-    }, 3000);
+    }, onClick ? 7000 : 3000);
   }
 
   // avatar
@@ -3429,18 +3441,178 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   // message history
   let pendingJump = null;
+  const pageUrl = new URL(window.location.href);
+  let linkedMessage = pageUrl.searchParams.get("message") || sessionStorage.getItem("openMessage");
+  sessionStorage.removeItem("openMessage");
+  if (pageUrl.searchParams.has("message")) {
+    pageUrl.searchParams.delete("message");
+    window.history.replaceState({}, "", pageUrl);
+  }
 
   socket.on("history", (messages) => {
     if (currentDm || currentPrivate || switchingDm) return;
+    setOlderView(false);
     renderHistory(messages);
     socket.emit("getPins");
-    if (pendingJump) {
-      const id = pendingJump;
-      pendingJump = null;
-      if (renderedHistory.some((m) => m.id === id)) requestAnimationFrame(() => jumpToMessage(id));
-      else showToast("that message is too old to jump to", "error");
+    const jump = pendingJump;
+    pendingJump = null;
+    if (jump?.view === viewRequest) finishJump(jump);
+    if (linkedMessage) {
+      const id = linkedMessage;
+      linkedMessage = null;
+      openMessage(id);
     }
   });
+
+  const olderBar = document.querySelector("#older-bar");
+
+  function setOlderView(active) {
+    olderView = active;
+    missedMessages = 0;
+    renderOlderBar();
+  }
+
+  function renderOlderBar() {
+    olderBar.hidden = !olderView;
+    document.querySelector("#older-bar-text").textContent = missedMessages
+      ? `jump to latest (${missedMessages} new)`
+      : "viewing older messages, jump to latest";
+  }
+
+  function arrivedWhileOlder(mine) {
+    if (mine) return showLatest();
+    missedMessages++;
+    renderOlderBar();
+  }
+
+  async function showLatest() {
+    const view = viewRequest;
+    try {
+      const { messages } = currentPrivate
+        ? await dmRequest("pcOpen", { channelId: currentPrivate })
+        : await accountRequest("getLatestMessages");
+      if (view !== viewRequest || !olderView) return;
+      setOlderView(false);
+      closeEditor();
+      renderHistory(messages);
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+  olderBar.addEventListener("click", showLatest);
+
+  function isRendered(id) {
+    return !!document.querySelector(`li[data-id="${CSS.escape(id)}"]`);
+  }
+
+  function finishJump({ id, messages }) {
+    if (isRendered(id)) {
+      requestAnimationFrame(() => jumpToMessage(id));
+      return;
+    }
+    closeEditor();
+    setOlderView(true);
+    renderHistory(messages);
+    atBottom = false;
+    jumpToMessage(id, "auto");
+  }
+
+  async function openMessage(id) {
+    if (!currentDm && !switchingDm && isRendered(id)) {
+      jumpToMessage(id);
+      return;
+    }
+    const view = viewRequest;
+    try {
+      const { channel, privateChannelId, messages } = await accountRequest("getMessageContext", { messageId: id });
+      if (view !== viewRequest) return;
+      const jump = { id, messages };
+      if (privateChannelId) {
+        if (currentPrivate !== privateChannelId || switchingDm) await switchPrivate(privateChannelId);
+        if (currentPrivate === privateChannelId && !switchingDm) finishJump(jump);
+      } else if (currentDm || currentPrivate || switchingDm || currentChannel !== channel) {
+        switchChannel(channel);
+        pendingJump = { ...jump, view: viewRequest };
+      } else finishJump(jump);
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  function linkedMessageId(link) {
+    if (!link.startsWith(`${window.location.origin}/?`)) return null;
+    return new URL(link).searchParams.get("message")?.match(/^[a-f0-9-]{36}/)?.[0] ?? null;
+  }
+
+  function rerenderMessages() {
+    const list = document.querySelector("ul");
+    const stick = atBottom;
+    const offset = list.scrollHeight - list.scrollTop;
+    renderPrivateHistory(renderedHistory);
+    if (stick) scrollToBottom();
+    else {
+      atBottom = false;
+      list.scrollTop = list.scrollHeight - offset;
+    }
+  }
+
+  function alertKeyword(message, key, place, visible) {
+    if (!keywordRegex || !message.text || message.system || message.mine || message.authorBlocked) return;
+    if (isMe(message.handle) || mutedChannels.has(key) || !alertsAllowed()) return;
+    const word = plainText(message.text, " ").match(keywordRegex)?.[0];
+    if (!word) return;
+    const title = `${message.username} said "${word}" in ${place}`;
+    if (notificationPrefs.soundMentions) beep();
+    notifyBackground(title, message.text, () => openMessage(message.id));
+    if (!visible && !document.hidden) showToast(title, "info", () => openMessage(message.id));
+  }
+
+  socket.on("keywordMessage", (message) => alertKeyword(message, message.channel, `#${message.channel}`, false));
+
+  const keywordInput = document.querySelector("#settings-keyword-input");
+  let keywordTimer;
+
+  function saveKeywords() {
+    clearTimeout(keywordTimer);
+    const next = keywordInput.value.split(",").map((word) => word.replace(/\s+/g, " ").trim()).filter((word) => word.length > 1);
+    if (JSON.stringify(next) === JSON.stringify(keywords)) return;
+    accountRequest("setKeywords", { keywords: next }).catch((error) => showToast(error.message, "error"));
+  }
+
+  keywordInput.addEventListener("input", () => {
+    clearTimeout(keywordTimer);
+    keywordTimer = setTimeout(saveKeywords, 800);
+  });
+  keywordInput.addEventListener("change", saveKeywords);
+
+  socket.on("keywords", (list) => {
+    const changed = JSON.stringify(list) !== JSON.stringify(keywords);
+    keywords = list;
+    keywordRegex = keywordPattern(keywords);
+    if (document.activeElement !== keywordInput) keywordInput.value = keywords.join(", ");
+    if (changed && renderedHistory.length) rerenderMessages();
+  });
+
+  function highlightKeywords(root) {
+    if (!keywordRegex) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      if (node.parentElement.closest("a, .mention")) continue;
+      const text = node.data;
+      const parts = [];
+      let index = 0;
+      for (const match of text.matchAll(keywordRegex)) {
+        const mark = document.createElement("mark");
+        mark.className = "keyword";
+        mark.textContent = match[0];
+        parts.push(text.slice(index, match.index), mark);
+        index = match.index + match[0].length;
+      }
+      if (parts.length) node.replaceWith(...parts, text.slice(index));
+    }
+  }
 
   socket.on("authorProfileChanged", (profile) => {
     const matches = (h) => !!h && (h === profile.handle || h === profile.previousHandle);
@@ -3470,13 +3642,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       Object.assign(pinnedMessage, look);
       renderPinnedBar();
     }
-    if (!changed) return;
-    const list = document.querySelector("ul");
-    const stick = atBottom;
-    const offset = list.scrollHeight - list.scrollTop;
-    renderPrivateHistory(renderedHistory);
-    if (stick) scrollToBottom();
-    else list.scrollTop = list.scrollHeight - offset;
+    if (changed) rerenderMessages();
   });
 
   const searchInput = document.querySelector("#message-search-input");
@@ -3621,13 +3787,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function jumpToSearchResult(message) {
     closeSearch();
-    if (currentDm || currentPrivate || switchingDm || message.channel !== currentChannel) {
-      pendingJump = message.id;
-      switchChannel(message.channel);
-      return;
-    }
-    if (renderedHistory.some((m) => m.id === message.id)) jumpToMessage(message.id);
-    else showToast("that message is too old to jump to", "error");
+    openMessage(message.id);
   }
 
   searchInput.addEventListener("input", () => {
@@ -3696,12 +3856,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   document.querySelector("#pinned-bar-jump").addEventListener("click", () => {
-    if (!pinnedMessage) return;
-    if (!renderedHistory.some((m) => m.id === pinnedMessage.id)) {
-      showToast("that message is too old to jump to", "error");
-      return;
-    }
-    jumpToMessage(pinnedMessage.id);
+    if (pinnedMessage) openMessage(pinnedMessage.id);
   });
 
   pinnedUnpin.addEventListener("click", () => {
@@ -3960,6 +4115,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   socket.on("pcHistory", ({ privateChannelId, messages, pins }) => {
     if (privateChannelId !== currentPrivate || switchingDm) return;
+    setOlderView(false);
     renderPrivateHistory(messages);
     pinnedMessage = pins.at(-1) ?? null;
     renderPinnedBar();
@@ -3968,7 +4124,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("pcMessage", (message) => {
     const id = message.privateChannelId;
     if (id === currentPrivate && !switchingDm) {
-      if (!renderedHistory.some(m => m.id === message.id)) {
+      if (olderView) arrivedWhileOlder(message.mine);
+      else if (!renderedHistory.some(m => m.id === message.id)) {
         renderedHistory.push(message);
         renderMessage(message);
       }
@@ -3987,7 +4144,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!message.mine && !message.authorBlocked && message.mentions?.some((m) => m.toLowerCase() === handle) && !mutedChannels.has(`pc:${id}`)) {
       if (notificationPrefs.soundMentions && alertsAllowed()) beep();
       const name = privateChannels.find(c => c.id === id)?.name || "a private channel";
-      notifyBackground(`${message.username} mentioned you in ${name}`, message.text, () => switchPrivate(id));
+      notifyBackground(`${message.username} mentioned you in ${name}`, message.text, () => openMessage(message.id));
+    } else {
+      alertKeyword(message, `pc:${id}`, privateChannels.find(c => c.id === id)?.name || "a private channel", id === currentPrivate && !olderView);
     }
   });
 
@@ -4840,17 +4999,23 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("message", (data) => {
     if (currentDm || currentPrivate) {
       if (!isMe(data.handle) && !isSystemMessage(data)) markChannelUnread(data.channel || currentChannel);
+      alertKeyword(data, data.channel || currentChannel, `#${data.channel || currentChannel}`, false);
       return;
     }
     // ignore stray messages from another channel (race during a switch)
     if (switchingDm) return;
     if (data.channel && data.channel !== currentChannel) return;
     if (isSystemMessage(data)) return;
-    renderedHistory.push(data);
-    renderMessage(data);
+    if (olderView) arrivedWhileOlder(isMe(data.handle));
+    else {
+      renderedHistory.push(data);
+      renderMessage(data);
+    }
     if (data.mentions?.some((m) => m.toLowerCase() === handle) && !mutedChannels.has(data.channel || currentChannel)) {
       if (notificationPrefs.soundMentions && alertsAllowed()) beep();
-      notifyBackground(`${data.username} mentioned you in #${data.channel || currentChannel}`, data.text);
+      notifyBackground(`${data.username} mentioned you in #${data.channel || currentChannel}`, data.text, () => openMessage(data.id));
+    } else {
+      alertKeyword(data, data.channel || currentChannel, `#${data.channel || currentChannel}`, !olderView);
     }
     if (document.hidden) {
       unread++;
@@ -5022,10 +5187,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (stick) scrollToBottom();
   }
 
-  function jumpToMessage(id) {
-    const li = document.querySelector(`li[data-id="${id}"]`);
+  function jumpToMessage(id, behavior = "smooth") {
+    const li = document.querySelector(`li[data-id="${CSS.escape(id)}"]`);
     if (!li) return;
-    li.scrollIntoView({ behavior: "smooth", block: "center" });
+    li.scrollIntoView({ behavior, block: "center" });
     li.classList.add("msg-flash");
     setTimeout(() => li.classList.remove("msg-flash"), 1200);
   }
@@ -5099,7 +5264,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
     ref.addEventListener("click", (e) => {
       e.stopPropagation();
-      jumpToMessage(rt.id);
+      if (currentDm || rt.deleted || rt.hidden) jumpToMessage(rt.id);
+      else openMessage(rt.id);
     });
     return ref;
   }
@@ -5450,6 +5616,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const text = document.createElement("span");
     text.className = "msg-text";
     text.appendChild(renderFormatting(parseFormatting(data.text), flags[color] ? null : color, data.time));
+    highlightKeywords(text);
     return text;
   }
 
@@ -5741,6 +5908,18 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       openReactionPicker(li, (emoji) => reactTo(message.id, emoji));
     };
 
+    const linkBtn = document.querySelector("#ctx-link-btn");
+    linkBtn.style.display = currentDm || message.conversationId || message.system ? "none" : "";
+    linkBtn.onclick = async () => {
+      menu.classList.remove("open");
+      try {
+        await navigator.clipboard.writeText(`${window.location.origin}/?message=${message.id}`);
+        showToast("link copied", "success");
+      } catch {
+        showToast("couldn't copy the link", "error");
+      }
+    };
+
     const reportBtn = document.querySelector("#ctx-report-btn");
     const canReport = !message.system && (message.conversationId || message.privateChannelId ? !message.mine : message.username?.toLowerCase() !== username?.toLowerCase());
     reportBtn.style.display = canReport ? "" : "none";
@@ -5983,7 +6162,22 @@ socket.on("messageDeleted", (messageId) => {
 
     for (const part of parts) {
       if (!part) continue;
-      if (/^(https?:\/\/|\/dm\/files\/)/.test(part)) {
+      if (linkedMessageId(part)) {
+        const a = document.createElement("a");
+        a.href = part;
+        a.className = "message-link";
+        const icon = document.createElement("i");
+        icon.className = "ti ti-message";
+        icon.setAttribute("aria-hidden", "true");
+        a.append(icon, "view message");
+        a.addEventListener("click", (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openMessage(linkedMessageId(part));
+        });
+        fragment.appendChild(a);
+      } else if (/^(https?:\/\/|\/dm\/files\/)/.test(part)) {
         if (videoExtensions.test(part)) {
           const a = document.createElement("a");
           a.href = part;
@@ -6593,6 +6787,7 @@ socket.on("messageDeleted", (messageId) => {
 
   // clear chat command
   socket.on("clear", () => {
+    setOlderView(false);
     document.querySelector("ul").innerHTML = "";
     renderEmptyState();
   });

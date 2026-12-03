@@ -112,9 +112,16 @@ export function parseFormatting(text) {
   return stack[0].children;
 }
 
-export function plainText(text) {
+export function plainText(text, spoiler = "[spoiler]") {
   const flat = (nodes) => nodes.map((node) =>
-    node.type === "spoiler" ? "[spoiler]" : node.children ? flat(node.children)
+    node.type === "spoiler" ? spoiler : node.children ? flat(node.children)
       : node.type === "block" ? `${node.text}\n` : node.text).join("");
   return flat(parseFormatting(text || ""));
+}
+
+export function keywordPattern(keywords) {
+  if (!keywords.length) return null;
+  const words = [...keywords].sort((a, b) => b.length - a.length)
+    .map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&").replace(/\s+/g, "\\s+"));
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
 }

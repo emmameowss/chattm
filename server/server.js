@@ -41,6 +41,9 @@ import {
   deleteMessage,
   clearMessages,
   getMessageById,
+  getMessagesAround,
+  getKeywords,
+  setKeywords,
   editMessageText,
   setMessagePinned,
   getPinnedMessages,
@@ -1504,10 +1507,14 @@ async function deliverChannelMessage(sender, data, destination, { via = null } =
   message.mentions = mentionsFor(data.text, destination);
   addMessage(message);
   const stored = getMessageById(message.id);
+  const searchable = (stored.text ?? "").replace(/\s+/g, " ").toLowerCase();
   for (const recipient of io.sockets.sockets.values()) {
     if (recipient.currentChannel !== destination) {
       if (recipient.userEmail && recipient.userEmail !== sender.email && !dmStore.hasBlock(recipient.userEmail, sender.email)) {
         recipient.emit("channelActivity", destination);
+        if (recipient.currentChannel && recipient.keywords?.some((keyword) => searchable.includes(keyword.toLowerCase()))) {
+          recipient.emit("keywordMessage", channelMessageFor(stored, recipient.userEmail));
+        }
       }
       continue;
     }
@@ -2590,6 +2597,8 @@ io.on("connection", (socket) => {
   );
   socket.emit("channelTopics", channelTopics());
   socket.emit("channelSettings", channelSettings());
+  socket.keywords = getKeywords(socket.userEmail);
+  socket.emit("keywords", socket.keywords);
   // strip ownerEmail before sending history to client
   socket.emit(
     "history",
@@ -2768,6 +2777,35 @@ io.on("connection", (socket) => {
     setUserSettings(socket.userEmail, next);
     return { settings: next };
   });
+
+  ackHandler("setKeywords", ({ keywords }) => {
+    if (!Array.isArray(keywords) || keywords.some((keyword) => typeof keyword !== "string")) throw accountError("invalid keywords");
+    const unique = new Map(keywords.map((keyword) => keyword.replace(/\s+/g, " ").trim()).map((keyword) => [keyword.toLowerCase(), keyword]));
+    const next = [...unique.values()];
+    if (next.length > 20) throw accountError("you can have up to 20 keywords");
+    if (next.some((keyword) => keyword.length < 2 || keyword.length > 40)) throw accountError("keywords need to be 2 to 40 characters");
+    setKeywords(socket.userEmail, next);
+    forEachUserSocket(socket.userEmail, (s) => {
+      s.keywords = next;
+      s.emit("keywords", next);
+    });
+    return {};
+  });
+
+  ackHandler("getMessageContext", ({ messageId }) => {
+    const target = typeof messageId === "string" ? getMessageById(messageId) : null;
+    if (!target) {
+      const context = typeof messageId === "string" ? privateChannels.contextFor(socket.userEmail, messageId) : null;
+      if (!context) throw accountError("message not found");
+      return context;
+    }
+    if (!channelExists(target.channel) || !channelMessageFor(target, socket.userEmail)) throw accountError("message not found");
+    return {
+      channel: target.channel,
+      messages: getMessagesAround(messageId).map((message) => channelMessageFor(message, socket.userEmail)).filter(Boolean),
+    };
+  });
+  ackHandler("getLatestMessages", () => ({ messages: channelHistoryFor(socket.currentChannel, socket.userEmail) }));
 
   const backgroundState = () => ({ settings: getBackgroundSettings(socket.userEmail) });
   const backgroundError = (fn) => {
@@ -3058,9 +3096,8 @@ io.on("connection", (socket) => {
 
   socket.on("deleteMessage", (messageId) => {
     if (socket.currentDm || !socket.currentChannel) return;
-    const history = getHistory(socket.currentChannel);
-    const msg = history.find((m) => m.id === messageId);
-    if (!msg) {
+    const msg = typeof messageId === "string" ? getMessageById(messageId) : null;
+    if (!msg || msg.channel !== socket.currentChannel) {
       if (["mod", "admin", "owner"].includes(socket.userRole)) {
         recordStaffAction(socket, "deletemessage", {
           target: "message",

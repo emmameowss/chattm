@@ -223,6 +223,16 @@ export function createPrivateChannelStore(database) {
     history: (channelId, limit = 100) => database.prepare(`SELECT * FROM (
       SELECT rowid AS seq, * FROM pc_messages WHERE channel_id = ? AND deleted = 0 ORDER BY time DESC, rowid DESC LIMIT ?
     ) ORDER BY time, seq`).all(channelId, limit).map(message),
+    around(id, size = 40) {
+      const target = database.prepare("SELECT rowid AS seq, channel_id, time FROM pc_messages WHERE id = ? AND deleted = 0").get(id);
+      if (!target) return [];
+      const { channel_id: channelId, time, seq } = target;
+      const before = database.prepare(`SELECT * FROM pc_messages WHERE channel_id = ? AND deleted = 0
+        AND (time, rowid) < (?, ?) ORDER BY time DESC, rowid DESC LIMIT ?`).all(channelId, time, seq, size).reverse();
+      const after = database.prepare(`SELECT * FROM pc_messages WHERE channel_id = ? AND deleted = 0
+        AND (time, rowid) >= (?, ?) ORDER BY time, rowid LIMIT ?`).all(channelId, time, seq, size + 1);
+      return [...before, ...after].map(message);
+    },
     editMessage(id, text, now) {
       const row = rawMessage(id);
       if (!row || row.deleted) return;
@@ -828,6 +838,13 @@ export function createPrivateChannelService(deps) {
     send: (email, payload, options) => send(email, payload, options),
   };
 
+  function contextFor(email, messageId) {
+    const message = store.getMessage(messageId);
+    if (!message || !store.getMember(message.channelId, email)) return null;
+    const messages = store.around(messageId).map(found => publicMessage(found, email));
+    return messages.length ? { privateChannelId: message.channelId, messages } : null;
+  }
+
   return {
     attach,
     joinRooms,
@@ -839,6 +856,7 @@ export function createPrivateChannelService(deps) {
     removeEverywhere,
     reportEvidence,
     exportFor,
+    contextFor,
     api,
   };
 }

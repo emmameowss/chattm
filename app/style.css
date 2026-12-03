@@ -7502,6 +7502,56 @@ li.msg-pinned::before {
     outline-offset: 1px;
 }
 
+mark.keyword {
+    padding: 0 2px;
+    background: var(--pink-dim);
+    color: var(--pink);
+    border-radius: 3px;
+}
+
+.message-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    background: var(--pink-dim);
+    border-radius: 4px;
+}
+
+#older-bar {
+    flex-shrink: 0;
+    width: 100%;
+    height: 32px;
+    justify-content: center;
+    gap: 6px;
+    background: var(--pink-dim);
+    border: none;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--pink);
+    font-size: 12px;
+}
+
+#older-bar[hidden] {
+    display: none;
+}
+
+#older-bar:not([hidden]) ~ #composer-wrap #char-counter {
+    margin-bottom: 32px;
+}
+
+button.toast {
+    height: auto;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+}
+
+#settings-keyword-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
 .msg-content .msg-edited {
     display: inline-block;
     margin-left: 6px;

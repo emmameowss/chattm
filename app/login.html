@@ -75,6 +75,9 @@
                     history.replaceState({}, "", location.pathname + location.search);
                 }
 
+                const linkedMessage = new URLSearchParams(location.search).get("message");
+                if (linkedMessage) sessionStorage.setItem("openMessage", linkedMessage);
+
                 const clerkError = document.getElementById("clerk-error");
                 function showClerkError(msg) {
                     clerkError.textContent = msg;

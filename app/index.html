@@ -138,6 +138,7 @@
                     <span id="dm-block-status" role="status"></span>
                 </div>
                 <ul></ul>
+                <button type="button" id="older-bar" hidden><span id="older-bar-text"></span><i class="ti ti-arrow-down" aria-hidden="true"></i></button>
                 <div id="composer-wrap">
                     <div id="bottom-hints">
                         <p id="command-suggestion" style="display: none"></p>
@@ -438,7 +439,7 @@
                         <section class="settings-section" data-section="notifications" hidden>
                             <h4 class="settings-subheading settings-subheading-first">sounds</h4>
                             <label class="settings-switch-row">
-                                <span class="settings-row-label">mention sound</span>
+                                <span class="settings-row-label">mention and keyword sound</span>
                                 <input type="checkbox" role="switch" id="setting-sound-mentions" class="settings-switch" />
                             </label>
                             <label class="settings-switch-row">
@@ -468,7 +469,10 @@
                                 <span class="settings-row-label">browser notifications</span>
                                 <input type="checkbox" role="switch" id="setting-browser-notifications" class="settings-switch" />
                             </label>
-                            <p id="settings-notification-hint" class="settings-hint">for mentions and direct messages while chat™ is in the background.</p>
+                            <p id="settings-notification-hint" class="settings-hint">for mentions, keywords and direct messages while chat™ is in the background.</p>
+                            <h4 class="settings-subheading">keyword alerts</h4>
+                            <p class="settings-hint">get an alert when someone says one of these words or phrases. separate them with commas. only you can see this list.</p>
+                            <input type="text" id="settings-keyword-input" placeholder="pizza, ice cream" aria-label="keywords, separated by commas" autocomplete="off" />
                             <h4 class="settings-subheading">quiet hours</h4>
                             <label class="settings-switch-row">
                                 <span class="settings-row-label">pause sounds and notifications</span>
@@ -479,7 +483,7 @@
                                 <label><span class="settings-field-label">to</span><input type="time" id="setting-quiet-end" /></label>
                             </div>
                             <h4 class="settings-subheading">muted channels</h4>
-                            <p class="settings-hint">no mention sound or notification from these channels.</p>
+                            <p class="settings-hint">no mention or keyword alerts from these channels.</p>
                             <div id="settings-muted-channels"></div>
                         </section>
                         <section class="settings-section" data-section="reactions" hidden>
@@ -748,6 +752,9 @@
             </button>
             <button type="button" id="ctx-react-btn">
                 <i class="ti ti-mood-plus"></i> add reaction
+            </button>
+            <button type="button" id="ctx-link-btn">
+                <i class="ti ti-link"></i> copy link
             </button>
             <button type="button" id="ctx-edit-btn">
                 <i class="ti ti-pencil"></i> edit message

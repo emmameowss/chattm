@@ -285,6 +285,9 @@ try {
   db.exec("ALTER TABLE user_settings ADD COLUMN saved_backgrounds TEXT");
 } catch {}
 try {
+  db.exec("ALTER TABLE user_settings ADD COLUMN keywords TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
 } catch {}
 try {
@@ -875,6 +878,17 @@ export function deleteChannel(name) {
 export function getMessageById(id) {
   const row = stmts.getMessageById.get(id);
   return row ? mapMessageRow(row) : null;
+}
+
+export function getMessagesAround(id, size = 40) {
+  const target = db.prepare("SELECT rowid AS seq, channel, time FROM messages WHERE id = ?").get(id);
+  if (!target) return [];
+  const { channel, time, seq } = target;
+  const before = db.prepare(`SELECT id FROM messages WHERE channel = ? AND (time, rowid) < (?, ?)
+    ORDER BY time DESC, rowid DESC LIMIT ?`).all(channel, time, seq, size).reverse();
+  const after = db.prepare(`SELECT id FROM messages WHERE channel = ? AND (time, rowid) > (?, ?)
+    ORDER BY time, rowid LIMIT ?`).all(channel, time, seq, size);
+  return [...before, { id }, ...after].map(row => ({ ...getMessageById(row.id), reactions: getMessageReactions(row.id) }));
 }
 
 export function editMessageText(id, text, mentions, editorEmail) {
@@ -2023,6 +2037,17 @@ export function setBackgroundStrength(email, strength) {
 export function setSavedBackgrounds(email, saved) {
   db.prepare(`INSERT INTO user_settings (email, saved_backgrounds) VALUES (?, ?)
     ON CONFLICT(email) DO UPDATE SET saved_backgrounds = excluded.saved_backgrounds`).run(email, JSON.stringify(saved));
+}
+
+export function getKeywords(email) {
+  const row = db.prepare("SELECT keywords FROM user_settings WHERE email = ?").get(email);
+  const keywords = parseJsonColumn(row?.keywords, []);
+  return Array.isArray(keywords) ? keywords : [];
+}
+
+export function setKeywords(email, keywords) {
+  db.prepare(`INSERT INTO user_settings (email, keywords) VALUES (?, ?)
+    ON CONFLICT(email) DO UPDATE SET keywords = excluded.keywords`).run(email, JSON.stringify(keywords));
 }
 
 export function setBadgeDisplay(email, display) {
