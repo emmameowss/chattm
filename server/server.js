@@ -1567,7 +1567,7 @@ function channelMessageFor(message, email) {
     if (original?.ownerEmail && dmStore.hasBlock(email, original.ownerEmail)) {
       result.replyTo = { id: result.replyTo.id, authorBlocked: true, username: "blocked", hidden: true };
     } else if (original?.ownerEmail && !original.system) {
-      result.replyTo = { ...result.replyTo, ...authorLook(original.ownerEmail) };
+      result.replyTo = { ...result.replyTo, ...authorLook(original.ownerEmail), poll: !!getPoll(original.id) };
     }
   }
   return result;

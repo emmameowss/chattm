@@ -1379,6 +1379,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     input.disabled = !!disabled;
     document.querySelector('#message-form button[type="submit"]').disabled = !!disabled || slowmodeRemaining() > 0;
     document.querySelector("#attach-btn").disabled = !!disabled;
+    const pollBtn = document.querySelector("#poll-btn");
+    pollBtn.hidden = !!(currentDm || currentPrivate);
+    pollBtn.disabled = !!disabled || slowmodeRemaining() > 0;
     renderSlowmodeCountdown();
   }
 
@@ -3991,7 +3994,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!word) return;
     const title = `${message.username} said "${word}" in ${place}`;
     if (notificationPrefs.soundMentions) beep();
-    notifyBackground(title, message.text, () => openMessage(message.id));
+    notifyBackground(title, message.poll ? `📊 ${message.text}` : message.text, () => openMessage(message.id));
     if (!visible && !document.hidden) showToast(title, "info", () => openMessage(message.id));
   }
 
@@ -4313,7 +4316,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const shown = message.isToken ? "owner" : message.redVerified ? "red" : message.verified ? "verified" : null;
     const badge = makeVerificationBadge(shown, 12);
     if (badge) name.after(badge);
-    const text = message.text ? plainText(message.text).replace(/\s+/g, " ").trim() : "sent an attachment";
+    const plain = message.text ? plainText(message.text).replace(/\s+/g, " ").trim() : "sent an attachment";
+    const text = message.poll ? `📊 ${plain}` : plain;
     document.querySelector("#pinned-bar-text").textContent = text;
     document.querySelector("#pinned-bar-jump").title = `${message.username}: ${text}`;
     pinnedUnpin.hidden = currentPrivate ? !canPrivate("pin") : !["mod", "admin", "owner"].includes(role);
@@ -5639,6 +5643,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   function canEditMessage(message) {
+    if (message.poll) return false;
     if (currentPrivate) return !message.system && message.mine;
     return !currentDm && !message.conversationId && !message.system && !!handle &&
       message.handle === handle;
@@ -5736,7 +5741,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
       const snippet = document.createElement("span");
       snippet.className = "reply-ref-snippet";
-      const text = rt.text ? plainText(rt.text).replace(/\s+/g, " ").trim() : "";
+      const text = rt.text ? `${rt.poll ? "📊 " : ""}${plainText(rt.text).replace(/\s+/g, " ").trim()}` : "";
       snippet.textContent = rt.hidden ? "message hidden" : text
         ? text.length > 60
           ? text.slice(0, 60) + "…"
@@ -6033,6 +6038,98 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("emoji", renderQuickReactionSettings);
   socket.on("emojiUpdate", renderQuickReactionSettings);
 
+  socket.on("pollUpdate", ({ messageId, poll }) => {
+    if (currentDm || currentPrivate || switchingDm || !poll) return;
+    const message = renderedHistory.find((m) => m.id === messageId);
+    if (message) message.poll = poll;
+    if (pinnedMessage?.id === messageId) pinnedMessage.poll = poll;
+    const card = document.querySelector(`li[data-id="${CSS.escape(messageId)}"] .msg-poll`);
+    if (!card || !message) return;
+    const stick = atBottom;
+    card.replaceWith(buildPoll(message, nameColorFor(message.color, message.username, message.handle)));
+    if (stick) scrollToBottom();
+  });
+
+  const pollDialog = document.querySelector("#poll-dialog");
+  const pollOptionsEl = document.querySelector("#poll-options");
+  const pollErrorEl = document.querySelector("#poll-error");
+
+  function addPollOption(value = "") {
+    const row = document.createElement("div");
+    row.className = "poll-form-option";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 80;
+    input.autocomplete = "off";
+    input.value = value;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "poll-form-remove";
+    remove.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+    remove.addEventListener("click", () => {
+      row.remove();
+      syncPollOptions();
+      pollOptionsEl.querySelector("input")?.focus();
+    });
+    row.append(input, remove);
+    pollOptionsEl.appendChild(row);
+    syncPollOptions();
+    return input;
+  }
+
+  function syncPollOptions() {
+    const rows = [...pollOptionsEl.children];
+    rows.forEach((row, i) => {
+      row.querySelector("input").placeholder = `option ${i + 1}`;
+      row.querySelector("input").setAttribute("aria-label", `option ${i + 1}`);
+      row.querySelector("button").setAttribute("aria-label", `remove option ${i + 1}`);
+      row.querySelector("button").hidden = rows.length <= 2;
+    });
+    document.querySelector("#poll-add-option").hidden = rows.length >= 10;
+  }
+
+  function openPollDialog() {
+    if (currentDm || currentPrivate) return;
+    document.querySelector("#poll-form").reset();
+    pollOptionsEl.replaceChildren();
+    addPollOption();
+    addPollOption();
+    pollErrorEl.hidden = true;
+    document.querySelector("#poll-dialog-summary").textContent = `posting in #${currentChannel}`;
+    if (!pollDialog.open) pollDialog.showModal();
+    document.querySelector("#poll-question").focus();
+  }
+
+  document.querySelector("#poll-btn").addEventListener("click", openPollDialog);
+  document.querySelector("#poll-dialog-close").addEventListener("click", () => pollDialog.close());
+  document.querySelector("#poll-cancel").addEventListener("click", () => pollDialog.close());
+  document.querySelector("#poll-add-option").addEventListener("click", () => addPollOption().focus());
+  document.querySelector("#poll-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (currentDm || currentPrivate) return pollDialog.close();
+    const submit = document.querySelector("#poll-submit");
+    const channel = currentChannel;
+    const payload = {
+      channel,
+      question: document.querySelector("#poll-question").value,
+      options: [...pollOptionsEl.querySelectorAll("input")].map((input) => input.value),
+      duration: Number(document.querySelector("#poll-duration").value),
+      anonymous: document.querySelector("#poll-anonymous").checked,
+    };
+    submit.disabled = true;
+    pollErrorEl.hidden = true;
+    socket.emit("createPoll", payload, (result) => {
+      submit.disabled = false;
+      if (result?.error) {
+        pollErrorEl.textContent = result.error;
+        pollErrorEl.hidden = false;
+        return;
+      }
+      pollDialog.close();
+      if (channelSlowmode(channel) && !skipsSlowmode()) startSlowmodeWait(channel, channelSlowmode(channel));
+    });
+  });
+
   socket.on("slowmodeWait", (seconds) => {
     if (Number.isFinite(seconds) && seconds > 0 && !currentDm && !currentPrivate) startSlowmodeWait(currentChannel, seconds);
   });
@@ -6113,6 +6210,94 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     return text;
   }
 
+  function pollTimeLeft(endsAt) {
+    const minutes = Math.ceil((endsAt - Date.now()) / 60000);
+    if (minutes <= 1) return "ends in <1m";
+    if (minutes < 60) return `ends in ${minutes}m`;
+    if (minutes < 48 * 60) return `ends in ${Math.round(minutes / 60)}h`;
+    return `ends in ${Math.round(minutes / 1440)}d`;
+  }
+
+  function buildPoll(data, color) {
+    const poll = data.poll;
+    const card = document.createElement("div");
+    card.className = "msg-poll" + (poll.ended ? " ended" : "");
+    card.dataset.endsAt = poll.endsAt;
+    const question = document.createElement("div");
+    question.className = "poll-question";
+    const icon = document.createElement("i");
+    icon.className = "ti ti-chart-bar";
+    icon.setAttribute("aria-hidden", "true");
+    question.append(icon, renderFormatting(parseFormatting(data.text || ""), flags[color] ? null : color, data.time));
+    card.appendChild(question);
+    const top = Math.max(0, ...poll.options.map((o) => o.count));
+    const list = document.createElement("div");
+    list.className = "poll-options";
+    for (const option of poll.options) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "poll-option";
+      const mine = poll.myVote === option.position;
+      row.classList.toggle("mine", mine);
+      row.classList.toggle("winner", poll.ended && top > 0 && option.count === top);
+      row.disabled = poll.ended;
+      row.setAttribute("aria-pressed", String(mine));
+      const percent = poll.total ? Math.round((option.count / poll.total) * 100) : 0;
+      row.style.setProperty("--poll-fill", `${percent}%`);
+      if (option.voters?.length) {
+        row.title = option.voters.join(", ") + (option.count > option.voters.length ? ` and ${option.count - option.voters.length} more` : "");
+      }
+      const label = document.createElement("span");
+      label.className = "poll-option-text";
+      label.appendChild(renderFormatting(parseFormatting(option.text), null, data.time));
+      const count = document.createElement("span");
+      count.className = "poll-option-count";
+      count.textContent = `${option.count} · ${percent}%`;
+      row.append(label, count);
+      row.addEventListener("click", (e) => {
+        e.stopPropagation();
+        socket.emit("votePoll", { messageId: data.id, position: mine ? null : option.position }, (result) => {
+          if (result?.error) showToast(result.error, "error");
+        });
+      });
+      list.appendChild(row);
+    }
+    card.appendChild(list);
+    const meta = document.createElement("div");
+    meta.className = "poll-meta";
+    const status = document.createElement("span");
+    status.className = "poll-status";
+    status.textContent = [poll.anonymous ? "anonymous" : null, poll.ended ? "ended" : pollTimeLeft(poll.endsAt),
+      `${poll.total} ${poll.total === 1 ? "vote" : "votes"}`].filter(Boolean).join(" · ");
+    meta.appendChild(status);
+    if (!poll.ended && (poll.mine || ["mod", "admin", "owner"].includes(role))) {
+      const end = document.createElement("button");
+      end.type = "button";
+      end.className = "poll-end";
+      end.textContent = "end poll";
+      end.addEventListener("click", (e) => {
+        e.stopPropagation();
+        socket.emit("endPoll", { messageId: data.id }, (result) => {
+          if (result?.error) showToast(result.error, "error");
+        });
+      });
+      meta.appendChild(end);
+    }
+    card.appendChild(meta);
+    return card;
+  }
+
+  setInterval(() => {
+    for (const card of document.querySelectorAll(".msg-poll:not(.ended)")) {
+      const status = card.querySelector(".poll-status");
+      const message = renderedHistory.find((m) => m.id === card.closest("li")?.dataset.id);
+      if (status && message?.poll) {
+        status.textContent = [message.poll.anonymous ? "anonymous" : null, pollTimeLeft(message.poll.endsAt),
+          `${message.poll.total} ${message.poll.total === 1 ? "vote" : "votes"}`].filter(Boolean).join(" · ");
+      }
+    }
+  }, 60000);
+
   function renderFormatting(nodes, color, time) {
     const fragment = document.createDocumentFragment();
     const tags = { bold: "strong", italic: "em", strike: "s", code: "code", block: "code", spoiler: "span" };
@@ -6167,7 +6352,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function buildMsgContent(data, color) {
     const content = document.createElement("div");
     content.className = "msg-content";
-    if (data.text) content.appendChild(buildMsgText(data, color));
+    if (data.poll) content.appendChild(buildPoll(data, color));
+    else if (data.text) content.appendChild(buildMsgText(data, color));
     if (data.image) {
       const videoExtensions = /\.(mp4|mov|avi|webm|mkv|flv|wmv|m4v)(\?.*)?$/i
       const isVideo = videoExtensions.test(data.image)

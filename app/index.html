@@ -166,6 +166,9 @@
                         <button type="button" id="attach-btn">
                             <i class="ti ti-paperclip"></i>
                         </button>
+                        <button type="button" id="poll-btn" aria-label="create poll">
+                            <i class="ti ti-chart-bar"></i>
+                        </button>
                         <button type="button" id="emoji-btn">
                             <i class="ti ti-mood-smile"></i>
                         </button>
@@ -911,6 +914,32 @@
                 </select>
                 <p id="status-error" class="status-error" role="alert" hidden></p>
                 <div class="report-dialog-footer"><button type="button" id="status-clear">clear status</button><div><button type="button" id="status-cancel">cancel</button><button type="submit" id="status-save">save</button></div></div>
+            </form>
+        </dialog>
+        <dialog id="poll-dialog" class="report-dialog" aria-labelledby="poll-dialog-title">
+            <form id="poll-form">
+                <header class="report-dialog-header">
+                    <div><h2 id="poll-dialog-title">new poll</h2><p id="poll-dialog-summary"></p></div>
+                    <button type="button" id="poll-dialog-close" aria-label="close poll form"><i class="ti ti-x"></i></button>
+                </header>
+                <label for="poll-question">question</label>
+                <input type="text" id="poll-question" maxlength="200" autocomplete="off" placeholder="ask something" required />
+                <span class="poll-form-label" id="poll-options-label">options</span>
+                <div id="poll-options" role="group" aria-labelledby="poll-options-label"></div>
+                <button type="button" id="poll-add-option"><i class="ti ti-plus" aria-hidden="true"></i> add option</button>
+                <label for="poll-duration">ends in</label>
+                <select id="poll-duration">
+                    <option value="3600000">1 hour</option>
+                    <option value="86400000">1 day</option>
+                    <option value="259200000">3 days</option>
+                    <option value="604800000">1 week</option>
+                </select>
+                <label class="settings-switch-row">
+                    <span class="settings-row-label">anonymous</span>
+                    <input type="checkbox" role="switch" id="poll-anonymous" class="settings-switch" />
+                </label>
+                <p id="poll-error" class="status-error" role="alert" hidden></p>
+                <div class="report-dialog-footer"><span>anonymous polls only show vote counts, to everyone.</span><div><button type="button" id="poll-cancel">cancel</button><button type="submit" id="poll-submit">post</button></div></div>
             </form>
         </dialog>
         <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-dialog-title">
