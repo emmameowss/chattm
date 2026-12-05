@@ -5034,7 +5034,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("channelSettings", (settings) => {
     channelOptions = settings && typeof settings === "object" ? settings : {};
     renderChannelSettings();
-    renderChannelHeader();
+    if (channelTopicForm.hidden) renderChannelHeader();
     updateComposer();
     if (!currentDm && !currentPrivate) renderEmptyState();
   });
@@ -5325,6 +5325,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const file = fileInput.files[0];
     const text = textInput.value;
     if (!text.trim() && !file) return;
+    if (slowmodeRemaining() > 0 && !text.startsWith("/")) return;
     const destination = { conversationId: currentDm, channel: currentChannel, privateChannelId: currentPrivate };
     const replyTo = replyingTo?.id || null;
     sendPending = true;
@@ -5555,7 +5556,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!li) return;
     const color = nameColorFor(message.color, message.username, message.handle);
     const content = li.querySelector(".msg-content");
-    if (content) {
+    if (content && !content.querySelector(":scope > .msg-poll")) {
       const oldText = content.querySelector(":scope > .msg-text");
       const newText = message.text ? buildMsgText(message, color) : null;
       if (oldText && newText) oldText.replaceWith(newText);
@@ -6091,6 +6092,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function openPollDialog() {
     if (currentDm || currentPrivate) return;
     document.querySelector("#poll-form").reset();
+    document.querySelector("#poll-submit").disabled = false;
     pollOptionsEl.replaceChildren();
     addPollOption();
     addPollOption();
@@ -6249,7 +6251,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       }
       const label = document.createElement("span");
       label.className = "poll-option-text";
-      label.appendChild(renderFormatting(parseFormatting(option.text), null, data.time));
+      for (const part of option.text.split(/(:[a-z0-9_-]+:)/)) {
+        if (!part) continue;
+        label.appendChild(/^:[a-z0-9_-]+:$/.test(part) ? functioninglinks(part, null, data.time) : document.createTextNode(part));
+      }
       const count = document.createElement("span");
       count.className = "poll-option-count";
       count.textContent = `${option.count} · ${percent}%`;

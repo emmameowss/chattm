@@ -1468,6 +1468,7 @@ function cleanPollFields(payload) {
   const options = payload.options.map((o) => (typeof o === "string" ? o.trim() : "")).filter(Boolean);
   if (options.length < 2 || options.length > 10 || options.length !== payload.options.length) throw actionError("a poll needs 2 to 10 options");
   if (options.some((o) => o.length > 80)) throw actionError("options can be up to 80 characters");
+  if (options.some((o) => /https?:\/\/|\/dm\/files\//i.test(o))) throw actionError("options can't contain links");
   if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) throw actionError("options must be different");
   if (!POLL_DURATIONS.includes(payload.duration)) throw actionError("choose when the poll ends");
   return { question, options, duration: payload.duration, anonymous: payload.anonymous === true };
