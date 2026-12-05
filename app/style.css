@@ -8640,8 +8640,13 @@ html.pane-resizing * {
 }
 
 #poll-add-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     align-self: flex-start;
     padding: 6px 10px;
+    line-height: 1;
     border: 1px dashed var(--border);
     border-radius: 8px;
     background: none;
