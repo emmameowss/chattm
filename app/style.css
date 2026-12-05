@@ -6698,13 +6698,6 @@ body.admin-page::after {
         display: none;
     }
 
-    #emoji-picker {
-        bottom: calc(68px + var(--composer-growth, 0px));
-        left: 12px;
-        grid-template-columns: repeat(6, 36px);
-        max-width: calc(100vw - 24px);
-    }
-
     #my-emoji-panel {
         bottom: calc(68px + var(--composer-growth, 0px));
         left: 12px;

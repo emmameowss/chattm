@@ -2,11 +2,14 @@ export const phone = window.matchMedia("(max-width: 600px)");
 
 const root = document.documentElement;
 const overlays = [];
+const openSheets = new Set();
 let skipPop = false;
+let pendingPushes = 0;
 
 export function pushOverlay(close) {
   overlays.push(close);
-  history.pushState({ overlay: overlays.length }, "");
+  if (skipPop) pendingPushes++;
+  else history.pushState({ overlay: overlays.length }, "");
 }
 
 export function popOverlay(close) {
@@ -22,6 +25,7 @@ export function popOverlay(close) {
 window.addEventListener("popstate", () => {
   if (skipPop) {
     skipPop = false;
+    for (; pendingPushes > 0; pendingPushes--) history.pushState({ overlay: overlays.length }, "");
     return;
   }
   overlays.pop()?.();
@@ -171,4 +175,25 @@ export function onLongPress(element, handler) {
 
   element.addEventListener("touchend", release, { passive: true });
   element.addEventListener("touchcancel", release, { passive: true });
+}
+
+export function trackSheet(element, isOpen, close, { backdrop = true, onClose } = {}) {
+  let active = false;
+  new MutationObserver(() => {
+    const open = isOpen();
+    if (open && !active && phone.matches) {
+      active = true;
+      if (backdrop) {
+        openSheets.add(element);
+        root.classList.add("sheet-open");
+      }
+      pushOverlay(close);
+    } else if (!open && active) {
+      active = false;
+      openSheets.delete(element);
+      if (!openSheets.size) root.classList.remove("sheet-open");
+      onClose?.();
+      popOverlay(close);
+    }
+  }).observe(element, { attributes: true, attributeFilter: ["hidden", "style", "class", "open"] });
 }

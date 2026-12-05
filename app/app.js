@@ -1,6 +1,6 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
 import { keywordPattern, parseFormatting, plainText } from "./formatting.js";
-import { phone, initMobileShell, openDrawer, closeDrawers, setDrawerUnread, pushOverlay, popOverlay, onLongPress } from "./mobile.js";
+import { phone, initMobileShell, openDrawer, closeDrawers, setDrawerUnread, pushOverlay, popOverlay, onLongPress, trackSheet } from "./mobile.js";
 localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
@@ -547,6 +547,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   document.querySelector("#profile-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     closeQuickStatus();
+    closeDrawers();
     openProfileCard(handle || username, e.currentTarget);
   });
 
@@ -3586,6 +3587,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function positionProfileCard() {
     if (!profileView || profileView.mode !== "card") return;
+    if (phone.matches) {
+      profileCard.style.left = "";
+      profileCard.style.top = "";
+      return;
+    }
     const margin = 8;
     const gap = 8;
     const width = profileCard.offsetWidth;
@@ -3657,6 +3663,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     profileFullBody.replaceChildren();
     if (restoreFocus && target?.isConnected) target.focus({ preventScroll: true });
   }
+
+  trackSheet(profileCard, () => !profileCard.hidden, () => closeProfile(false));
+  trackSheet(profileFull, () => !profileFull.hidden, () => closeProfile(false), { backdrop: false });
 
   socket.on("verificationChanged", data => {
     role = data.role || "user";
@@ -3826,7 +3835,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       emojiSearch.value = "";
       filterEmojiPicker();
       emojiPicker.scrollTop = 0;
-      emojiSearch.focus();
+      if (!phone.matches) emojiSearch.focus();
     }
   });
 
@@ -3834,6 +3843,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (!emojiPicker.contains(e.target) && e.target !== emojiBtn) {
       emojiPicker.style.display = "none";
     }
+  });
+
+  trackSheet(emojiPicker, () => emojiPicker.style.display !== "none", () => {
+    emojiPicker.style.display = "none";
   });
 
   // typing indicator stuff
@@ -5995,6 +6008,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       reactionPicker.append(search, grid);
     }
     reactionPicker.hidden = false;
+    if (phone.matches) {
+      reactionPicker.style.left = "";
+      reactionPicker.style.top = "";
+      return;
+    }
     const rect = anchor.getBoundingClientRect();
     const width = reactionPicker.offsetWidth;
     const height = reactionPicker.offsetHeight;
@@ -6008,6 +6026,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     reactionPicker.hidden = true;
     reactionCallback = null;
   }
+
+  trackSheet(reactionPicker, () => !reactionPicker.hidden, closeReactionPicker);
 
   document.addEventListener("click", (e) => {
     if (!reactionPicker.hidden && !reactionPicker.contains(e.target)) closeReactionPicker();
@@ -6714,22 +6734,19 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     menu.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menu.offsetHeight - 12))}px`;
   }
 
+  let liftedMessage = null;
+
   function openMessageSheet(menu, li) {
     menu.style.left = "";
     menu.style.top = "";
+    liftedMessage = li;
     li.classList.add("lifted");
-    document.documentElement.classList.add("sheet-open");
-    const close = () => menu.classList.remove("open");
-    const observer = new MutationObserver(() => {
-      if (menu.classList.contains("open")) return;
-      observer.disconnect();
-      li.classList.remove("lifted");
-      document.documentElement.classList.remove("sheet-open");
-      popOverlay(close);
-    });
-    observer.observe(menu, { attributes: true, attributeFilter: ["class"] });
-    pushOverlay(close);
   }
+
+  trackSheet(document.querySelector("#message-context-menu"),
+    () => document.querySelector("#message-context-menu").classList.contains("open"),
+    () => document.querySelector("#message-context-menu").classList.remove("open"),
+    { onClose: () => liftedMessage?.classList.remove("lifted") });
 
   document.addEventListener("click", (e) => {
     const ctxMenu = document.querySelector("#message-context-menu");
@@ -7432,7 +7449,7 @@ socket.on("messageDeleted", (messageId) => {
       name.className = "ul-name blocked-name";
       name.textContent = "blocked";
       div.appendChild(name);
-      div.addEventListener("click", event => { event.stopPropagation(); openProfileCard(u.handle || u.username, event.currentTarget); });
+      div.addEventListener("click", event => { event.stopPropagation(); closeDrawers(); openProfileCard(u.handle || u.username, event.currentTarget); });
       return div;
     }
 
@@ -7505,6 +7522,7 @@ socket.on("messageDeleted", (messageId) => {
 
     div.addEventListener("click", (e) => {
       e.stopPropagation();
+      closeDrawers();
       openProfileCard(u.handle || u.username, e.currentTarget);
     });
     return div;
@@ -7542,6 +7560,9 @@ socket.on("messageDeleted", (messageId) => {
   });
   updateUserlistToggle();
   initMobileShell();
+  for (const dialog of document.querySelectorAll("dialog.report-dialog")) {
+    trackSheet(dialog, () => dialog.open, () => dialog.close(), { backdrop: false });
+  }
 
   function renderUserlist(users) {
     const ul = document.querySelector("#userlist");

@@ -221,6 +221,16 @@
         margin-left: auto;
     }
 
+    #message-search-form {
+        height: 40px;
+        border-color: transparent;
+        border-radius: 10px;
+    }
+
+    #message-search.open #message-search-form {
+        border-color: var(--border);
+    }
+
     #dm-peer-btn {
         flex: 1;
     }
@@ -477,5 +487,92 @@
 
     #message-form #composer-more-btn {
         transition: none;
+    }
+}
+
+@media (max-width: 600px) {
+    #profile-card,
+    #profile-full,
+    #reaction-picker,
+    #emoji-picker {
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        max-width: none;
+        border: none;
+        border-top: 1px solid var(--border);
+        border-radius: 18px 18px 0 0;
+        box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.4);
+        animation: sheet-up 0.2s ease;
+    }
+
+    #profile-card {
+        z-index: 1001;
+        max-height: 85dvh;
+        padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    }
+
+    #profile-full {
+        transform: none;
+        max-height: 94dvh;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    #reaction-picker {
+        max-height: 60dvh;
+        padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    }
+
+    #reaction-picker button {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    #emoji-picker {
+        z-index: 1100;
+        height: 55dvh;
+        padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+        grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+        grid-auto-rows: 44px;
+        gap: 6px;
+    }
+
+    #emoji-picker .emoji-picker-search-bar {
+        grid-column: 1 / -1;
+    }
+
+    #emoji-picker button {
+        width: 100%;
+        height: 44px;
+    }
+
+    .report-dialog {
+        top: auto;
+        bottom: 0;
+        width: 100%;
+        max-width: none;
+        max-height: 92dvh;
+        margin: auto 0 0;
+        border-right: none;
+        border-bottom: none;
+        border-left: none;
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .report-dialog[open] {
+        animation: sheet-up 0.2s ease;
+    }
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+    #profile-card,
+    #profile-full,
+    #reaction-picker,
+    #emoji-picker,
+    .report-dialog[open] {
+        animation: none;
     }
 }
