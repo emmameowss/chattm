@@ -5395,7 +5395,8 @@ html.light .dev-badge {
 
 #report-form,
 #block-confirm-form,
-#status-form {
+#status-form,
+#poll-form {
     display: flex;
     flex-direction: column;
     gap: 11px;
@@ -5503,7 +5504,8 @@ html.light .dev-badge {
 
 #report-submit,
 #block-confirm,
-#status-save {
+#status-save,
+#poll-submit {
     border-color: var(--pink);
     background: var(--pink);
     color: #25151a;
@@ -5512,12 +5514,14 @@ html.light .dev-badge {
 
 #report-submit:hover:not(:disabled),
 #block-confirm:hover:not(:disabled),
-#status-save:hover:not(:disabled) {
+#status-save:hover:not(:disabled),
+#poll-submit:hover:not(:disabled) {
     background: #ffc0ce;
     color: #25151a;
 }
 
-#status-form {
+#status-form,
+#poll-form {
     align-items: stretch;
 }
 
@@ -5615,7 +5619,8 @@ html.light .dev-badge {
 
 @media (max-width: 480px) {
     #report-form,
-    #status-form {
+    #status-form,
+    #poll-form {
         padding: 20px;
     }
 
@@ -8583,7 +8588,9 @@ html.pane-resizing * {
 }
 
 .poll-form-label {
-    font-size: 14px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
 }
 
 #poll-dialog input[type="text"] {
