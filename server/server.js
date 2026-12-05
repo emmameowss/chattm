@@ -69,6 +69,8 @@ import {
   setChannelTopic,
   getChannelPosting,
   setChannelPosting,
+  getChannelSlowmode,
+  setChannelSlowmode,
   renameChannel,
   channelExists,
   createChannel,
@@ -398,6 +400,7 @@ const STAFF_ACTIONS = {
   channeltopic: { action: "channel.topic", category: "content" },
   renamechannel: { action: "channel.rename", category: "content" },
   channelposting: { action: "channel.posting", category: "content" },
+  channelslowmode: { action: "channel.slowmode", category: "content" },
   unpinmessage: { action: "message.unpin", category: "content" },
 };
 
@@ -1548,6 +1551,7 @@ async function postChannelMessageAs(email, { channel, text, replyTo = null }, { 
   try {
     validateMessageContent(text, null);
     consumeMessageCooldown(email);
+    consumeSlowmode(email, channel);
   } catch (error) {
     throw actionError(error.message, error.statusCode || 400);
   }
@@ -1833,7 +1837,7 @@ function channelTopics() {
 }
 
 function channelSettings() {
-  return Object.fromEntries(listChannels().map((c) => [c.name, { posting: c.posting }]));
+  return Object.fromEntries(listChannels().map((c) => [c.name, { posting: c.posting, slowmode: c.slowmode }]));
 }
 
 function channelPostingError(channel, role) {
@@ -2282,6 +2286,34 @@ function consumeMessageCooldown(email) {
     throw Object.assign(new Error("slow down"), { statusCode: 429 });
   }
   lastmessage[email] = now;
+}
+
+const SLOWMODE_VALUES = [0, 5, 10, 30, 60, 300, 900];
+const slowmodeLast = new Map();
+
+function skipsSlowmode(email) {
+  return ["mod", "admin", "owner"].includes(getRole(email)) || isRedVerified(email);
+}
+
+function checkSlowmode(email, channel) {
+  const seconds = getChannelSlowmode(channel);
+  if (!seconds || skipsSlowmode(email)) return;
+  const last = slowmodeLast.get(`${channel}\n${email}`);
+  const remaining = last ? last + seconds * 1000 - Date.now() : 0;
+  if (remaining > 0) {
+    const retryAfter = Math.ceil(remaining / 1000);
+    throw Object.assign(new Error(`you can send again in ${retryAfter}s`), { statusCode: 429, retryAfter });
+  }
+}
+
+function markSlowmode(email, channel) {
+  if (!getChannelSlowmode(channel) || skipsSlowmode(email)) return;
+  slowmodeLast.set(`${channel}\n${email}`, Date.now());
+}
+
+function consumeSlowmode(email, channel) {
+  checkSlowmode(email, channel);
+  markSlowmode(email, channel);
 }
 
 const userIdentity = email => {
@@ -3416,6 +3448,22 @@ io.on("connection", (socket) => {
     io.emit("channelSettings", channelSettings());
   });
 
+  socket.on("setChannelSlowmode", (payload) => {
+    const channel = typeof payload?.channel === "string" ? payload.channel : "";
+    if (!["mod", "admin", "owner"].includes(getRole(socket.userEmail))) {
+      recordStaffAction(socket, "channelslowmode", { target: channel.slice(0, 80) || null, outcome: "denied" });
+      return socket.emit("commandError", "only mods can change slowmode", "error");
+    }
+    if (!channelExists(channel)) return socket.emit("commandError", "channel not found", "error");
+    const seconds = SLOWMODE_VALUES.includes(payload.seconds) ? payload.seconds : null;
+    if (seconds === null) return;
+    const previous = getChannelSlowmode(channel);
+    if (previous === seconds) return;
+    setChannelSlowmode(channel, seconds);
+    recordStaffAction(socket, "channelslowmode", { target: channel, details: { previous, seconds } });
+    io.emit("channelSettings", channelSettings());
+  });
+
   socket.on("message", async (data) => {
     if (socket.currentDm || !socket.currentChannel || !data || typeof data !== "object") return;
     const destination = socket.currentChannel;
@@ -3479,6 +3527,15 @@ io.on("connection", (socket) => {
       return;
     }
 
+    try {
+      checkSlowmode(socket.userEmail, destination);
+    } catch (error) {
+      socket.emit("slowmodeWait", error.retryAfter);
+      socket.emit("commandError", error.message, "error");
+      return;
+    }
+
+    markSlowmode(socket.userEmail, destination);
     await deliverChannelMessage(
       { email: socket.userEmail, username: socket.username, role: socket.userRole },
       data,
