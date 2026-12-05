@@ -74,9 +74,6 @@
                         <button type="button" id="settings-btn">
                             <i class="ti ti-settings"></i> settings
                         </button>
-                        <button type="button" id="stats-btn">
-                            <i class="ti ti-chart-bar"></i> stats
-                        </button>
                         <a href="/privacy" target="_blank"
                             ><button type="button">
                                 <i class="ti ti-shield"></i> privacy
@@ -187,14 +184,6 @@
         </div>
         <div class="pane-resize" id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="resize sidebar" tabindex="0"></div>
         <div class="pane-resize" id="userlist-resize" role="separator" aria-orientation="vertical" aria-label="resize user list" tabindex="0"></div>
-        <div id="stats-backdrop" style="display: none"></div>
-        <div id="stats-panel" style="display: none">
-            <button type="button" id="stats-close">&times;</button>
-            <h2>chat™ stats</h2>
-            <div id="stats-content">
-                <span class="stats-loading">loading...</span>
-            </div>
-        </div>
         <div id="settings-backdrop" style="display: none"></div>
         <div id="settings-panel" style="display: none" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div id="settings-inner" data-view="list">
@@ -214,6 +203,7 @@
                     <button type="button" class="settings-nav-item" data-section="privacy"><i class="ti ti-lock" aria-hidden="true"></i><span>privacy</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="apps"><i class="ti ti-plug-connected" aria-hidden="true"></i><span>connected apps</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="accessibility"><i class="ti ti-accessible" aria-hidden="true"></i><span>accessibility</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
+                    <button type="button" class="settings-nav-item" data-section="stats" hidden><i class="ti ti-chart-bar" aria-hidden="true"></i><span>stats</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                     <button type="button" class="settings-nav-item" data-section="about"><i class="ti ti-info-circle" aria-hidden="true"></i><span>about</span><i class="ti ti-chevron-right settings-nav-chevron" aria-hidden="true"></i></button>
                 </nav>
                 <div id="settings-main">
@@ -656,6 +646,11 @@
                             </dl>
                             <div class="settings-button-row settings-reset-row">
                                 <button type="button" data-reset="accessibility"><i class="ti ti-restore" aria-hidden="true"></i> reset accessibility settings</button>
+                            </div>
+                        </section>
+                        <section class="settings-section" data-section="stats" hidden>
+                            <div id="stats-content">
+                                <span class="stats-loading">loading...</span>
                             </div>
                         </section>
                         <section class="settings-section" data-section="about" hidden>

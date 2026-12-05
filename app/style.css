@@ -678,53 +678,6 @@ button:active {
     z-index: 1000;
 }
 
-#stats-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    z-index: 1000;
-}
-
-#stats-panel {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 24px;
-    width: 280px;
-    z-index: 1001;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-}
-
-#stats-panel h2 {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text);
-    margin-bottom: 16px;
-    text-align: center;
-    letter-spacing: 0.05em;
-}
-
-#stats-close {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    background: none;
-    border: none;
-    font-size: 18px;
-    color: var(--muted);
-    cursor: pointer;
-    line-height: 1;
-    padding: 2px 6px;
-}
-
-#stats-close:hover {
-    color: var(--text);
-}
-
 #stats-content {
     display: flex;
     flex-direction: column;
@@ -1804,7 +1757,8 @@ button:active {
 }
 
 #settings-search-results[hidden],
-#settings-nav.searching .settings-nav-item {
+#settings-nav.searching .settings-nav-item,
+.settings-nav-item[hidden] {
     display: none;
 }
 
