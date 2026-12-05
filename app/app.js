@@ -1411,6 +1411,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   function renderSlowmodeCountdown() {
+    const slowmode = currentDm || currentPrivate ? 0 : channelSlowmode();
+    const indicator = document.querySelector("#slowmode-indicator");
+    indicator.hidden = !slowmode;
+    indicator.querySelector("span").textContent = slowmode ? `slowmode ${SLOWMODE_LABELS[slowmode] || `${slowmode}s`}` : "";
     const el = document.querySelector("#slowmode-countdown");
     const remaining = slowmodeRemaining();
     el.hidden = remaining === 0;
@@ -5217,10 +5221,6 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       topicKey = key;
       topicExpanded = false;
     }
-    const slowmode = privateChannel || currentDm ? 0 : channelSlowmode();
-    const slowmodeEl = document.querySelector("#channel-slowmode");
-    slowmodeEl.hidden = !slowmode;
-    slowmodeEl.textContent = slowmode ? `🐢 slowmode ${SLOWMODE_LABELS[slowmode] || `${slowmode}s`}` : "";
     channelTopicEl.textContent = topic || (editable ? "add a topic" : "");
     channelTopicEl.title = topic;
     channelTopicEl.classList.toggle("empty", !topic);

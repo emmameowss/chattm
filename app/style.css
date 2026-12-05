@@ -8441,15 +8441,17 @@ html.pane-resizing * {
     }
 }
 
-.channel-slowmode {
-    flex-shrink: 0;
-    margin-left: 6px;
-    font-size: 12px;
+#slowmode-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
 }
 
-.channel-slowmode[hidden] {
+#slowmode-indicator[hidden] {
     display: none;
 }
 

@@ -106,7 +106,6 @@
             <main id="chat-pane">
                 <div id="channel-header">
                     <span id="channel-header-name"></span>
-                    <span id="channel-slowmode" class="channel-slowmode" hidden></span>
                     <span id="channel-topic" class="channel-topic"></span>
                     <form id="channel-topic-form" class="channel-topic-form" hidden>
                         <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
@@ -144,8 +143,9 @@
                 <div id="composer-wrap">
                     <div id="bottom-hints">
                         <p id="command-suggestion" style="display: none"></p>
-                        <p id="typing-indicator"></p>
+                        <p id="slowmode-indicator" hidden><i class="ti ti-hourglass" aria-hidden="true"></i><span></span></p>
                         <p id="slowmode-countdown" hidden></p>
+                        <p id="typing-indicator"></p>
                     </div>
                     <div id="reply-bar" style="display: none">
                         <span id="reply-bar-text"
