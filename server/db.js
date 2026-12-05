@@ -143,6 +143,28 @@ db.exec(`
     created_by TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS polls (
+    message_id TEXT PRIMARY KEY,
+    anonymous INTEGER NOT NULL DEFAULT 0,
+    ends_at INTEGER NOT NULL,
+    ended_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS poll_options (
+    message_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (message_id, position)
+  );
+
+  CREATE TABLE IF NOT EXISTS poll_votes (
+    message_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    voted_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, email)
+  );
+
   CREATE TABLE IF NOT EXISTS roles (
     email TEXT PRIMARY KEY,
     role TEXT NOT NULL DEFAULT 'user'
@@ -298,6 +320,9 @@ try {
 } catch {}
 try {
   db.exec("ALTER TABLE channels ADD COLUMN posting TEXT NOT NULL DEFAULT 'everyone'");
+} catch {}
+try {
+  db.exec("ALTER TABLE channels ADD COLUMN slowmode INTEGER NOT NULL DEFAULT 0");
 } catch {}
 try {
   db.exec("ALTER TABLE messages ADD COLUMN pinned_at INTEGER");
@@ -517,7 +542,7 @@ const stmts = {
 
   // Channels
   listChannels: db.prepare(
-    `SELECT name, created_at, topic, posting FROM channels ORDER BY created_at ASC`,
+    `SELECT name, created_at, topic, posting, slowmode FROM channels ORDER BY created_at ASC`,
   ),
   getChannel: db.prepare(`SELECT name FROM channels WHERE name = ?`),
   insertChannel: db.prepare(
@@ -525,6 +550,25 @@ const stmts = {
   ),
   deleteChannel: db.prepare(`DELETE FROM channels WHERE name = ?`),
   deleteChannelMessages: db.prepare(`DELETE FROM messages WHERE channel = ?`),
+
+  insertPoll: db.prepare(`INSERT INTO polls (message_id, anonymous, ends_at) VALUES (?, ?, ?)`),
+  insertPollOption: db.prepare(`INSERT INTO poll_options (message_id, position, text) VALUES (?, ?, ?)`),
+  getPoll: db.prepare(`SELECT message_id, anonymous, ends_at, ended_at FROM polls WHERE message_id = ?`),
+  getPollOptions: db.prepare(`SELECT position, text FROM poll_options WHERE message_id = ? ORDER BY position ASC`),
+  getPollVotes: db.prepare(`SELECT email, position FROM poll_votes WHERE message_id = ? ORDER BY voted_at ASC`),
+  upsertPollVote: db.prepare(
+    `INSERT INTO poll_votes (message_id, email, position, voted_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(message_id, email) DO UPDATE SET position = excluded.position, voted_at = excluded.voted_at`,
+  ),
+  deletePollVote: db.prepare(`DELETE FROM poll_votes WHERE message_id = ? AND email = ?`),
+  endPoll: db.prepare(`UPDATE polls SET ended_at = ? WHERE message_id = ? AND ended_at IS NULL`),
+  listOpenPolls: db.prepare(`SELECT message_id, ends_at FROM polls WHERE ended_at IS NULL`),
+  deleteMessagePoll: db.prepare(`DELETE FROM polls WHERE message_id = ?`),
+  deleteMessagePollOptions: db.prepare(`DELETE FROM poll_options WHERE message_id = ?`),
+  deleteMessagePollVotes: db.prepare(`DELETE FROM poll_votes WHERE message_id = ?`),
+  deleteChannelPolls: db.prepare(`DELETE FROM polls WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`),
+  deleteChannelPollOptions: db.prepare(`DELETE FROM poll_options WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`),
+  deleteChannelPollVotes: db.prepare(`DELETE FROM poll_votes WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`),
 
   // Sessions
   getSession: db.prepare(`SELECT * FROM sessions WHERE id = ?`),
@@ -851,7 +895,16 @@ export function listChannels() {
       createdBy: r.created_by,
       topic: r.topic ?? null,
       posting: r.posting === "staff" ? "staff" : "everyone",
+      slowmode: r.slowmode ?? 0,
     }));
+}
+
+export function getChannelSlowmode(name) {
+  return db.prepare("SELECT slowmode FROM channels WHERE name = ?").get(name)?.slowmode ?? 0;
+}
+
+export function setChannelSlowmode(name, seconds) {
+  db.prepare("UPDATE channels SET slowmode = ? WHERE name = ?").run(seconds, name);
 }
 
 export function getChannelPosting(name) {
@@ -884,6 +937,7 @@ export function createChannel(name, email) {
 export function deleteChannel(name) {
   const t = db.transaction(() => {
     stmts.deleteChannelReactions.run(name);
+    deleteChannelPollRows(name);
     stmts.deleteChannelMessages.run(name);
     stmts.deleteChannel.run(name);
   });
@@ -950,16 +1004,60 @@ export function deleteMessage(id) {
   db.transaction(() => {
     stmts.deleteMessageReactions.run(id);
     stmts.deleteMessageEdits.run(id);
+    stmts.deleteMessagePollVotes.run(id);
+    stmts.deleteMessagePollOptions.run(id);
+    stmts.deleteMessagePoll.run(id);
     stmts.deleteMessage.run(id);
   })();
+}
+
+function deleteChannelPollRows(channel) {
+  stmts.deleteChannelPollVotes.run(channel);
+  stmts.deleteChannelPollOptions.run(channel);
+  stmts.deleteChannelPolls.run(channel);
 }
 
 export function clearMessages(channel = "main") {
   db.transaction(() => {
     stmts.deleteChannelReactions.run(channel);
     stmts.deleteChannelMessageEdits.run(channel);
+    deleteChannelPollRows(channel);
     stmts.clearMessages.run(channel);
   })();
+}
+
+export function addPollMessage(msg, poll) {
+  db.transaction(() => {
+    addMessage(msg);
+    stmts.insertPoll.run(msg.id, poll.anonymous ? 1 : 0, poll.endsAt);
+    poll.options.forEach((text, position) => stmts.insertPollOption.run(msg.id, position, text));
+  })();
+}
+
+export function getPoll(messageId) {
+  const row = stmts.getPoll.get(messageId);
+  if (!row) return null;
+  return {
+    messageId: row.message_id,
+    anonymous: !!row.anonymous,
+    endsAt: row.ends_at,
+    endedAt: row.ended_at ?? null,
+    options: stmts.getPollOptions.all(messageId),
+    votes: stmts.getPollVotes.all(messageId),
+  };
+}
+
+export function setPollVote(messageId, email, position) {
+  if (position === null) stmts.deletePollVote.run(messageId, email);
+  else stmts.upsertPollVote.run(messageId, email, position, Date.now());
+}
+
+export function endPoll(messageId, time) {
+  return stmts.endPoll.run(time, messageId).changes > 0;
+}
+
+export function listOpenPolls() {
+  return stmts.listOpenPolls.all().map((r) => ({ messageId: r.message_id, endsAt: r.ends_at }));
 }
 
 // ─── Session API ─────────────────────────────────────────────────────────────
