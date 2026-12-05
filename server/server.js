@@ -2440,26 +2440,28 @@ function consumeMessageCooldown(email) {
 }
 
 const SLOWMODE_VALUES = [0, 5, 10, 30, 60, 300, 900];
-const slowmodeLast = new Map();
+const slowmodeUntil = new Map();
 
 function skipsSlowmode(email) {
   return ["mod", "admin", "owner"].includes(getRole(email));
 }
 
 function checkSlowmode(email, channel) {
-  const seconds = getChannelSlowmode(channel);
-  if (!seconds || skipsSlowmode(email)) return;
-  const last = slowmodeLast.get(`${channel}\n${email}`);
-  const remaining = last ? last + seconds * 1000 - Date.now() : 0;
-  if (remaining > 0) {
-    const retryAfter = Math.ceil(remaining / 1000);
-    throw Object.assign(new Error(`you can send again in ${retryAfter}s`), { statusCode: 429, retryAfter });
+  if (skipsSlowmode(email)) return;
+  const key = `${channel}\n${email}`;
+  const remaining = (slowmodeUntil.get(key) ?? 0) - Date.now();
+  if (remaining <= 0) {
+    slowmodeUntil.delete(key);
+    return;
   }
+  const retryAfter = Math.ceil(remaining / 1000);
+  throw Object.assign(new Error(`you can send again in ${retryAfter}s`), { statusCode: 429, retryAfter });
 }
 
 function markSlowmode(email, channel) {
-  if (!getChannelSlowmode(channel) || skipsSlowmode(email)) return;
-  slowmodeLast.set(`${channel}\n${email}`, Date.now());
+  const seconds = getChannelSlowmode(channel);
+  if (!seconds || skipsSlowmode(email)) return;
+  slowmodeUntil.set(`${channel}\n${email}`, Date.now() + seconds * 1000);
 }
 
 function consumeSlowmode(email, channel) {
