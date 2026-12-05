@@ -471,7 +471,6 @@ button:active {
     position: relative;
     flex-shrink: 0;
     background: var(--bg);
-    border-top: 1px solid var(--border);
     z-index: 100;
 }
 
@@ -3900,15 +3899,12 @@ html.light .profile {
 }
 
 #char-counter {
-    position: fixed;
-    bottom: calc(68px + var(--composer-growth, 0px));
-    right: calc(var(--userlist-width) + 16px);
+    margin-left: auto;
     font-size: 12px;
     color: var(--muted);
     font-style: italic;
     white-space: nowrap;
     pointer-events: none;
-    z-index: 90;
 }
 
 #char-counter.char-counter-warn {
@@ -4734,15 +4730,15 @@ a:hover {
 }
 
 #bottom-hints {
-    position: absolute;
-    bottom: 100%;
-    left: 0;
-    margin-bottom: 10px;
     display: flex;
     align-items: center;
     gap: 12px;
+    min-height: 26px;
+    box-sizing: border-box;
+    padding: 0 20px 0 12px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
     pointer-events: none;
-    padding: 0 4px 0 12px;
 }
 
 #mention-picker {
@@ -6697,7 +6693,7 @@ body.admin-page::after {
     }
 
     #bottom-hints {
-        left: 8px;
+        padding: 0 12px 0 8px;
     }
 
     #mention-picker {
@@ -6717,8 +6713,6 @@ body.admin-page::after {
     }
 
     #char-counter {
-        bottom: calc(76px + var(--composer-growth, 0px));
-        right: 12px;
         font-size: 10px;
     }
 
@@ -7033,10 +7027,6 @@ body.admin-page::after {
 
 html.dm-view #userlist {
     display: none;
-}
-
-html.dm-view #char-counter {
-    right: 16px;
 }
 
 .dm-item:focus-visible,
@@ -7861,10 +7851,6 @@ mark.keyword {
 
 #older-bar[hidden] {
     display: none;
-}
-
-#older-bar:not([hidden]) ~ #composer-wrap #char-counter {
-    margin-bottom: 32px;
 }
 
 button.toast {
