@@ -342,6 +342,115 @@
     .msg-hover-reply {
         display: none;
     }
+
+    #composer-wrap {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    html.composer-more-open #composer-wrap {
+        z-index: 1000;
+    }
+
+    html.composer-more-open #drawer-backdrop {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    #message-form {
+        align-items: flex-end;
+        gap: 8px;
+        padding: 8px 10px;
+    }
+
+    #message-input {
+        min-height: 40px;
+        padding: 10px 16px;
+        border-radius: 20px;
+        font-size: 16px;
+        line-height: 20px;
+    }
+
+    #message-form #composer-more-btn,
+    #message-form button[type="submit"] {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 19px;
+    }
+
+    #message-form #composer-more-btn {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--muted);
+        transition: transform 0.15s ease;
+    }
+
+    html.composer-more-open #composer-more-btn {
+        transform: rotate(45deg);
+        color: var(--text);
+    }
+
+    #message-form button[type="submit"] {
+        border: none;
+        background: var(--pink);
+        color: var(--bg);
+    }
+
+    #composer-more {
+        position: absolute;
+        right: 10px;
+        bottom: calc(100% + 8px);
+        left: 10px;
+        display: none;
+        flex-direction: column;
+        padding: 6px 0;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--surface);
+        box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    html.composer-more-open #composer-more {
+        display: flex;
+        animation: sheet-up 0.18s ease;
+    }
+
+    #message-form #composer-more button {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 14px;
+        width: 100%;
+        height: 46px;
+        padding: 0 18px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        color: var(--text);
+        font-size: 15px;
+    }
+
+    #message-form #composer-more button[hidden] {
+        display: none;
+    }
+
+    #message-form #composer-more button:disabled {
+        opacity: 0.4;
+    }
+
+    #composer-more .ti {
+        font-size: 19px;
+        color: var(--muted);
+    }
+
+    .composer-more-label {
+        display: inline;
+    }
 }
 
 @keyframes sheet-up {
@@ -361,7 +470,12 @@
         transition: none;
     }
 
-    #message-context-menu.open {
+    #message-context-menu.open,
+    html.composer-more-open #composer-more {
         animation: none;
+    }
+
+    #message-form #composer-more-btn {
+        transition: none;
     }
 }

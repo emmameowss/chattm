@@ -507,6 +507,15 @@ button:active {
     height: 34px;
 }
 
+#composer-more {
+    display: contents;
+}
+
+#composer-more-btn,
+.composer-more-label {
+    display: none;
+}
+
 #message-input:disabled {
     opacity: 0.4;
     cursor: not-allowed;

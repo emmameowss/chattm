@@ -164,15 +164,20 @@
                             id="file-input"
                             style="display: none"
                         />
-                        <button type="button" id="attach-btn">
-                            <i class="ti ti-paperclip"></i>
+                        <button type="button" id="composer-more-btn" aria-label="more" aria-expanded="false" aria-controls="composer-more">
+                            <i class="ti ti-plus" aria-hidden="true"></i>
                         </button>
-                        <button type="button" id="poll-btn" aria-label="create poll">
-                            <i class="ti ti-chart-bar"></i>
-                        </button>
-                        <button type="button" id="emoji-btn">
-                            <i class="ti ti-mood-smile"></i>
-                        </button>
+                        <div id="composer-more" role="group" aria-label="attach, poll and emoji">
+                            <button type="button" id="attach-btn">
+                                <i class="ti ti-paperclip"></i><span class="composer-more-label">attach a file</span>
+                            </button>
+                            <button type="button" id="poll-btn" aria-label="create poll">
+                                <i class="ti ti-chart-bar"></i><span class="composer-more-label">create a poll</span>
+                            </button>
+                            <button type="button" id="emoji-btn">
+                                <i class="ti ti-mood-smile"></i><span class="composer-more-label">emoji</span>
+                            </button>
+                        </div>
                         <textarea
                             id="message-input"
                             rows="1"

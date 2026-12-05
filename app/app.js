@@ -7608,6 +7608,41 @@ socket.on("messageDeleted", (messageId) => {
   });
 
   // file input stuff
+  const composerMoreBtn = document.querySelector("#composer-more-btn");
+  const composerMore = document.querySelector("#composer-more");
+
+  function hideComposerMore() {
+    document.documentElement.classList.remove("composer-more-open");
+    composerMoreBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function closeComposerMore() {
+    if (!document.documentElement.classList.contains("composer-more-open")) return;
+    hideComposerMore();
+    popOverlay(hideComposerMore);
+  }
+
+  composerMoreBtn.addEventListener("click", () => {
+    if (document.documentElement.classList.contains("composer-more-open")) {
+      closeComposerMore();
+      return;
+    }
+    closeDrawers();
+    document.documentElement.classList.add("composer-more-open");
+    composerMoreBtn.setAttribute("aria-expanded", "true");
+    pushOverlay(hideComposerMore);
+  });
+
+  composerMore.addEventListener("click", (e) => {
+    if (e.target.closest("button")) closeComposerMore();
+  }, true);
+
+  document.querySelector("#message-input").addEventListener("focus", () => {
+    if (!phone.matches) return;
+    closeComposerMore();
+    closeDrawers();
+  });
+
   document.querySelector("#attach-btn").addEventListener("click", () => {
     document.querySelector("#file-input").click();
   });
