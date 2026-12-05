@@ -120,6 +120,7 @@ for (const tab of profileTabs) {
 showProfileTab("about");
 
 function openSettings(section, { focusField } = {}) {
+  closeDrawers();
   settingsReturnFocus = document.activeElement;
   settingsPanel.style.display = "block";
   settingsBackdrop.style.display = "block";
@@ -7561,7 +7562,9 @@ socket.on("messageDeleted", (messageId) => {
   updateUserlistToggle();
   initMobileShell();
   for (const dialog of document.querySelectorAll("dialog.report-dialog")) {
-    trackSheet(dialog, () => dialog.open, () => dialog.close(), { backdrop: false });
+    trackSheet(dialog, () => dialog.open, () => {
+      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+    }, { backdrop: false });
   }
 
   function renderUserlist(users) {

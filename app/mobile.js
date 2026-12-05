@@ -3,12 +3,12 @@ export const phone = window.matchMedia("(max-width: 600px)");
 const root = document.documentElement;
 const overlays = [];
 const openSheets = new Set();
-let skipPop = false;
+let skipPops = 0;
 let pendingPushes = 0;
 
 export function pushOverlay(close) {
   overlays.push(close);
-  if (skipPop) pendingPushes++;
+  if (skipPops) pendingPushes++;
   else history.pushState({ overlay: overlays.length }, "");
 }
 
@@ -16,16 +16,18 @@ export function popOverlay(close) {
   const index = overlays.lastIndexOf(close);
   if (index === -1) return;
   overlays.splice(index, 1);
-  if (index === overlays.length) {
-    skipPop = true;
-    history.back();
+  if (pendingPushes) {
+    pendingPushes--;
+    return;
   }
+  skipPops++;
+  history.back();
 }
 
 window.addEventListener("popstate", () => {
-  if (skipPop) {
-    skipPop = false;
-    for (; pendingPushes > 0; pendingPushes--) history.pushState({ overlay: overlays.length }, "");
+  if (skipPops) {
+    skipPops--;
+    if (!skipPops) for (; pendingPushes > 0; pendingPushes--) history.pushState({ overlay: overlays.length }, "");
     return;
   }
   overlays.pop()?.();
@@ -39,7 +41,7 @@ export function closeTopOverlay() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !overlays.length) return;
+  if (e.key !== "Escape" || !overlays.length || document.querySelector("dialog[open]")) return;
   e.stopImmediatePropagation();
   closeTopOverlay();
 }, true);
@@ -90,7 +92,9 @@ function bindSwipes() {
 
   document.addEventListener("touchstart", (e) => {
     start = null;
-    if (!phone.matches || e.touches.length !== 1 || root.classList.contains("sheet-open")) return;
+    if (!phone.matches || e.touches.length !== 1) return;
+    if (overlays.length && !drawerOpen()) return;
+    if (document.querySelector("#settings-panel")?.style.display === "block") return;
     const { clientX: x, clientY: y } = e.touches[0];
     if (drawerOpen()) start = { x, y, mode: "close" };
     else if (x <= edge) start = { x, y, mode: "left" };
