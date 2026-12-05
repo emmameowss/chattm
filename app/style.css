@@ -471,6 +471,7 @@ button:active {
     position: relative;
     flex-shrink: 0;
     background: var(--bg);
+    border-top: 1px solid var(--border);
     z-index: 100;
 }
 
@@ -4736,9 +4737,12 @@ a:hover {
     min-height: 26px;
     box-sizing: border-box;
     padding: 0 20px 0 12px;
-    border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
     pointer-events: none;
+}
+
+#bottom-hints[hidden] {
+    display: none;
 }
 
 #mention-picker {

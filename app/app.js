@@ -1410,6 +1410,14 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     updateComposer();
   }
 
+  const bottomHints = document.querySelector("#bottom-hints");
+  function syncBottomHints() {
+    const empty = [...bottomHints.children].every((el) => el.hidden || el.style.display === "none" || !el.textContent.trim());
+    if (bottomHints.hidden !== empty) bottomHints.hidden = empty;
+  }
+  new MutationObserver(syncBottomHints).observe(bottomHints, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style"] });
+  syncBottomHints();
+
   function renderSlowmodeCountdown() {
     const slowmode = currentDm || currentPrivate ? 0 : channelSlowmode();
     const indicator = document.querySelector("#slowmode-indicator");
