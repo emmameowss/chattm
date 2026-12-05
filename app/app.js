@@ -1414,7 +1414,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const slowmode = currentDm || currentPrivate ? 0 : channelSlowmode();
     const indicator = document.querySelector("#slowmode-indicator");
     indicator.hidden = !slowmode;
-    indicator.querySelector("span").textContent = slowmode ? `slowmode ${SLOWMODE_LABELS[slowmode] || `${slowmode}s`}` : "";
+    indicator.querySelector("span").textContent = slowmode
+      ? `slowmode ${SLOWMODE_LABELS[slowmode] || `${slowmode}s`}${skipsSlowmode() ? " · you bypass it" : ""}`
+      : "";
     const el = document.querySelector("#slowmode-countdown");
     const remaining = slowmodeRemaining();
     el.hidden = remaining === 0;
