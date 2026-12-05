@@ -3855,6 +3855,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (atBottom) scrollToBottom();
   }
 
+  phone.addEventListener("change", resizeComposer);
+
   const typingUsers = new Set();
 
   function updateTypingIndicator() {
