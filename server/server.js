@@ -3899,7 +3899,7 @@ httpServer.on("request", async (req, res) => {
     return;
   }
   // Run before any admin handler, including private report downloads.
-  if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/stats") {
+  if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || (url.pathname === "/stats" && url.searchParams.get("refresh") === "1")) {
     const sessionId = parseCookies(req).session;
     const user = getRequestUser(req);
     const role = user ? getRole(user.email) : "user";
@@ -4424,12 +4424,12 @@ httpServer.on("request", async (req, res) => {
   if (url.pathname === "/stats") {
     const statsUser = getRequestUser(req);
     const statsRole = statsUser ? getRole(statsUser.email) : "user";
-    if (!statsUser || !["admin", "owner"].includes(statsRole)) {
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+    if (!statsUser || (forceRefresh && !["admin", "owner"].includes(statsRole))) {
       res.writeHead(403, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "forbidden" }));
       return;
     }
-    const forceRefresh = url.searchParams.get("refresh") === "1";
     if (forceRefresh) {
       if (!checkRateLimit(statsUser.email, "admin-stats-refresh", 6, 60 * 1000)) {
         res.writeHead(429, { "content-type": "application/json" });

@@ -1757,8 +1757,7 @@ button:active {
 }
 
 #settings-search-results[hidden],
-#settings-nav.searching .settings-nav-item,
-.settings-nav-item[hidden] {
+#settings-nav.searching .settings-nav-item {
     display: none;
 }
 

@@ -169,8 +169,7 @@ const settingsEntries = settingsNavItems.flatMap((item) => {
 function findSettings(query) {
   const words = query.split(/\s+/);
   const rank = ({ label }) => (label.startsWith(query) ? 0 : label.includes(query) ? 1 : 2);
-  const matches = settingsEntries.filter(({ name, text, target, section }) => {
-    if (settingsNavItems.find((item) => item.dataset.section === name)?.hidden) return false;
+  const matches = settingsEntries.filter(({ text, target, section }) => {
     const hidden = target?.closest("[hidden]:not(.settings-tab-panel)");
     return (!hidden || hidden === section) && words.every((word) => text.includes(word));
   });
@@ -7029,11 +7028,6 @@ socket.on("messageDeleted", (messageId) => {
     fetch("/stats")
       .then((r) => r.json())
       .then((data) => {
-        if (data.error === "admin_2fa_required") {
-          document.querySelector("#stats-content").innerHTML =
-            '<span class="stats-loading">turn on two-factor authentication to see stats</span>';
-          return;
-        }
         const rows = [
           ["accounts", data.users.toLocaleString()],
           ["total messages", data.messages.toLocaleString()],
@@ -7792,9 +7786,6 @@ socket.on("messageDeleted", (messageId) => {
     const isMod = role === "mod";
     const adminButton = document.querySelector("#admin-btn");
     adminButton.style.display = staff ? "" : "none";
-    const statsItem = document.querySelector('.settings-nav-item[data-section="stats"]');
-    statsItem.hidden = !["admin", "owner"].includes(role);
-    if (statsItem.hidden && settingsSection === "stats" && settingsPanel.style.display !== "none") showSettingsSection("profile");
     adminButton.innerHTML = isMod ? '<i class="ti ti-flag"></i> reports' : '<i class="ti ti-shield-lock"></i> admin';
     const shortcut = document.querySelector("#admin-shortcut");
     shortcut.hidden = !staff;
