@@ -1775,13 +1775,13 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   function applyCharCounter() {
     charCounterSwitch.checked = showCharCounter
-    charCounterEl.style.display = showCharCounter ? "block" : "none";
-    if (showCharCounter) updateCharCounter()
+    updateCharCounter()
   }
 
   function updateCharCounter() {
-    if (!showCharCounter) return
     const len = document.querySelector("#message-input").value.length
+    charCounterEl.style.display = showCharCounter && len > MAX_MESSAGE_LENGTH * 0.9 ? "block" : "none"
+    if (charCounterEl.style.display === "none") return
     charCounterEl.textContent = `${len}/${MAX_MESSAGE_LENGTH}`
     charCounterEl.classList.toggle("char-counter-warn", len > MAX_MESSAGE_LENGTH * 0.9)
     charCounterEl.classList.toggle("char-counter-over", len > MAX_MESSAGE_LENGTH)
