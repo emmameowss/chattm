@@ -1,5 +1,5 @@
 // Clerk owns MFA sign-in; admin access requires enrollment on the live account.
-export function createAdminSecurity({ clerk }) {
+export function createAdminSecurity({ clerk, requireTwoFactor = true }) {
 
   async function check(sessionId, user) {
     if (!user || !user.clerkId || !user.clerkSessionId) {
@@ -13,10 +13,10 @@ export function createAdminSecurity({ clerk }) {
       if (session.status !== "active" || session.userId !== user.clerkId || account.banned) {
         return { allowed: false, error: "sign_in_required" };
       }
-      if (!account.twoFactorEnabled) {
+      if (requireTwoFactor && !account.twoFactorEnabled) {
         return { allowed: false, twoFactorEnabled: false, error: "setup_required" };
       }
-      return { allowed: true, twoFactorEnabled: true, error: null };
+      return { allowed: true, twoFactorEnabled: !!account.twoFactorEnabled, error: null };
     } catch {
       return { allowed: false, error: "unavailable" };
     }

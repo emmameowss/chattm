@@ -206,7 +206,7 @@ const s3 = new S3Client({
 // clerk-js, then POSTs the resulting session JWT to /clerk-login where we
 // verify it here and mint one of our own SQLite sessions.
 const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
-const adminSecurity = createAdminSecurity({ clerk });
+const adminSecurity = createAdminSecurity({ clerk, requireTwoFactor: process.env.ADMIN_2FA_REQUIRED !== "false" });
 
 // Origins allowed to present Clerk session tokens to /clerk-login. Set
 // CLERK_AUTHORIZED_PARTIES to a comma-separated list of your frontend origins
