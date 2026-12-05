@@ -682,6 +682,14 @@ const stmts = {
     `SELECT COUNT(*) AS n FROM messages WHERE system = 0`,
   ),
   countEmoji: db.prepare(`SELECT COUNT(*) AS n FROM custom_emoji`),
+  countChannels: db.prepare(`SELECT COUNT(*) AS n FROM channels`),
+  countReactions: db.prepare(`SELECT COUNT(*) AS n FROM message_reactions`),
+  countPolls: db.prepare(`SELECT COUNT(*) AS n FROM polls`),
+  hourlyMessages: db.prepare(
+    `SELECT (time / 3600000) * 3600000 AS hour, COUNT(*) AS count FROM messages
+     WHERE time >= ? AND system = 0 AND channel IN (SELECT name FROM channels)
+     GROUP BY hour ORDER BY hour`,
+  ),
   incrTotalMessages: db.prepare(
     `INSERT INTO settings (key, value) VALUES ('total_messages_sent', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`,
   ),
@@ -1528,6 +1536,15 @@ export function getDbStats() {
       ? parseInt(totalRow.value, 10)
       : stmts.countMessages.get().n,
     emoji: stmts.countEmoji.get().n,
+  };
+}
+
+export function getActivityStats(since) {
+  return {
+    channels: stmts.countChannels.get().n,
+    reactions: stmts.countReactions.get().n,
+    polls: stmts.countPolls.get().n,
+    hourly: stmts.hourlyMessages.all(since),
   };
 }
 

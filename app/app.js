@@ -7022,29 +7022,114 @@ socket.on("messageDeleted", (messageId) => {
     return (bytes / 1024 ** 3).toFixed(2) + " GB";
   }
 
+  function statTile(value, label, big = false) {
+    const tile = document.createElement("div");
+    tile.className = "stat-tile" + (big ? " stat-tile-big" : "");
+    const number = document.createElement("strong");
+    number.textContent = value;
+    const name = document.createElement("span");
+    name.textContent = label;
+    tile.append(number, name);
+    return tile;
+  }
+
+  function statsSection(title, ...children) {
+    const section = document.createElement("div");
+    section.className = "stats-group";
+    const heading = document.createElement("h4");
+    heading.className = "stats-heading";
+    heading.textContent = title;
+    section.append(heading, ...children);
+    return section;
+  }
+
+  function messageActivity(hourly) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const day = new Date(today);
+      day.setDate(today.getDate() - i);
+      days.push({ start: day.getTime(), count: 0 });
+    }
+    const weekStart = new Date(today);
+    weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+    let week = 0;
+    for (const { hour, count } of hourly || []) {
+      if (hour >= weekStart.getTime()) week += count;
+      for (let i = days.length - 1; i >= 0; i--) {
+        if (hour >= days[i].start) {
+          days[i].count += count;
+          break;
+        }
+      }
+    }
+    return { days, today: days[days.length - 1].count, week };
+  }
+
+  function statsChart(days) {
+    const chart = document.createElement("div");
+    chart.className = "stats-chart";
+    chart.setAttribute("role", "img");
+    const max = Math.max(1, ...days.map((d) => d.count));
+    const labels = [];
+    for (const day of days) {
+      const date = new Date(day.start);
+      const label = `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" }).toLowerCase()} · ${day.count} ${day.count === 1 ? "message" : "messages"}`;
+      labels.push(label);
+      const column = document.createElement("div");
+      column.className = "stats-chart-col";
+      column.title = label;
+      const bar = document.createElement("div");
+      bar.className = "stats-chart-bar" + (day.count ? "" : " empty");
+      bar.style.height = `${Math.max(day.count ? 4 : 2, (day.count / max) * 100)}%`;
+      const track = document.createElement("div");
+      track.className = "stats-chart-track";
+      track.appendChild(bar);
+      const weekday = document.createElement("span");
+      weekday.textContent = date.toLocaleDateString(undefined, { weekday: "narrow" }).toLowerCase();
+      column.append(track, weekday);
+      chart.appendChild(column);
+    }
+    chart.setAttribute("aria-label", `messages over the last 14 days: ${labels.join(", ")}`);
+    return chart;
+  }
+
   function loadStats() {
-    document.querySelector("#stats-content").innerHTML =
-      '<span class="stats-loading">loading...</span>';
+    const content = document.querySelector("#stats-content");
+    content.innerHTML = '<span class="stats-loading">loading...</span>';
     fetch("/stats")
       .then((r) => r.json())
       .then((data) => {
-        const rows = [
-          ["accounts", data.users.toLocaleString()],
-          ["total messages", data.messages.toLocaleString()],
-          ["images uploaded", data.uploads.toLocaleString()],
-          ["custom emojis", data.emoji.toLocaleString()],
-          ["storage used", formatBytes(data.totalSize)],
-        ];
-        document.querySelector("#stats-content").innerHTML = rows
-          .map(
-            ([label, value]) =>
-              `<div class="stat-row"><span class="stat-label">${label}</span><span class="stat-value">${value}</span></div>`,
-          )
-          .join("");
+        const activity = messageActivity(data.hourly);
+        const caption = document.createElement("span");
+        caption.className = "stats-caption";
+        caption.textContent = "last 14 days";
+        const tiles = document.createElement("div");
+        tiles.className = "stats-tiles stats-tiles-3";
+        tiles.append(
+          statTile(activity.today.toLocaleString(), "today", true),
+          statTile(activity.week.toLocaleString(), "this week", true),
+          statTile(data.messages.toLocaleString(), "all time", true),
+        );
+        const community = document.createElement("div");
+        community.className = "stats-tiles";
+        community.append(
+          statTile(data.users.toLocaleString(), "accounts"),
+          statTile((data.channels ?? 0).toLocaleString(), "channels"),
+          statTile((data.reactions ?? 0).toLocaleString(), "reactions"),
+          statTile((data.polls ?? 0).toLocaleString(), "polls"),
+          statTile(data.emoji.toLocaleString(), "custom emoji"),
+          statTile(data.uploads.toLocaleString(), "images"),
+          statTile(formatBytes(data.totalSize), "storage"),
+        );
+        content.replaceChildren(
+          statsSection("messages", tiles, statsChart(activity.days), caption),
+          statsSection("community", community),
+        );
       })
       .catch(() => {
-        document.querySelector("#stats-content").innerHTML =
-          '<span class="stats-loading">failed to load</span>';
+        content.innerHTML = '<span class="stats-loading">failed to load</span>';
       });
   }
 

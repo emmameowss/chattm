@@ -160,6 +160,7 @@ import {
   setLastSeen,
   getRecentUsers,
   getDbStats,
+  getActivityStats,
   getAllHistory,
   setRole,
   getRole,
@@ -4490,7 +4491,7 @@ httpServer.on("request", async (req, res) => {
       "content-type": "application/json",
       "cache-control": "no-store",
     });
-    res.end(JSON.stringify(statsCache));
+    res.end(JSON.stringify({ ...statsCache, ...getDbStats(), ...getActivityStats(Date.now() - 15 * 86400000) }));
     return;
   }
 
