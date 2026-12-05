@@ -4737,7 +4737,7 @@ a:hover {
     position: absolute;
     bottom: 100%;
     left: 0;
-    margin-bottom: 4px;
+    margin-bottom: 10px;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -8446,7 +8446,7 @@ html.pane-resizing * {
     align-items: center;
     gap: 4px;
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
 }
@@ -8457,7 +8457,7 @@ html.pane-resizing * {
 
 #slowmode-countdown {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--pink);
     font-style: italic;
 }
