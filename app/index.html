@@ -11,10 +11,11 @@
         <meta charset="UTF-8" />
         <meta
             name="viewport"
-            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
         />
         <title>chat™</title>
         <link href="style.css" rel="stylesheet" />
+        <link href="mobile.css" rel="stylesheet" />
         <link
             rel="stylesheet"
             href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css"
@@ -102,6 +103,7 @@
             </aside>
             <main id="chat-pane">
                 <div id="channel-header">
+                    <button type="button" id="drawer-btn" class="drawer-open-btn" aria-label="open channels" aria-controls="sidebar" aria-expanded="false"><i class="ti ti-menu-2" aria-hidden="true"></i><span class="drawer-unread" hidden></span></button>
                     <span id="channel-header-name"></span>
                     <span id="channel-topic" class="channel-topic"></span>
                     <form id="channel-topic-form" class="channel-topic-form" hidden>
@@ -132,6 +134,7 @@
                     <button type="button" id="pinned-bar-unpin" class="pinned-bar-unpin" aria-label="unpin message" hidden><i class="ti ti-x" aria-hidden="true"></i></button>
                 </div>
                 <div id="dm-header" hidden>
+                    <button type="button" id="dm-drawer-btn" class="drawer-open-btn" aria-label="open channels" aria-controls="sidebar" aria-expanded="false"><i class="ti ti-menu-2" aria-hidden="true"></i><span class="drawer-unread" hidden></span></button>
                     <button type="button" id="dm-peer-btn"></button>
                     <span id="dm-block-status" role="status"></span>
                 </div>
@@ -182,6 +185,7 @@
             </main>
             <div id="userlist"></div>
         </div>
+        <div id="drawer-backdrop" hidden></div>
         <div class="pane-resize" id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="resize sidebar" tabindex="0"></div>
         <div class="pane-resize" id="userlist-resize" role="separator" aria-orientation="vertical" aria-label="resize user list" tabindex="0"></div>
         <div id="settings-backdrop" style="display: none"></div>

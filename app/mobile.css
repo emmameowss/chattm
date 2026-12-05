@@ -1,0 +1,240 @@
+@media (max-width: 600px) {
+    #app-shell {
+        grid-template-columns: minmax(0, 1fr);
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+    }
+
+    .pane-resize {
+        display: none;
+    }
+
+    #sidebar,
+    #userlist {
+        position: fixed;
+        top: var(--announcement-height, 0px);
+        bottom: 0;
+        z-index: 900;
+        width: 84vw;
+        max-width: 340px;
+        background: var(--surface);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        transition: transform 0.22s ease, visibility 0.22s;
+        visibility: hidden;
+    }
+
+    #sidebar {
+        left: 0;
+        padding-top: env(safe-area-inset-top);
+        padding-left: env(safe-area-inset-left);
+        border-right: 1px solid var(--border);
+        transform: translateX(-100%);
+    }
+
+    #userlist {
+        right: 0;
+        display: flex;
+        padding: calc(10px + env(safe-area-inset-top)) calc(4px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) 4px;
+        border-left: 1px solid var(--border);
+        transform: translateX(100%);
+    }
+
+    html.has-bg #sidebar,
+    html.has-bg #channels,
+    html.has-bg #userlist {
+        background: var(--surface);
+    }
+
+    html.userlist-hidden #userlist,
+    html.dm-view #userlist {
+        display: flex;
+    }
+
+    html.drawer-left-open #sidebar,
+    html.drawer-right-open #userlist {
+        transform: none;
+        visibility: visible;
+    }
+
+    #drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 899;
+        display: block;
+        background: rgba(0, 0, 0, 0.55);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+    }
+
+    html.drawer-left-open #drawer-backdrop,
+    html.drawer-right-open #drawer-backdrop,
+    html.sheet-open #drawer-backdrop {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    #sidebar h1 {
+        padding: 18px 20px 6px;
+        font-size: 17px;
+    }
+
+    #channels {
+        background: var(--surface);
+        padding: 6px 8px;
+        font-size: 15px;
+    }
+
+    #channels-header,
+    #dm-list-header {
+        padding: 10px 10px 6px;
+        font-size: 11px;
+    }
+
+    #channels-list,
+    #dm-list {
+        gap: 2px;
+    }
+
+    .channel-item,
+    .dm-item,
+    .channel-invite {
+        min-height: 42px;
+        padding: 0 10px;
+        border-radius: 8px;
+        font-size: 15px;
+    }
+
+    #add-channel-btn,
+    #add-private-channel-btn {
+        min-height: 40px;
+        font-size: 13px;
+    }
+
+    #username-form {
+        margin-top: auto;
+        padding-bottom: calc(7px + env(safe-area-inset-bottom));
+    }
+
+    #more-btn,
+    #admin-shortcut {
+        width: 40px;
+        height: 40px;
+        font-size: 15px;
+    }
+
+    .ul-section {
+        padding: 12px 12px 6px;
+        font-size: 11px;
+    }
+
+    .ul-entry {
+        min-height: 44px;
+        padding: 4px 10px;
+        border-radius: 8px;
+    }
+
+    .ul-name {
+        font-size: 14px;
+    }
+
+    #channel-header,
+    #dm-header {
+        height: calc(48px + env(safe-area-inset-top));
+        min-height: 0;
+        padding: env(safe-area-inset-top) 6px 0;
+        gap: 2px;
+    }
+
+    #channel-header.topic-open {
+        height: auto;
+        padding-bottom: 8px;
+    }
+
+    .drawer-open-btn,
+    #channel-header #userlist-toggle,
+    #channel-settings-btn,
+    #message-search-toggle {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 40px;
+        min-width: 40px;
+        height: 40px;
+        padding: 0;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 19px;
+    }
+
+    #channel-header #userlist-toggle .ti {
+        font-size: 19px;
+    }
+
+    #channel-header #userlist-toggle[aria-pressed] {
+        background: transparent;
+        color: var(--muted);
+    }
+
+    #online-count {
+        display: none;
+    }
+
+    .drawer-unread {
+        position: absolute;
+        top: 9px;
+        right: 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--pink);
+        box-shadow: 0 0 0 2px var(--bg);
+    }
+
+    .drawer-unread[hidden] {
+        display: none;
+    }
+
+    #channel-header-name {
+        min-width: 0;
+        margin-left: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 600;
+    }
+
+    .channel-topic {
+        flex: 1;
+        border-left: none;
+        padding-left: 6px;
+        font-size: 11px;
+    }
+
+    #message-search {
+        margin-left: auto;
+    }
+
+    #dm-peer-btn {
+        flex: 1;
+    }
+
+    html.drawer-left-open,
+    html.drawer-right-open {
+        overflow: hidden;
+    }
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+    #sidebar,
+    #userlist,
+    #drawer-backdrop {
+        transition: none;
+    }
+}

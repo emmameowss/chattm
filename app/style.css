@@ -6602,76 +6602,6 @@ body.admin-page::after {
 }
 
 @media (max-width: 600px) {
-    #app-shell {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(0, 1fr);
-    }
-
-    #sidebar {
-        width: auto;
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        border-right: none;
-    }
-
-    #sidebar h1 {
-        font-size: 11px;
-        padding: 4px 12px;
-        line-height: 1;
-        align-self: center;
-    }
-
-    #version-status {
-        display: none;
-    }
-
-    #username-form > .nameplate {
-        display: none;
-    }
-
-    #username-form {
-        grid-column: 2;
-        grid-row: 1;
-        justify-self: end;
-        min-height: 0;
-        padding: 3px 12px 2px;
-        border-top: none;
-    }
-
-    #username-form input[type="text"] {
-        flex: 1;
-        width: auto;
-    }
-
-    #profile-btn {
-        flex: 0 1 auto;
-        padding: 1px 6px;
-        font-size: 10px;
-        height: 22px;
-        max-width: 120px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    #profile-btn img,
-    #profile-btn .btn-avatar-placeholder {
-        width: 16px;
-        height: 16px;
-    }
-
-    .divider {
-        height: 24px;
-        margin: 0 4px;
-    }
-
-    #more-btn,
-    #admin-shortcut {
-        padding: 0 8px;
-        height: 26px;
-        min-width: 26px;
-    }
-
     input[type="text"],
     #message-input {
         font-size: 16px;
@@ -6684,76 +6614,6 @@ body.admin-page::after {
 
     #chat-pane > ul {
         padding: 8px 12px;
-    }
-
-    #channels {
-        grid-column: 1 / -1;
-        grid-row: 2;
-        height: 34px;
-        flex-direction: row;
-        align-items: center;
-        gap: 4px;
-        padding: 4px 12px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        border-right: none;
-        border-bottom: 1px solid var(--border);
-        z-index: 99;
-        scrollbar-width: none;
-    }
-
-    #channels::-webkit-scrollbar {
-        display: none;
-    }
-
-    #channels-header {
-        display: none;
-    }
-
-    .channel-item {
-        flex: 0 0 auto;
-        padding: 4px 10px;
-        white-space: nowrap;
-        min-height: 26px;
-        font-size: 11px;
-    }
-
-    .channel-invites-header {
-        flex: 0 0 auto;
-        margin-top: 0;
-        padding: 0 4px;
-    }
-
-    .add-private-label {
-        display: none;
-    }
-
-    .add-private-icon {
-        display: inline;
-        font-size: 14px;
-    }
-
-    .channel-invite {
-        flex: 0 0 auto;
-        min-height: 26px;
-        white-space: nowrap;
-        font-size: 11px;
-    }
-
-    #add-channel-btn,
-    #add-private-channel-btn {
-        flex: 0 0 auto;
-        width: auto;
-        height: 26px;
-        margin-top: 0;
-        white-space: nowrap;
-        padding: 0 10px;
-        line-height: 26px;
-        font-size: 11px;
-    }
-
-    #userlist {
-        display: none;
     }
 
     #bottom-hints {
@@ -6790,11 +6650,6 @@ body.admin-page::after {
         font-weight: 500;
     }
 
-    .msg-content,
-    .msg-username {
-        font-size: 12px;
-    }
-
     .msg-content img:not(.custom-emoji, .reaction-emoji-img) {
         max-width: 100%;
     }
@@ -6817,16 +6672,6 @@ body.admin-page::after {
         padding-left: 40px;
     }
 
-    #signout span,
-    #signout .ti-logout + * {
-        display: none;
-    }
-
-    #signout {
-        padding: 0 10px;
-        flex-shrink: 0;
-    }
-
     .btn-label {
         display: none;
     }
@@ -6837,59 +6682,6 @@ body.admin-page::after {
 
     #color-btn {
         display: none;
-    }
-
-    #username-form > a,
-    #username-form > #signout {
-        display: none;
-    }
-
-    #more-menu {
-        position: absolute;
-        bottom: auto;
-        top: 100%;
-        right: 12px;
-        left: auto;
-        margin-bottom: 0;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        flex-direction: column;
-        padding: 6px;
-        gap: 4px;
-        min-width: 160px;
-        max-height: calc(100vh - 80px);
-        overflow-y: auto;
-        z-index: 300;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
-    }
-
-    #more-menu.open {
-        display: flex;
-    }
-
-    #more-menu button,
-    #more-menu a button {
-        width: 100%;
-        justify-content: flex-start;
-        text-align: left;
-    }
-
-    #more-menu .menu-divider {
-        height: 9px;
-        flex-shrink: 0;
-        position: relative;
-    }
-
-    #more-menu .menu-divider::before {
-        content: "";
-        position: absolute;
-        top: 50%;
-        left: 0;
-        right: 0;
-        height: 1px;
-        background: var(--border);
-        transform: translateY(-50%);
     }
 
     #emoji-picker {
@@ -7099,72 +6891,6 @@ html.dm-view #userlist {
     outline-offset: 2px;
 }
 
-@media (max-width: 600px) {
-    html.dm-enabled #channels {
-        height: 68px;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto auto;
-        overflow: hidden;
-        align-content: start;
-        row-gap: 3px;
-    }
-
-    html.dm-enabled #channels-list {
-        flex-direction: row;
-        overflow-x: auto;
-        scrollbar-width: none;
-        min-width: 0;
-    }
-
-    html.dm-enabled #add-channel-btn {
-        grid-column: 2;
-        grid-row: 1;
-    }
-
-    html.dm-enabled #add-private-channel-btn {
-        grid-column: 3;
-        grid-row: 1;
-    }
-
-    html.dm-enabled #direct-messages {
-        grid-column: 1 / -1;
-        margin: 0;
-        padding: 2px 0 0;
-        display: flex;
-        align-items: center;
-        min-width: 0;
-        gap: 5px;
-    }
-
-    html.dm-enabled #dm-list-header {
-        font-size: 9px;
-        flex-shrink: 0;
-        padding: 0;
-    }
-
-    html.dm-enabled #dm-list {
-        flex-direction: row;
-        overflow-x: auto;
-        scrollbar-width: none;
-        min-width: 0;
-    }
-
-    html.dm-enabled .dm-empty {
-        margin: 0;
-        white-space: nowrap;
-        padding: 4px;
-    }
-
-    html.dm-enabled .dm-item {
-        width: auto;
-        max-width: 180px;
-    }
-
-    html.dm-view #dm-header {
-        padding: 5px 12px;
-    }
-}
-
 #quick-status {
     position: relative;
 }
@@ -7218,150 +6944,130 @@ html.dm-view #userlist {
     outline-offset: -2px;
 }
 
-@media (max-width: 600px) {
-    #quick-status-btn {
-        height: 22px;
-        padding: 0 5px;
-    }
-
-    #quick-status-btn .quick-status-label {
-        display: none;
-    }
-
-    #quick-status-menu {
-        top: calc(100% + 6px);
-        bottom: auto;
-        right: 0;
-        left: auto;
-    }
+#username-form {
+    gap: 4px;
+    padding: 7px 12px 7px 8px;
+    background: var(--surface);
 }
 
-@media (min-width: 601px) {
-    #username-form {
-        gap: 4px;
-        padding: 7px 12px 7px 8px;
-        background: var(--surface);
-    }
+#profile-btn {
+    height: 42px;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 6px;
+    border: none;
+    background: none;
+}
 
-    #profile-btn {
-        height: 42px;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 4px 6px;
-        border: none;
-        background: none;
-    }
+#profile-btn:hover,
+#more-btn:hover,
+#admin-shortcut:hover {
+    background: var(--pink-dim);
+}
 
-    #profile-btn:hover,
-    #more-btn:hover,
-    #admin-shortcut:hover {
-        background: var(--pink-dim);
-    }
+#profile-btn img,
+#profile-btn .btn-avatar-placeholder {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: 13px;
+}
 
-    #profile-btn img,
-    #profile-btn .btn-avatar-placeholder {
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        font-size: 13px;
-    }
+.profile-btn-name {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+}
 
-    .profile-btn-name {
-        font-size: 13px;
-        font-weight: 500;
-        line-height: 18px;
-    }
+#profile-btn .profile-btn-badge {
+    width: 14px;
+    height: 14px;
+}
 
-    #profile-btn .profile-btn-badge {
-        width: 14px;
-        height: 14px;
-    }
+#quick-status {
+    position: absolute;
+    top: 29px;
+    left: 54px;
+    right: 50px;
+    z-index: 1;
+    pointer-events: none;
+}
 
-    #quick-status {
-        position: absolute;
-        top: 29px;
-        left: 54px;
-        right: 50px;
-        z-index: 1;
-        pointer-events: none;
-    }
+#quick-status-menu {
+    pointer-events: auto;
+}
 
-    #quick-status-menu {
-        pointer-events: auto;
-    }
+#quick-status-btn {
+    max-width: 100%;
+    height: 16px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+}
 
-    #quick-status-btn {
-        max-width: 100%;
-        height: 16px;
-        padding: 0;
-        border: none;
-        background: none;
-        color: var(--muted);
-    }
+#quick-status-btn .ti {
+    display: none;
+}
 
-    #quick-status-btn .ti {
-        display: none;
-    }
+#quick-status-btn .quick-status-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
-    #quick-status-btn .quick-status-label {
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
+#quick-status-btn .status-dot {
+    position: absolute;
+    top: 3px;
+    left: -18px;
+    width: 14px;
+    height: 14px;
+    box-sizing: border-box;
+    border: 3px solid var(--surface);
+}
 
-    #quick-status-btn .status-dot {
-        position: absolute;
-        top: 3px;
-        left: -18px;
-        width: 14px;
-        height: 14px;
-        box-sizing: border-box;
-        border: 3px solid var(--surface);
-    }
+#quick-status-menu {
+    left: -46px;
+    bottom: calc(100% + 36px);
+}
 
-    #quick-status-menu {
-        left: -46px;
-        bottom: calc(100% + 36px);
-    }
+#more-btn,
+#admin-shortcut {
+    width: 34px;
+    height: 28px;
+    padding: 0;
+    font-size: 12px;
+}
 
-    #more-btn,
-    #admin-shortcut {
-        width: 34px;
-        height: 28px;
-        padding: 0;
-        font-size: 12px;
-    }
+#username-form:has(#admin-shortcut:not([hidden])) #quick-status {
+    right: 88px;
+}
 
-    #username-form:has(#admin-shortcut:not([hidden])) #quick-status {
-        right: 88px;
-    }
+.has-nameplate #profile-btn .profile-btn-name > span,
+.has-nameplate .quick-status-label {
+    text-shadow: var(--nameplate-shadow);
+}
 
-    .has-nameplate #profile-btn .profile-btn-name > span,
-    .has-nameplate .quick-status-label {
-        text-shadow: var(--nameplate-shadow);
-    }
+.has-nameplate #profile-btn .profile-btn-name > span {
+    color: var(--text) !important;
+    background-image: none !important;
+}
 
-    .has-nameplate #profile-btn .profile-btn-name > span {
-        color: var(--text) !important;
-        background-image: none !important;
-    }
+.has-nameplate #quick-status-btn {
+    color: var(--text);
+}
 
-    .has-nameplate #quick-status-btn {
-        color: var(--text);
-    }
+.has-nameplate #more-btn:not(:hover),
+.has-nameplate #admin-shortcut:not(:hover) {
+    color: var(--text);
+    background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
 
-    .has-nameplate #more-btn:not(:hover),
-    .has-nameplate #admin-shortcut:not(:hover) {
-        color: var(--text);
-        background: color-mix(in srgb, var(--bg) 45%, transparent);
-    }
+html.has-bg #username-form {
+    background: color-mix(in srgb, var(--bg) 30%, transparent);
+}
 
-    html.has-bg #username-form {
-        background: color-mix(in srgb, var(--bg) 30%, transparent);
-    }
-
-    html.has-bg #quick-status-btn .status-dot {
-        border-color: color-mix(in srgb, var(--bg) 75%, transparent);
-    }
+html.has-bg #quick-status-btn .status-dot {
+    border-color: color-mix(in srgb, var(--bg) 75%, transparent);
 }
 
 /* Blocked identities use the same neutral appearance throughout the chat. */
@@ -8036,6 +7742,11 @@ html.userlist-hidden #userlist-resize {
     display: none;
 }
 
+.drawer-open-btn,
+#drawer-backdrop {
+    display: none;
+}
+
 html.dm-view #channel-header {
     display: none;
 }
@@ -8482,13 +8193,6 @@ html.pane-resizing,
 html.pane-resizing * {
     cursor: col-resize !important;
     user-select: none !important;
-}
-
-@media (max-width: 600px) {
-    .pane-resize,
-    #userlist-toggle {
-        display: none;
-    }
 }
 
 #slowmode-indicator {
