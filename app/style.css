@@ -5525,7 +5525,8 @@ html.light .dev-badge {
     align-items: stretch;
 }
 
-#status-form .report-dialog-footer > div {
+#status-form .report-dialog-footer > div,
+#poll-form .report-dialog-footer > div {
     margin-left: auto;
 }
 
