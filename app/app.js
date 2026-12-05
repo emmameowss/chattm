@@ -1,5 +1,6 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
 import { keywordPattern, parseFormatting, plainText } from "./formatting.js";
+import { phone, initMobileShell, openDrawer, closeDrawers, setDrawerUnread } from "./mobile.js";
 localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
@@ -1502,6 +1503,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     button.setAttribute("aria-label", `view ${peer.username}'s profile${peer.pronouns ? `, ${peer.pronouns}` : ""}, ${statusText}`);
   }
   function renderDmList() {
+    refreshDrawerUnread();
     document.querySelector("#direct-messages").hidden = false;
     document.documentElement.classList.add("dm-enabled");
     const list = document.querySelector("#dm-list");
@@ -1525,7 +1527,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         badge.textContent = conversation.unread > 99 ? "99+" : conversation.unread;
         item.appendChild(badge);
       }
-      item.addEventListener("click", () => switchDm(conversation.id));
+      item.addEventListener("click", () => {
+        closeDrawers();
+        switchDm(conversation.id);
+      });
       list.appendChild(item);
     }
     const conversation = activeDm();
@@ -4370,7 +4375,15 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   socket.on("channelActivity", markChannelUnread);
 
+  function refreshDrawerUnread() {
+    const channelCount = [...channelUnread.values()].reduce((total, count) => total + count, 0);
+    const dmCount = dmConversations.reduce((total, c) => total + c.unread, 0);
+    const privateCount = privateChannels.reduce((total, c) => total + (c.unread || 0), 0);
+    setDrawerUnread(channelCount + dmCount + privateCount > 0);
+  }
+
   function renderChannels() {
+    refreshDrawerUnread();
     channelsListEl.innerHTML = "";
     channelList.forEach((name) => {
       const item = document.createElement("div");
@@ -4388,7 +4401,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         badge.textContent = count > 99 ? "99+" : count;
         item.appendChild(badge);
       }
-      item.addEventListener("click", () => switchChannel(name));
+      item.addEventListener("click", () => {
+        closeDrawers();
+        switchChannel(name);
+      });
       if (isOwner && name !== "main") {
         const del = document.createElement("button");
         del.type = "button";
@@ -4424,7 +4440,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         badge.textContent = channel.unread > 99 ? "99+" : channel.unread;
         item.appendChild(badge);
       }
-      item.addEventListener("click", () => switchPrivate(channel.id));
+      item.addEventListener("click", () => {
+        closeDrawers();
+        switchPrivate(channel.id);
+      });
       channelsListEl.appendChild(item);
     }
     if (!privateInvites.length) return;
@@ -7452,12 +7471,17 @@ socket.on("messageDeleted", (messageId) => {
   }
 
   userlistToggle.addEventListener("click", () => {
+    if (phone.matches) {
+      openDrawer("right");
+      return;
+    }
     userlistHidden = !userlistHidden;
     if (userlistHidden) localStorage.setItem("userlistHidden", "1");
     else localStorage.removeItem("userlistHidden");
     updateUserlistToggle();
   });
   updateUserlistToggle();
+  initMobileShell();
 
   function renderUserlist(users) {
     const ul = document.querySelector("#userlist");
