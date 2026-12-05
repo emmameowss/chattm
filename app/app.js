@@ -4953,13 +4953,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const canMod = ["mod", "admin", "owner"].includes(role);
     chSlowmodeSelect.value = String(channelSlowmode(chSettingsChannel));
     chSlowmodeSelect.disabled = !canMod;
-    document.querySelector("#ch-slowmode-hint").textContent = canMod
-      ? "limits how often each person can post here. staff skip it."
-      : "only mods can change this.";
     syncChannelPosting();
-    document.querySelector("#ch-posting-hint").textContent = canAdmin
-      ? "staff only turns the channel into a read-only space for everyone else, like an announcements channel."
-      : "only admins can change this.";
     chMuteInput.checked = mutedChannels.has(chSettingsChannel);
     document.querySelector("#ch-settings-hint").textContent = isMain && isOwner
       ? "#main can't be renamed or deleted."
