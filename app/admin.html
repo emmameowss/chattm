@@ -42,6 +42,7 @@
             <div class="admin-section-heading"><h3 id="status-heading" class="admin-section-title">chat status</h3></div>
             <div class="admin-status-grid">
               <div class="admin-status-item" id="chat-mute-status"><div class="admin-status-indicator"></div><div class="admin-status-info"><span class="admin-status-label">chat mute</span><span class="admin-status-value" aria-live="polite">loading status…</span></div></div>
+              <div class="admin-status-item" id="stats-visibility-status"><div class="admin-status-indicator"></div><div class="admin-status-info"><span class="admin-status-label">public stats</span><span class="admin-status-value" aria-live="polite">loading status…</span></div></div>
               <div class="admin-status-item" id="maintenance-status"><div class="admin-status-indicator"></div><div class="admin-status-info"><span class="admin-status-label">maintenance mode</span><span class="admin-status-value" aria-live="polite">loading status…</span></div></div>
             </div>
           </section>
@@ -49,6 +50,7 @@
             <div class="admin-section-heading"><h3 id="actions-heading" class="admin-section-title">quick actions</h3></div>
             <div class="admin-actions-buttons">
               <button type="button" id="owner-mutechat-btn" hidden><i class="ti ti-microphone-off" aria-hidden="true"></i><span><strong>toggle chat mute</strong><small>pause or resume chat messages.</small></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+              <button type="button" id="owner-stats-btn" hidden><i class="ti ti-chart-bar-off" aria-hidden="true"></i><span><strong>toggle public stats</strong><small>show or hide the stats tab in everyone's settings.</small></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
               <button type="button" id="owner-maintenance-btn" hidden><i class="ti ti-tool" aria-hidden="true"></i><span><strong>maintenance</strong><small>enable with a reason and optional end time, edit the reason, or turn it off.</small></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
               <button type="button" id="admin-refresh-version-btn"><i class="ti ti-refresh" aria-hidden="true"></i><span><strong>refresh version status</strong><small>check for updates.</small></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
               <button type="button" id="admin-clear-btn" class="admin-danger-action" hidden><i class="ti ti-trash" aria-hidden="true"></i><span><strong>clear channel history</strong><small>delete all messages in a channel.</small></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>

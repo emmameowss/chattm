@@ -7101,6 +7101,10 @@ socket.on("messageDeleted", (messageId) => {
     fetch("/stats")
       .then((r) => r.json())
       .then((data) => {
+        if (data.disabled) {
+          content.innerHTML = '<span class="stats-loading">stats have been disabled for this instance.</span>';
+          return;
+        }
         const activity = messageActivity(data.hourly);
         const caption = document.createElement("span");
         caption.className = "stats-caption";
@@ -7135,6 +7139,10 @@ socket.on("messageDeleted", (messageId) => {
 
   settingsPanel.addEventListener("settingssection", (e) => {
     if (e.detail === "stats") loadStats();
+  });
+
+  socket.on("statsVisibility", () => {
+    if (settingsSection === "stats" && settingsPanel.style.display !== "none") loadStats();
   });
 
   // banned

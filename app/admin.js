@@ -196,11 +196,21 @@ function updateMaintenanceStatus(maintenance, reason, until) {
 }
 
 let chatMutedb = false;
+let statsDisabled = false;
+
+function updateStatsVisibilityStatus(disabled) {
+  statsDisabled = disabled;
+  const statusItem = document.querySelector('#stats-visibility-status');
+  statusItem.classList.toggle('active', disabled);
+  statusItem.classList.toggle('inactive', !disabled);
+  statusItem.querySelector('.admin-status-value').textContent = disabled ? 'stats are hidden from users' : 'stats are visible to everyone';
+}
 
 socket.on("init", ({ chatMuted, role }) => {
   const isOwner = role === 'owner';
   document.querySelector('#owner-mutechat-btn').hidden = !isOwner;
   document.querySelector('#owner-maintenance-btn').hidden = !isOwner;
+  document.querySelector('#owner-stats-btn').hidden = !isOwner;
   document.querySelector('#admin-clear-btn').hidden = !['admin', 'owner'].includes(role);
   chatMutedb = chatMuted;
   updateChatMuteStatus(chatMuted);
@@ -216,6 +226,8 @@ async function refreshMaintenanceStatus() {
   updateMaintenanceStatus(data.maintenance, data.reason, data.until);
   return data;
 }
+
+socket.on('statsVisibility', (disabled) => updateStatsVisibilityStatus(!!disabled));
 
 socket.on('mutechat', () => {
   chatMutedb = true;
@@ -242,6 +254,7 @@ async function loadStats() {
     const res = await fetch(`/stats${loadStats.forceRefresh ? '?refresh=1' : ''}`);
     if (!res.ok) throw new Error(`stats request failed (${res.status})`);
     const data = await res.json();
+    updateStatsVisibilityStatus(!!data.disabled);
 
     function formatBytes(bytes) {
       if (bytes === 0) return '0 B';
@@ -335,6 +348,29 @@ document.querySelector('#owner-mutechat-btn').addEventListener('click', async (e
       showToast(data.muted ? 'chat muted' : 'chat unmuted', 'success');
     } else {
       showToast('failed to toggle mute', 'error');
+    }
+  } catch (e) {
+    showToast('error: ' + e.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector('#owner-stats-btn').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const res = await fetch('/admin/stats-visibility', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ disabled: !statsDisabled }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      updateStatsVisibilityStatus(data.disabled);
+      showToast(data.disabled ? 'stats hidden from users' : 'stats visible to everyone', 'success');
+    } else {
+      showToast('failed to toggle stats', 'error');
     }
   } catch (e) {
     showToast('error: ' + e.message, 'error');

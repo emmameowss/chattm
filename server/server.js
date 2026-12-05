@@ -695,6 +695,7 @@ const commands = {
 commands["/colour"] = commands["/color"];
 
 let chatMuted = getSetting("chat_muted") === "1";
+let statsDisabled = getSetting("stats_disabled") === "1";
 let status = "";
 let maintenance = getSetting("maintenance") === "1";
 let reason = getSetting("maintenance_reason") ?? "";
@@ -3744,6 +3745,12 @@ const HTTP_ACTIONS = {
   "/admin/emoji/add": { action: "emoji.add", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
   "/admin/emoji/replace": { action: "emoji.replace", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
   "/admin/emoji/delete": { action: "emoji.delete", category: "emoji", targetField: "shortcode", detailFields: ["shortcode"] },
+  "/admin/stats-visibility": {
+    action: payload => typeof payload.disabled === "boolean"
+      ? payload.disabled ? "stats.disable" : "stats.enable"
+      : "stats.change",
+    category: "settings", target: "stats", detailFields: ["disabled"],
+  },
   "/admin/mutechat": {
     action: payload => typeof payload.muted === "boolean"
       ? payload.muted ? "chat.mute" : "chat.unmute"
@@ -4431,6 +4438,10 @@ httpServer.on("request", async (req, res) => {
       res.end(JSON.stringify({ error: "forbidden" }));
       return;
     }
+    if (statsDisabled && !["mod", "admin", "owner"].includes(statsRole)) {
+      sendJson(res, 200, { disabled: true });
+      return;
+    }
     if (forceRefresh) {
       if (!checkRateLimit(statsUser.email, "admin-stats-refresh", 6, 60 * 1000)) {
         res.writeHead(429, { "content-type": "application/json" });
@@ -4491,7 +4502,7 @@ httpServer.on("request", async (req, res) => {
       "content-type": "application/json",
       "cache-control": "no-store",
     });
-    res.end(JSON.stringify({ ...statsCache, ...getDbStats(), ...getActivityStats(Date.now() - 15 * 86400000) }));
+    res.end(JSON.stringify({ ...statsCache, ...getDbStats(), ...getActivityStats(Date.now() - 15 * 86400000), disabled: statsDisabled }));
     return;
   }
 
@@ -5101,6 +5112,31 @@ httpServer.on("request", async (req, res) => {
       console.error("emoji sync failed:", error);
       sendJson(res, 500, { success: false, error: "emoji sync failed; try again" });
     }
+    return;
+  }
+
+  if (url.pathname === "/admin/stats-visibility" && req.method === "POST") {
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "invalid request" });
+      return;
+    }
+    const sess = getRequestUser(req);
+    if (!sess || getRole(sess.email) !== "owner") {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (typeof payload.disabled !== "boolean") {
+      sendJson(res, 400, { error: "disabled state required" });
+      return;
+    }
+    req.actionAuditDetails = { previousDisabled: statsDisabled };
+    statsDisabled = payload.disabled;
+    setSetting("stats_disabled", statsDisabled ? "1" : "0");
+    io.emit("statsVisibility", statsDisabled);
+    sendJson(res, 200, { success: true, disabled: statsDisabled });
     return;
   }
 
