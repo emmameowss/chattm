@@ -287,7 +287,7 @@ document.addEventListener("click", (e) => {
 
 function devInstanceBadge() {
 
-  const devHosts = ["beta.chattm.app", "localhost", "127.0.0.1"]
+  const devHosts = ["staging.chattm.app", "localhost", "127.0.0.1"]
 
   if (!devHosts.includes(window.location.hostname)) return
   
@@ -305,9 +305,9 @@ function devInstanceBadge() {
   const badge = document.createElement('span')
   badge.className = 'dev-badge'
 
-  if (window.location.hostname === "beta.chattm.app") {
-    badge.textContent = "beta"
-    badge.title = "this is a beta instance of chat™, updates are done on every push to dev"
+  if (window.location.hostname === "staging.chattm.app") {
+    badge.textContent = "staging"
+    badge.title = "this is a staging instance of chat™, updates are done on every push to dev"
   } else {
     badge.textContent = 'dev'
     badge.title = 'this is a dev instance of chat™'
