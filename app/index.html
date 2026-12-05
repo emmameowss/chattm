@@ -106,6 +106,7 @@
             <main id="chat-pane">
                 <div id="channel-header">
                     <span id="channel-header-name"></span>
+                    <span id="channel-slowmode" class="channel-slowmode" hidden></span>
                     <span id="channel-topic" class="channel-topic"></span>
                     <form id="channel-topic-form" class="channel-topic-form" hidden>
                         <input type="text" id="channel-topic-input" maxlength="200" placeholder="add a topic" aria-label="channel topic" autocomplete="off" />
@@ -144,6 +145,7 @@
                     <div id="bottom-hints">
                         <p id="command-suggestion" style="display: none"></p>
                         <p id="typing-indicator"></p>
+                        <p id="slowmode-countdown" hidden></p>
                     </div>
                     <div id="reply-bar" style="display: none">
                         <span id="reply-bar-text"
@@ -786,6 +788,19 @@
                         </div>
                     </div>
                     <p id="ch-posting-hint" class="settings-hint"></p>
+                    <div class="pc-permission">
+                        <label class="settings-row-label" for="ch-slowmode">slowmode</label>
+                        <select id="ch-slowmode" class="ch-select">
+                            <option value="0">off</option>
+                            <option value="5">5s</option>
+                            <option value="10">10s</option>
+                            <option value="30">30s</option>
+                            <option value="60">1m</option>
+                            <option value="300">5m</option>
+                            <option value="900">15m</option>
+                        </select>
+                    </div>
+                    <p id="ch-slowmode-hint" class="settings-hint"></p>
                 </section>
             </div>
         </div>

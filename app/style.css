@@ -8434,3 +8434,47 @@ html.pane-resizing * {
         display: none;
     }
 }
+
+.channel-slowmode {
+    flex-shrink: 0;
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.channel-slowmode[hidden] {
+    display: none;
+}
+
+#slowmode-countdown {
+    margin: 0;
+    font-size: 11px;
+    color: var(--pink);
+    font-style: italic;
+}
+
+#slowmode-countdown[hidden] {
+    display: none;
+}
+
+.ch-select {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    font: 14px var(--font-sans);
+}
+
+.ch-select:focus {
+    border-color: var(--pink);
+    outline: 3px solid #f5a9b822;
+}
+
+.ch-select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}

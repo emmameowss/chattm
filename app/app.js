@@ -1364,6 +1364,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function canPrivate(action) {
     return privateRank === "creator" || privateRank === "manager" || privatePermissions[action] === "everyone";
   }
+  const SLOWMODE_LABELS = { 5: "5s", 10: "10s", 30: "30s", 60: "1m", 300: "5m", 900: "15m" };
+  let slowmodeWait = null;
+  let slowmodeTimer = null;
+
   function updateComposer() {
     const blocked = activeDm()?.blocked;
     const staff = ["mod", "admin", "owner"].includes(role);
@@ -1373,8 +1377,41 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     const input = document.querySelector("#message-input");
     input.placeholder = readOnly ? `only staff can post in #${currentChannel}` : "message";
     input.disabled = !!disabled;
-    document.querySelector('#message-form button[type="submit"]').disabled = !!disabled;
+    document.querySelector('#message-form button[type="submit"]').disabled = !!disabled || slowmodeRemaining() > 0;
     document.querySelector("#attach-btn").disabled = !!disabled;
+    renderSlowmodeCountdown();
+  }
+
+  function channelSlowmode(name = currentChannel) {
+    return Number(channelOptions[name]?.slowmode) || 0;
+  }
+
+  function skipsSlowmode() {
+    return ["mod", "admin", "owner"].includes(role) || myRedVerified;
+  }
+
+  function slowmodeRemaining() {
+    if (!slowmodeWait || currentDm || currentPrivate || slowmodeWait.channel !== currentChannel) return 0;
+    return Math.max(0, Math.ceil((slowmodeWait.until - Date.now()) / 1000));
+  }
+
+  function startSlowmodeWait(channel, seconds) {
+    slowmodeWait = { channel, until: Date.now() + seconds * 1000 };
+    clearInterval(slowmodeTimer);
+    slowmodeTimer = setInterval(() => {
+      if (slowmodeRemaining() > 0) return renderSlowmodeCountdown();
+      clearInterval(slowmodeTimer);
+      slowmodeWait = null;
+      updateComposer();
+    }, 1000);
+    updateComposer();
+  }
+
+  function renderSlowmodeCountdown() {
+    const el = document.querySelector("#slowmode-countdown");
+    const remaining = slowmodeRemaining();
+    el.hidden = remaining === 0;
+    el.textContent = remaining ? `you can send again in ${remaining}s` : "";
   }
   function makeBlockedAvatar(className = "") {
     const avatar = document.createElement("span");
@@ -4891,6 +4928,13 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     socket.emit("setChannelPosting", { channel: chSettingsChannel, posting: value });
   });
 
+  const chSlowmodeSelect = document.querySelector("#ch-slowmode");
+  chSlowmodeSelect.addEventListener("change", () => {
+    const seconds = Number(chSlowmodeSelect.value);
+    if (!chSettingsChannel || seconds === channelSlowmode(chSettingsChannel)) return;
+    socket.emit("setChannelSlowmode", { channel: chSettingsChannel, seconds });
+  });
+
   function renderChannelSettings() {
     if (!chSettingsChannel) return;
     const isMain = chSettingsChannel === "main";
@@ -4902,6 +4946,12 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     chTopicInput.disabled = !canEditTopic();
     chSaveBtn.parentElement.hidden = chNameInput.disabled && chTopicInput.disabled;
     for (const button of document.querySelectorAll("#ch-posting button")) button.disabled = !canAdmin;
+    const canMod = ["mod", "admin", "owner"].includes(role);
+    chSlowmodeSelect.value = String(channelSlowmode(chSettingsChannel));
+    chSlowmodeSelect.disabled = !canMod;
+    document.querySelector("#ch-slowmode-hint").textContent = canMod
+      ? "limits how often each person can post here. staff skip it."
+      : "only mods can change this.";
     syncChannelPosting();
     document.querySelector("#ch-posting-hint").textContent = canAdmin
       ? "staff only turns the channel into a read-only space for everyone else, like an announcements channel."
@@ -4980,6 +5030,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("channelSettings", (settings) => {
     channelOptions = settings && typeof settings === "object" ? settings : {};
     renderChannelSettings();
+    renderChannelHeader();
     updateComposer();
     if (!currentDm && !currentPrivate) renderEmptyState();
   });
@@ -5168,6 +5219,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       topicKey = key;
       topicExpanded = false;
     }
+    const slowmode = privateChannel || currentDm ? 0 : channelSlowmode();
+    const slowmodeEl = document.querySelector("#channel-slowmode");
+    slowmodeEl.hidden = !slowmode;
+    slowmodeEl.textContent = slowmode ? `🐢 slowmode ${SLOWMODE_LABELS[slowmode] || `${slowmode}s`}` : "";
     channelTopicEl.textContent = topic || (editable ? "add a topic" : "");
     channelTopicEl.title = topic;
     channelTopicEl.classList.toggle("empty", !topic);
@@ -5292,6 +5347,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         // A public upload must not move into a DM or a different channel.
         if (currentDm || currentPrivate || switchingDm || currentChannel !== destination.channel) throw new Error("channel changed; please resend your message");
         socket.emit("message", { username, channel: destination.channel, text: outgoingText, image, replyTo });
+        if (channelSlowmode(destination.channel) && !skipsSlowmode() && !outgoingText.startsWith("/")) {
+          startSlowmodeWait(destination.channel, channelSlowmode(destination.channel));
+        }
       }
       if (currentDm === destination.conversationId && currentChannel === destination.channel &&
         currentPrivate === destination.privateChannelId) {
@@ -5974,6 +6032,10 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   renderQuickReactionSettings();
   socket.on("emoji", renderQuickReactionSettings);
   socket.on("emojiUpdate", renderQuickReactionSettings);
+
+  socket.on("slowmodeWait", (seconds) => {
+    if (Number.isFinite(seconds) && seconds > 0 && !currentDm && !currentPrivate) startSlowmodeWait(currentChannel, seconds);
+  });
 
   socket.on("reactionUpdate", (update) => {
     if (currentDm || currentPrivate || switchingDm) return;
