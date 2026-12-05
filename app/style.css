@@ -4742,7 +4742,7 @@ a:hover {
     align-items: center;
     gap: 12px;
     pointer-events: none;
-    padding: 0 4px;
+    padding: 0 4px 0 12px;
 }
 
 #mention-picker {
