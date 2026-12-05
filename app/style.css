@@ -6240,6 +6240,11 @@ html.light .dev-badge {
     text-align: left;
 }
 
+#ctx-quick,
+.sheet-grab {
+    display: none;
+}
+
 body.admin-page {
     display: block;
     overflow: auto;

@@ -1,6 +1,6 @@
 import { renderProfile, themeBackground, statusExpiry } from "./profile.js";
 import { keywordPattern, parseFormatting, plainText } from "./formatting.js";
-import { phone, initMobileShell, openDrawer, closeDrawers, setDrawerUnread } from "./mobile.js";
+import { phone, initMobileShell, openDrawer, closeDrawers, setDrawerUnread, pushOverlay, popOverlay, onLongPress } from "./mobile.js";
 localStorage.removeItem("session");
 let unread = 0;
 let activity = false;
@@ -6498,6 +6498,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         e.preventDefault();
         openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner);
       });
+      onLongPress(li, () => openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner));
       appendMessage(li);
       return;
     }
@@ -6593,6 +6594,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       e.preventDefault();
       openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner);
     });
+    onLongPress(li, () => openMessageContextMenu(li, data, (!!handle && data.handle === handle) || isOwner));
 
     appendMessage(li);
   }
@@ -6601,11 +6603,24 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (message.conversationId) canDelete = message.mine;
     else if (currentPrivate) canDelete = !message.system && (message.mine || privateRank === "creator" || privateRank === "manager");
     const menu = document.querySelector("#message-context-menu");
+    if (phone.matches && menu.classList.contains("open")) return;
     const rect = li.getBoundingClientRect();
     const replyBtn = document.querySelector("#ctx-reply-btn");
     replyBtn.onclick = () => {
       startReply(message.id);
       menu.classList.remove("open");
+    };
+
+    const copyBtn = document.querySelector("#ctx-copy-btn");
+    copyBtn.style.display = message.text ? "" : "none";
+    copyBtn.onclick = async () => {
+      menu.classList.remove("open");
+      try {
+        await navigator.clipboard.writeText(plainText(message.text));
+        showToast("text copied", "success");
+      } catch {
+        showToast("couldn't copy the text", "error");
+      }
     };
 
     const reactBtn = document.querySelector("#ctx-react-btn");
@@ -6615,6 +6630,27 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       menu.classList.remove("open");
       openReactionPicker(li, (emoji) => reactTo(message.id, emoji));
     };
+
+    const quick = document.querySelector("#ctx-quick");
+    quick.replaceChildren();
+    quick.hidden = !canReact(message);
+    for (const emoji of currentQuickReactions()) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("aria-label", `react with ${emoji}`);
+      btn.appendChild(makeReactionEmoji(emoji));
+      btn.onclick = () => {
+        menu.classList.remove("open");
+        reactTo(message.id, emoji);
+      };
+      quick.appendChild(btn);
+    }
+    const moreReactions = document.createElement("button");
+    moreReactions.type = "button";
+    moreReactions.setAttribute("aria-label", "more reactions");
+    moreReactions.innerHTML = '<i class="ti ti-plus" aria-hidden="true"></i>';
+    moreReactions.onclick = reactBtn.onclick;
+    quick.appendChild(moreReactions);
 
     const linkBtn = document.querySelector("#ctx-link-btn");
     linkBtn.style.display = currentDm || message.conversationId || message.system ? "none" : "";
@@ -6668,8 +6704,29 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     };
 
     menu.classList.add("open");
+    if (phone.matches) {
+      openMessageSheet(menu, li);
+      return;
+    }
     menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 12))}px`;
     menu.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menu.offsetHeight - 12))}px`;
+  }
+
+  function openMessageSheet(menu, li) {
+    menu.style.left = "";
+    menu.style.top = "";
+    li.classList.add("lifted");
+    document.documentElement.classList.add("sheet-open");
+    const close = () => menu.classList.remove("open");
+    const observer = new MutationObserver(() => {
+      if (menu.classList.contains("open")) return;
+      observer.disconnect();
+      li.classList.remove("lifted");
+      document.documentElement.classList.remove("sheet-open");
+      popOverlay(close);
+    });
+    observer.observe(menu, { attributes: true, attributeFilter: ["class"] });
+    pushOverlay(close);
   }
 
   document.addEventListener("click", (e) => {
@@ -6821,6 +6878,7 @@ socket.on("messageDeleted", (messageId) => {
             e.preventDefault();
             openMessageContextMenu(newLi, currentMsg, (!!handle && currentMsg.handle === handle) || isOwner);
           });
+          onLongPress(newLi, () => openMessageContextMenu(newLi, currentMsg, (!!handle && currentMsg.handle === handle) || isOwner));
           
           currentLi.replaceWith(newLi);
           currentLi = nextSibling;

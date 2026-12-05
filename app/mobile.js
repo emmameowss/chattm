@@ -125,3 +125,50 @@ export function initMobileShell() {
   });
   bindSwipes();
 }
+
+export function onLongPress(element, handler) {
+  const delay = 450;
+  const slop = 10;
+  let timer = null;
+  let origin = null;
+  let swallow = null;
+
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  const release = () => {
+    cancel();
+    if (!swallow) return;
+    const pending = swallow;
+    swallow = null;
+    setTimeout(() => window.removeEventListener("click", pending, { capture: true }), 100);
+  };
+
+  element.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return cancel();
+    origin = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      navigator.vibrate?.(10);
+      swallow = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      handler(e);
+    }, delay);
+  }, { passive: true });
+
+  element.addEventListener("touchmove", (e) => {
+    if (!timer) return;
+    const dx = e.touches[0].clientX - origin.x;
+    const dy = e.touches[0].clientY - origin.y;
+    if (Math.hypot(dx, dy) >= slop) cancel();
+  }, { passive: true });
+
+  element.addEventListener("touchend", release, { passive: true });
+  element.addEventListener("touchcancel", release, { passive: true });
+}
