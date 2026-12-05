@@ -1390,7 +1390,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
 
   function skipsSlowmode() {
-    return ["mod", "admin", "owner"].includes(role) || myRedVerified;
+    return ["mod", "admin", "owner"].includes(role);
   }
 
   function slowmodeRemaining() {

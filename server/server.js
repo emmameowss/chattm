@@ -2443,7 +2443,7 @@ const SLOWMODE_VALUES = [0, 5, 10, 30, 60, 300, 900];
 const slowmodeLast = new Map();
 
 function skipsSlowmode(email) {
-  return ["mod", "admin", "owner"].includes(getRole(email)) || isRedVerified(email);
+  return ["mod", "admin", "owner"].includes(getRole(email));
 }
 
 function checkSlowmode(email, channel) {
