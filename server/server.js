@@ -3952,6 +3952,8 @@ httpServer.on("request", async (req, res) => {
     /^\/admin\/reports\/\d+\/files\//.test(url.pathname);
   if (privateFileRoute && await directMessages.handleHttp(req, res, url)) return;
 
+  if (req.method === "HEAD") req.method = "GET";
+
   // Clerk sign-in: the client signs in with clerk-js and POSTs the resulting
   // session JWT here. We verify it, resolve the user's primary email, and mint
   // one of our own SQLite sessions (same shape the app already expects).
