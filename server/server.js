@@ -176,8 +176,8 @@ import { HANDLE_COOLDOWN_MS, normalizeHandle, isValidHandle, deriveHandle, clerk
 import { imageTypeOf, parseThemePresetIds, validateTheme, validateProfileStyle, validateFocus, canViewProfile, profileUpdateRecipients, validateCustomStatus, activeCustomStatus, validateProfileBadge, validateBadgeOrder, validateBackground, validateCustomBackground, validateBackgroundStrength } from "./profile.js";
 import { verifyWebhook } from "@clerk/backend/webhooks"
 
-const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/name-colors.js"), "utf8"));
-const backgroundPresetIds = new Set([...themePresetIds, ...parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/backgrounds.js"), "utf8"))]);
+const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/public/js/shared/name-colors.js"), "utf8"));
+const backgroundPresetIds = new Set([...themePresetIds, ...parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/public/js/shared/backgrounds.js"), "utf8"))]);
 
 const httpServer = createServer();
 const io = new Server(httpServer, {
@@ -843,9 +843,9 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-// read a standalone page from ../app and substitute <!--TOKEN--> placeholders
+// read a standalone page from ../app/pages and substitute <!--TOKEN--> placeholders
 async function renderPage(file, replacements = {}) {
-  let html = await readFile(resolve(process.cwd(), "../app", file), "utf8");
+  let html = await readFile(resolve(process.cwd(), "../app/pages", file), "utf8");
   for (const [token, value] of Object.entries(replacements)) {
     html = html.split(`<!--${token}-->`).join(value);
   }
@@ -3933,7 +3933,7 @@ httpServer.on("request", async (req, res) => {
     if (!security.allowed) {
       const pages = ["/admin", "/admin/users", "/admin/emoji", "/admin/customization", "/admin/logs", "/admin/reports"];
       if (req.method === "GET" && pages.includes(url.pathname)) {
-        const html = await renderPage("admin-security.html", {
+        const html = await renderPage("admin/security.html", {
           ADMIN_NAV_LINKS: renderAdminNav(role, url.pathname),
           PAGE_TITLE: escapeHtml(({ "/admin": "overview", "/admin/users": "users", "/admin/emoji": "emoji", "/admin/customization": "customization", "/admin/logs": "logs", "/admin/reports": "reports" })[url.pathname]),
           WARNING: security.error === "setup_required"
@@ -5704,7 +5704,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/customization" && req.method === "GET") {
     if (!requireAdminPage(req, res)) return;
-    const html = await renderPage("customization.html", {});
+    const html = await renderPage("admin/customization.html", {});
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
     res.end(html);
     return;
@@ -6154,14 +6154,14 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (url.pathname === "/privacy") {
-    const content = await readFile("../app/privacy.html"); // privacy.html is not included in this repo or project in general as it's mostly ai generated so it's not fair to include it in both this project or time stats
+    const content = await readFile(resolve(process.cwd(), "../app/pages/privacy.html")); // privacy.html is not included in this repo or project in general as it's mostly ai generated so it's not fair to include it in both this project or time stats
     res.writeHead(200, { "content-type": "text/html" });
     res.end(content);
     return;
   }
 
   if (url.pathname === "/terms") {
-    const content = await readFile("../app/terms.html");
+    const content = await readFile(resolve(process.cwd(), "../app/pages/terms.html"));
     res.writeHead(200, { "content-type": "text/html" });
     res.end(content);
     return;
@@ -6244,7 +6244,7 @@ httpServer.on("request", async (req, res) => {
   if (url.pathname === "/admin/reports" && req.method === "GET") {
     const staff = requireStaffPage(req, res);
     if (!staff) return;
-    const html = await renderPage("reports.html", {
+    const html = await renderPage("admin/reports.html", {
       ADMIN_NAV_LINKS: renderAdminNav(staff.role, "/admin/reports"),
       STAFF_ROLE: escapeHtml(staff.role),
     });
@@ -6255,7 +6255,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin" && req.method === "GET") {
     if (!requireAdminPage(req, res)) return
-    const html = await renderPage("admin.html", {})
+    const html = await renderPage("admin/dashboard.html", {})
     res.writeHead(200, { "content-type": "text/html" })
     res.end(html)
     return
@@ -6263,7 +6263,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/users" && req.method === "GET") {
     if (!requireAdminPage(req, res)) return
-    const html = await renderPage("users.html", {})
+    const html = await renderPage("admin/users.html", {})
     res.writeHead(200, { "content-type": "text/html" })
     res.end(html)
     return
@@ -6271,7 +6271,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/emoji" && req.method === "GET") {
     if (!requireAdminPage(req, res)) return
-    const html = await renderPage("emoji.html", {})
+    const html = await renderPage("admin/emoji.html", {})
     res.writeHead(200, { "content-type": "text/html" })
     res.end(html)
     return
@@ -6279,7 +6279,7 @@ httpServer.on("request", async (req, res) => {
 
   if (url.pathname === "/admin/logs" && req.method === "GET") {
     if (!requireAdminPage(req, res)) return
-    const html = await renderPage("logs.html", {})
+    const html = await renderPage("admin/logs.html", {})
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" })
     res.end(html)
     return
@@ -6330,26 +6330,16 @@ httpServer.on("request", async (req, res) => {
   }
 
   if (req.method === "GET") {
-    let filePath = url.pathname === "/" ? "/index.html" : url.pathname;
+    const filePath = url.pathname;
     try {
-      const appDir = resolve(process.cwd(), "../app");
-      const resolvedPath = resolve(appDir, `.${normalize(filePath)}`);
+      const publicDir = resolve(process.cwd(), "../app/public");
+      const resolvedPath = resolve(publicDir, `.${normalize(filePath)}`);
       if (
-        resolvedPath !== appDir &&
-        !resolvedPath.startsWith(`${appDir}${sep}`)
+        resolvedPath !== publicDir &&
+        !resolvedPath.startsWith(`${publicDir}${sep}`)
       ) {
         res.writeHead(403);
         res.end("forbidden");
-        return;
-      }
-      const adminTemplates = new Map([
-        ["admin.html", "/admin"], ["users.html", "/admin/users"],
-        ["emoji.html", "/admin/emoji"], ["customization.html", "/admin/customization"], ["logs.html", "/admin/logs"], ["reports.html", "/admin/reports"],
-      ]);
-      const adminPath = adminTemplates.get(resolvedPath.slice(appDir.length + 1));
-      if (adminPath) {
-        res.writeHead(302, { Location: adminPath, "cache-control": "no-store" });
-        res.end();
         return;
       }
       const data = await readFile(resolvedPath);

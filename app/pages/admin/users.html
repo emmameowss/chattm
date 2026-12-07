@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-  <script src="/confetti.js" defer></script>
-        <script src="/verification-notifications.js"></script>
-        <script src="/name-colors.js"></script>
+  <script src="/js/shared/confetti.js" defer></script>
+        <script src="/js/shared/verification-notifications.js"></script>
+        <script src="/js/shared/name-colors.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
@@ -11,10 +11,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-    <link rel="stylesheet" href="/admin.css">
-    <script src="/admin-ui.js" defer></script>
+    <link rel="stylesheet" href="/css/admin.css">
+    <script src="/js/admin/ui.js" defer></script>
   </head>
   <body class="admin-page admin-users-page">
     <a class="admin-skip-link" href="#admin-main">skip to content</a>
@@ -66,8 +66,8 @@
       <div id="admin-users-detail" class="admin-users-detail"></div>
     </dialog>
     <script src="/socket.io/socket.io.js"></script>
-    <script src="/admin-badges.js"></script>
-    <script src="/users.js"></script>
+    <script src="/js/admin/badges.js"></script>
+    <script src="/js/admin/users.js"></script>
     <div id="modal-overlay" style="display: none;">
       <div id="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-message">
         <p id="modal-message"></p>
