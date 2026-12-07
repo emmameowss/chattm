@@ -51,7 +51,7 @@ multipart field `file`. PNG, JPEG, WebP or GIF (checked by magic bytes), 5 MB ma
 
 ### socket events
 
-* `setProfileAppearance({ theme, nameplate, avatarRing, bannerFocus })` - `theme` is `{ preset }` (an id from `app/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `nameplate` is an id from `app/name-colors.js`, `custom:#rrggbb:#rrggbb`, or `null` to clear, and is sent on `userlist` entries; `avatarRing` takes the same values and is sent wherever an avatar is; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. any field can be left out. errors come back as `commandError`
+* `setProfileAppearance({ theme, nameplate, avatarRing, bannerFocus })` - `theme` is `{ preset }` (an id from `app/public/js/shared/name-colors.js`), `{ top, bottom }` (hex `#rrggbb`), or `null` to clear; `nameplate` is an id from `app/public/js/shared/name-colors.js`, `custom:#rrggbb:#rrggbb`, or `null` to clear, and is sent on `userlist` entries; `avatarRing` takes the same values and is sent wherever an avatar is; `bannerFocus` is `{ x, y }` in percent, clamped to 0-100. any field can be left out. errors come back as `commandError`
 * `removeBanner()` - clears the caller's banner and deletes the object
 * `setCustomStatus({ emoji, text, expiresAt }, ack?)` - `emoji` is `""`, a unicode emoji or an existing `:custom:` shortcode; `text` is trimmed, at most 100 characters, and refused if it embeds media from a host outside the allowed list; `expiresAt` is `null` (never) or a ms epoch after now and at most 7 days ahead. both empty clears the status. refuses muted users. `ack` gets `{ success, error? }`; without one, errors come back as `commandError`
 * `clearCustomStatus()` - clears the caller's custom status. expired statuses are also cleared by a sweep every minute
@@ -171,7 +171,7 @@ a non-empty reason turns maintenance on, an empty one turns it off. with `edit: 
 
 `minutes` ends maintenance automatically after that many minutes (whole number, up to 10080). `0` or omitted means no end time. mods and above keep access during maintenance; everyone else is disconnected and shown the maintenance page
 
-if nobody can sign in to turn it off, run `node maintenance-off.js` in `server/` and restart the server
+if nobody can sign in to turn it off, run `node scripts/maintenance-off.js` in `server/` and restart the server
 
 **body:** `{ "reason": string, "minutes"?: number, "edit"?: boolean }`
 

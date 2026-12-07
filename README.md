@@ -14,7 +14,7 @@ available at: https://chattm.app
 
 ## Setup Instructions
 1. clone the repository
-2. add your domain to cors allowed origins in server.js
+2. add your domain to the allowed origins in server/context.js and server/sockets/gate.js
 3. copy .env.example to .env
 4. fill out the .env file with your clerk details (https://clerk.com) and preferred port. for 99% of admin privileges you will need to put 
 ```json
@@ -22,7 +22,7 @@ available at: https://chattm.app
   "role": "owner"
 }
 ```
-into your account's public metadata. please also make sure to replace the publishable key in index.html and login.html
+into your account's public metadata. please also make sure to replace the publishable key in app/pages/index.html and app/pages/login.html
 
 5. create a cloudflare r2 and fill in the details for it in .env, make sure you allow your domain through cors policy and enable public access
 6. run npm i in server
