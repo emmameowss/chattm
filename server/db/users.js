@@ -1,4 +1,4 @@
-import { deriveHandle, normalizeHandle } from "../handles.js";
+import { deriveHandle, normalizeHandle } from "../lib/handles.js";
 import { db } from "./connection.js";
 
 export const stmts = {

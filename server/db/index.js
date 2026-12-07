@@ -1,4 +1,5 @@
 import { seedHandles } from "./users.js";
+import { migrateFromFiles } from "./legacy-import.js";
 export { db } from "./connection.js";
 export * from "./messages.js";
 export * from "./channels.js";
@@ -20,3 +21,4 @@ export * from "./private-channels.js";
 export * from "./account.js";
 
 seedHandles();
+await migrateFromFiles();
