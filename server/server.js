@@ -168,7 +168,7 @@ import {
   getHiddenUsers,
   setHidden,
   removeHidden,
-} from "./db.js";
+} from "./db/index.js";
 import { createDmService } from "./dm.js";
 import { createPrivateChannelService } from "./private-channels.js";
 import { createMcpService } from "./mcp.js";
