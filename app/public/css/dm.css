@@ -240,6 +240,67 @@ html.dm-view #userlist {
     background: var(--surface);
 }
 
+#desktop-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px;
+    padding: 8px 6px 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-size: 12px;
+}
+
+#desktop-card[hidden] {
+    display: none;
+}
+
+#desktop-card > .ti {
+    color: var(--pink);
+    font-size: 16px;
+}
+
+.desktop-card-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.4;
+}
+
+.desktop-card-text a {
+    color: var(--pink);
+    text-decoration: none;
+}
+
+.desktop-card-text a:hover {
+    text-decoration: underline;
+}
+
+#desktop-card-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+#desktop-card-close:hover {
+    background: var(--pink-dim);
+    color: var(--text);
+}
+
+html.has-bg #desktop-card {
+    background: color-mix(in srgb, var(--bg) 30%, transparent);
+}
+
 #profile-btn {
     height: 42px;
     align-items: flex-start;

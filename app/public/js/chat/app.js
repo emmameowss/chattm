@@ -65,6 +65,19 @@ document.addEventListener("click", (e) => {
   }
 });
 
+const desktopCard = document.querySelector("#desktop-card");
+if (navigator.userAgent.includes("chattm-desktop/")) {
+  desktopCard.remove();
+  document.querySelector("#more-desktop").remove();
+} else {
+  const desktopPointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  desktopCard.hidden = !desktopPointer || localStorage.getItem("desktopCardDismissed") === "1";
+  document.querySelector("#desktop-card-close").addEventListener("click", () => {
+    localStorage.setItem("desktopCardDismissed", "1");
+    desktopCard.hidden = true;
+  });
+}
+
 // settings panel
 const settingsBtn = document.querySelector("#settings-btn");
 const settingsPanel = document.querySelector("#settings-panel");

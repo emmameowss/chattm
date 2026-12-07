@@ -63,6 +63,16 @@ body.login-page .login-error[hidden] {
     display: none;
 }
 
+body.login-page .login-desktop {
+    color: var(--muted);
+    font-size: 11px;
+    text-decoration: none;
+}
+
+body.login-page .login-desktop:hover {
+    color: var(--pink);
+}
+
 .login-online-dot {
     width: 6px;
     height: 6px;
