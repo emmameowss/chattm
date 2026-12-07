@@ -1,0 +1,308 @@
+.admin-page .admin-users-container {
+    gap: 0;
+    height: calc(100dvh - 157px);
+    min-height: 440px;
+    max-height: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+}
+
+.admin-page .admin-users-sidebar {
+    width: 288px;
+    max-height: none;
+    padding: 12px;
+    background: #0f0f0f;
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    overscroll-behavior: contain;
+}
+
+.admin-page .admin-users-detail {
+    min-width: 0;
+    padding: 28px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.admin-page .admin-users-detail-empty {
+    min-height: 160px;
+    padding: 24px;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.admin-page .admin-users-detail-empty strong {
+    color: var(--text);
+    font-weight: 500;
+    font-size: 15px;
+}
+
+.admin-page .admin-user-section {
+    padding: 12px 10px;
+    font-family: var(--font-mono);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: .06em;
+}
+
+.admin-page .admin-user-row,
+.admin-page .admin-emoji-row {
+    padding: 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    min-height: 56px;
+}
+
+.admin-page :is(.admin-user-row, .admin-emoji-row):hover {
+    background: #1c1c1c;
+    border-color: transparent;
+}
+
+.admin-page :is(.admin-user-row, .admin-emoji-row).selected {
+    background: var(--pink-dim);
+    border-color: #483039;
+}
+
+.admin-page .admin-user-name {
+    font-size: 13px;
+}
+
+.admin-page .admin-user-email {
+    font-size: 11px;
+}
+
+.admin-page .admin-user-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+}
+
+.admin-page :is(.admin-users-detail-content, .admin-users-detailed-content) {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.admin-page :is(.admin-detail-header, .admin-users-detail-header) {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 24px;
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.admin-page .admin-detail-avatar {
+    width: 56px;
+    height: 56px;
+    font-size: 24px;
+}
+
+.admin-page :is(.admin-detail-name, .admin-emoji-detail-name) {
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: -.5px;
+}
+
+.admin-page .admin-detail-email {
+    overflow-wrap: anywhere;
+    margin-bottom: 0;
+}
+
+.admin-page .admin-users-sections-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 24px;
+    margin-top: 0;
+    align-items: start;
+}
+
+.admin-page .admin-detail-section {
+    min-width: 0;
+}
+
+.admin-page .admin-detail-section-title {
+    text-transform: none;
+    font-size: 14px;
+    color: var(--text);
+    font-weight: 500;
+    letter-spacing: -.1px;
+    margin-bottom: 16px;
+}
+
+.admin-page .admin-detail-field {
+    padding: 12px 0;
+    gap: 16px;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    margin: 0;
+    align-items: baseline;
+}
+
+.admin-page .admin-detail-field:first-of-type {
+    padding-top: 0;
+}
+
+.admin-page .admin-detail-field-label {
+    flex-shrink: 0;
+}
+
+.admin-page .admin-detail-field-value {
+    text-align: right;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-color-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.admin-page .admin-color-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    flex-shrink: 0;
+}
+
+.admin-page .admin-clerk-id {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.admin-page .admin-clerk-id button {
+    min-height: 28px;
+    padding: 4px 6px;
+    flex-shrink: 0;
+}
+
+.admin-page .admin-detail-actions {
+    gap: 8px;
+}
+
+.admin-page .admin-detail-actions button {
+    padding: 10px 12px;
+    min-height: 40px;
+    border-color: var(--border);
+}
+
+.admin-page :is(.admin-detail-actions button.destructive, .admin-ban-clerk-btn, .admin-session-revoke-btn, .admin-sessions-revoke-all-btn) {
+    color: var(--danger);
+    background: transparent;
+    border: 1px solid #5c2c2c;
+}
+
+.admin-page :is(.admin-detail-actions button.destructive, .admin-ban-clerk-btn, .admin-session-revoke-btn, .admin-sessions-revoke-all-btn):hover {
+    background: var(--danger-dim);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.admin-page .admin-detail-actions button.moderate {
+    color: #eac082;
+    border-color: #56442a;
+}
+
+.admin-page .admin-detail-actions button.moderate:hover {
+    color: #eac082;
+    border-color: #eac082;
+    background: #261f13;
+}
+
+.admin-page .admin-detail-actions button.positive {
+    color: #83dab1;
+    border-color: #2b5340;
+}
+
+.admin-page .admin-detail-actions button.positive:hover {
+    color: #83dab1;
+    border-color: #83dab1;
+    background: #14261b;
+}
+
+.admin-page .admin-role-selector {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 16px;
+    background: var(--bg);
+    border-color: var(--border);
+}
+
+.admin-page .admin-role-selector select {
+    min-width: 100px;
+    min-height: 36px;
+}
+
+.admin-page .admin-role-selector button {
+    border-color: var(--border);
+    background: #ededed;
+    color: #0a0a0a;
+}
+
+.admin-page .admin-sessions-btn {
+    margin-top: 16px;
+    padding: 10px 12px;
+    color: var(--text);
+    background: transparent;
+    border-color: var(--border);
+}
+
+.admin-page .admin-emoji-thumbnail {
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #191919;
+}
+
+.admin-page .admin-emoji-shortcode {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-emoji-preview {
+    width: 88px;
+    height: 88px;
+    border-radius: 12px;
+    border-color: var(--border);
+    background: #191919;
+}
+
+.admin-page .admin-emoji-detail-info {
+    min-width: 0;
+}
+
+.admin-page .admin-emoji-detail-name {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+}
+
+.admin-page #admin-emoji-detail .admin-detail-field {
+    align-items: center;
+}
+
+.admin-page #admin-emoji-detail .admin-clerk-id {
+    max-width: 85%;
+}
