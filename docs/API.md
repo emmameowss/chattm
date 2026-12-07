@@ -132,6 +132,9 @@ number of accounts online right now, the same count the chat shows (invisible us
 
 **rate limit:** 30/minute per IP
 
+### `GET /download`
+desktop app download page. The page reads the latest release from the `emmameowss/chattm-desktop` GitHub repo in the browser. Requests from the desktop app (user agent containing `chattm-desktop/`) are redirected to `/`
+
 ### `GET /channels`
 **response:** `{ "channels": [{ "name": string, "created_at": number }] }`
 

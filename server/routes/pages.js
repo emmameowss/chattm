@@ -20,6 +20,18 @@ export async function handlePageRoutes(req, res, url) {
     return true;
   }
 
+  if (url.pathname === "/download") {
+    if (String(req.headers["user-agent"] || "").includes("chattm-desktop/")) {
+      res.writeHead(302, { Location: "/" });
+      res.end();
+      return true;
+    }
+    const html = await renderPage("download.html");
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(html);
+    return true;
+  }
+
   // kicked landing page: clears the session (and cookie) and shows the reason
   if (url.pathname === "/kicked") {
     const sessionId = parseCookies(req).session;

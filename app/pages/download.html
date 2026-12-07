@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>chat™ — desktop app</title>
+        <meta name="description" content="chat™ for macOS, windows and linux" />
+        <meta name="theme-color" content="#F5A9B8" />
+        <link rel="icon" href="/favicon.ico" />
+        <link
+            rel="stylesheet"
+            href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css"
+        />
+        <style>
+            @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@400;500&display=swap");
+
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+
+            :root {
+                --bg: #0e0e0e;
+                --surface: #161616;
+                --border: #242424;
+                --text: #e8e8e8;
+                --muted: #666;
+                --pink: #f5a9b8;
+                --radius: 6px;
+                --font-mono: "DM Mono", monospace;
+                --font-sans: "DM Sans", sans-serif;
+            }
+
+            html,
+            body {
+                min-height: 100vh;
+                background: var(--bg);
+                color: var(--text);
+                font-family: var(--font-mono);
+                font-size: 13px;
+                line-height: 1.6;
+            }
+
+            h1 {
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                z-index: 10;
+                padding: 12px 16px;
+                line-height: 28px;
+                border-bottom: 1px solid var(--border);
+                background: var(--bg);
+                color: var(--pink);
+                font-size: 13px;
+                font-weight: 400;
+                letter-spacing: 0.15em;
+            }
+
+            h1 a {
+                color: inherit;
+                text-decoration: none;
+            }
+
+            a {
+                color: var(--pink);
+                text-decoration: none;
+            }
+
+            a:hover {
+                text-decoration: underline;
+            }
+
+            main {
+                display: grid;
+                grid-template-columns: 1.1fr 1fr;
+                align-items: center;
+                gap: 40px;
+                max-width: 900px;
+                min-height: 100vh;
+                margin: 0 auto;
+                padding: 92px 24px 40px;
+            }
+
+            .notes {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                min-height: 260px;
+                padding: 20px;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--surface);
+                font-size: 12px;
+            }
+
+            .notes-head {
+                display: flex;
+                justify-content: space-between;
+                gap: 12px;
+                padding-bottom: 10px;
+                border-bottom: 1px solid var(--border);
+            }
+
+            .muted {
+                color: var(--muted);
+            }
+
+            .notes ul {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                color: var(--muted);
+                list-style: none;
+            }
+
+            .notes li::before {
+                content: "• ";
+            }
+
+            .notes-all {
+                margin-top: auto;
+            }
+
+            .get {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .get h2 {
+                font-family: var(--font-sans);
+                font-size: 20px;
+                font-weight: 500;
+            }
+
+            .primary {
+                display: inline-flex;
+                align-items: center;
+                align-self: flex-start;
+                gap: 8px;
+                height: 36px;
+                padding: 0 14px;
+                border-radius: var(--radius);
+                background: var(--pink);
+                color: #0e0e0e;
+                font-weight: 500;
+            }
+
+            .primary:hover {
+                text-decoration: none;
+                filter: brightness(1.05);
+            }
+
+            .primary[aria-disabled="true"] {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                color: var(--muted);
+                pointer-events: none;
+            }
+
+            .primary-meta {
+                margin-top: -6px;
+                font-size: 12px;
+            }
+
+            .platforms {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                font-size: 12px;
+                list-style: none;
+            }
+
+            .platforms li {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                color: var(--muted);
+            }
+
+            .platforms li > span {
+                color: var(--text);
+            }
+
+            .platforms .missing {
+                color: var(--muted);
+            }
+
+            .unsigned {
+                padding-top: 10px;
+                border-top: 1px solid var(--border);
+                color: var(--muted);
+                font-size: 11px;
+            }
+
+            .unsigned summary {
+                display: block;
+                cursor: pointer;
+                list-style: none;
+            }
+
+            .unsigned-link {
+                color: var(--pink);
+            }
+
+            .unsigned summary::-webkit-details-marker {
+                display: none;
+            }
+
+            .unsigned ul {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                margin-top: 8px;
+                list-style: none;
+            }
+
+            .unsigned code {
+                color: var(--text);
+                word-break: break-all;
+            }
+
+            [hidden] {
+                display: none !important;
+            }
+
+            @media (max-width: 720px) {
+                main {
+                    grid-template-columns: 1fr;
+                    align-items: start;
+                }
+
+                .get {
+                    order: -1;
+                }
+
+                .notes {
+                    min-height: 0;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <h1><a href="/">chat™</a></h1>
+
+        <main>
+            <section class="notes" aria-labelledby="notes-title">
+                <div class="notes-head">
+                    <span id="notes-title">what's new</span>
+                    <span id="notes-version" class="muted"></span>
+                </div>
+                <ul id="notes-list">
+                    <li>loading…</li>
+                </ul>
+                <a class="notes-all" href="https://github.com/emmameowss/chattm-desktop/releases" target="_blank" rel="noopener">all releases →</a>
+            </section>
+
+            <section class="get">
+                <h2>chat™ for desktop</h2>
+                <p class="muted">the same chat™ in its own window.</p>
+                <a id="primary" class="primary" href="#" aria-disabled="true" hidden>
+                    <i class="ti ti-download" aria-hidden="true"></i>
+                    <span id="primary-label">download</span>
+                </a>
+                <p id="primary-meta" class="primary-meta muted" hidden></p>
+                <ul class="platforms">
+                    <li>
+                        <i class="ti ti-brand-apple" aria-hidden="true"></i>
+                        <span>macOS</span>
+                        <a data-asset="mac-arm64" href="#">apple silicon</a> ·
+                        <a data-asset="mac-x64" href="#">intel</a>
+                    </li>
+                    <li>
+                        <i class="ti ti-brand-windows" aria-hidden="true"></i>
+                        <span>windows</span>
+                        <a data-asset="win" href="#">installer</a>
+                    </li>
+                    <li>
+                        <i class="ti ti-brand-ubuntu" aria-hidden="true"></i>
+                        <span>linux</span>
+                        <a data-asset="appimage" href="#">appimage</a> ·
+                        <a data-asset="deb" href="#">deb</a>
+                    </li>
+                </ul>
+                <details class="unsigned">
+                    <summary><span class="muted">not code-signed yet, so you'll see a warning the first time. </span><span class="unsigned-link">how to open it</span></summary>
+                    <ul>
+                        <li>macOS: right-click chat™ in Applications and choose open, or run <code>xattr -dr com.apple.quarantine "/Applications/chat™.app"</code></li>
+                        <li>windows: on the SmartScreen prompt, choose more info → run anyway</li>
+                        <li>linux: <code>chmod +x</code> the AppImage and run it, or install the .deb</li>
+                    </ul>
+                </details>
+            </section>
+        </main>
+
+        <script>
+            (function () {
+                const API = "https://api.github.com/repos/emmameowss/chattm-desktop/releases/latest";
+                const LABELS = {
+                    "mac-arm64": ["macOS", "apple silicon"],
+                    "mac-x64": ["macOS", "intel"],
+                    win: ["windows", "installer"],
+                    appimage: ["linux", "appimage"],
+                    deb: ["linux", "deb"],
+                };
+                const MATCHERS = {
+                    "mac-arm64": /-mac-arm64\.dmg$/i,
+                    "mac-x64": /-mac-x64\.dmg$/i,
+                    win: /-win-[^.]+\.exe$/i,
+                    appimage: /-linux-[^.]+\.AppImage$/i,
+                    deb: /-linux-[^.]+\.deb$/i,
+                };
+
+                const primary = document.getElementById("primary");
+                const primaryLabel = document.getElementById("primary-label");
+                const primaryMeta = document.getElementById("primary-meta");
+                const notesList = document.getElementById("notes-list");
+                const notesVersion = document.getElementById("notes-version");
+
+                function platformName() {
+                    const data = navigator.userAgentData;
+                    const raw = ((data && data.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+                    const ua = navigator.userAgent.toLowerCase();
+                    if (/android|iphone|ipad|ipod/.test(ua) || (data && data.mobile)) return null;
+                    if (raw.includes("mac")) return navigator.maxTouchPoints > 1 ? null : "mac";
+                    if (raw.includes("win")) return "win";
+                    if (raw.includes("linux") || raw.includes("x11")) return "linux";
+                    return null;
+                }
+
+                async function preferredAsset() {
+                    const platform = platformName();
+                    if (platform === "win") return "win";
+                    if (platform === "linux") return "appimage";
+                    if (platform !== "mac") return null;
+                    try {
+                        const data = navigator.userAgentData;
+                        if (data && data.getHighEntropyValues) {
+                            const { architecture } = await data.getHighEntropyValues(["architecture"]);
+                            if (architecture === "x86") return "mac-x64";
+                        }
+                    } catch {}
+                    return "mac-arm64";
+                }
+
+                function setNotes(lines) {
+                    notesList.replaceChildren(
+                        ...lines.map((line) => {
+                            const li = document.createElement("li");
+                            li.textContent = line;
+                            return li;
+                        }),
+                    );
+                }
+
+                function cleanNotes(body) {
+                    return String(body || "")
+                        .split(/\r?\n/)
+                        .map((line) => line.trim())
+                        .filter((line) => /^[-*] /.test(line))
+                        .map((line) =>
+                            line
+                                .replace(/^[-*] /, "")
+                                .replace(/\s+by @\S+ in https?:\/\/\S+$/, "")
+                                .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+                                .replace(/[*_`]/g, "")
+                                .trim(),
+                        )
+                        .filter(Boolean)
+                        .slice(0, 6);
+                }
+
+                function formatDate(iso) {
+                    const date = new Date(iso);
+                    if (isNaN(date)) return "";
+                    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toLowerCase();
+                }
+
+                function comingSoon() {
+                    notesVersion.textContent = "";
+                    setNotes(["no releases yet"]);
+                    primaryLabel.textContent = "coming soon";
+                    primary.setAttribute("aria-disabled", "true");
+                    primary.removeAttribute("href");
+                    primary.hidden = false;
+                    for (const link of document.querySelectorAll("[data-asset]")) {
+                        link.removeAttribute("href");
+                        link.classList.add("missing");
+                    }
+                }
+
+                async function load() {
+                    let release;
+                    try {
+                        const res = await fetch(API, { headers: { accept: "application/vnd.github+json" } });
+                        if (!res.ok) throw new Error();
+                        release = await res.json();
+                    } catch {
+                        comingSoon();
+                        return;
+                    }
+
+                    const version = String(release.tag_name || "").replace(/^v/, "");
+                    const date = formatDate(release.published_at);
+                    notesVersion.textContent = "v" + version + (date ? " · " + date : "");
+                    const notes = cleanNotes(release.body);
+                    setNotes(notes.length ? notes : ["see the release page for details"]);
+
+                    const assets = {};
+                    for (const [key, matcher] of Object.entries(MATCHERS)) {
+                        const asset = (release.assets || []).find((a) => matcher.test(a.name));
+                        if (asset) assets[key] = asset;
+                    }
+
+                    for (const link of document.querySelectorAll("[data-asset]")) {
+                        const asset = assets[link.dataset.asset];
+                        if (asset) {
+                            link.href = asset.browser_download_url;
+                        } else {
+                            link.removeAttribute("href");
+                            link.classList.add("missing");
+                        }
+                    }
+
+                    const key = await preferredAsset();
+                    const asset = key && assets[key];
+                    if (!asset) {
+                        if (!Object.keys(assets).length) comingSoon();
+                        return;
+                    }
+                    const [os, variant] = LABELS[key];
+                    primary.href = asset.browser_download_url;
+                    primary.removeAttribute("aria-disabled");
+                    primaryLabel.textContent = "download for " + os;
+                    primaryMeta.textContent = [variant, "v" + version, Math.round(asset.size / 1e6) + " MB"].join(" · ");
+                    primary.hidden = false;
+                    primaryMeta.hidden = false;
+                }
+
+                load();
+            })();
+        </script>
+    </body>
+</html>
