@@ -130,6 +130,7 @@ export async function handleAuthRoutes(req, res, url) {
           clerkId: clerkUser.id,
           clerkSessionId: claims.sid ?? null,
           role,
+          userAgent: String(req.headers["user-agent"] || "").slice(0, 512) || null,
         });
         res.writeHead(200, {
           "content-type": "application/json",

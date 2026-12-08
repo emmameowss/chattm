@@ -357,6 +357,9 @@ try {
   db.exec("ALTER TABLE sessions ADD COLUMN role TEXT DEFAULT 'user'");
 } catch {}
 try {
+  db.exec("ALTER TABLE sessions ADD COLUMN user_agent TEXT");
+} catch {}
+try {
   db.exec("ALTER TABLE bans ADD COLUMN ip TEXT");
 } catch {}
 

@@ -1,12 +1,26 @@
 import { randomBytes } from "crypto";
 import { backgroundPresetIds, clerk, io } from "../../context.js";
-import { getSession, dismissVerificationNotification, getUserSettings, setUserSettings, setKeywords, getPreferences, setPreferences, getBackgroundSettings, setBackground, setBackgroundStrength, setSavedBackgrounds, listMcpConnections, setMcpConnectionRevoked, db } from "../../db/index.js";
+import { getSession, dismissVerificationNotification, getUserSettings, setUserSettings, setKeywords, getPreferences, setPreferences, getBackgroundSettings, setBackground, setBackgroundStrength, setSavedBackgrounds, listMcpConnections, setMcpConnectionRevoked, getUserAgentByClerkSession, db } from "../../db/index.js";
 import { validateBackground, validateBackgroundStrength, validateCustomBackground } from "../../lib/profile.js";
 import { checkRateLimit } from "../../lib/rate-limit.js";
 import { PREFERENCE_CHECKS } from "../../lib/validation.js";
 import { clerkSessionCache } from "../../services/auth.js";
 import { getActiveClerkSessions } from "../../services/clerk.js";
 import { emitToUser, forEachUserSocket } from "../../services/presence.js";
+
+function desktopLabel(sessionId) {
+  let userAgent = getUserAgentByClerkSession(sessionId);
+  if (!userAgent) {
+    for (const s of io.sockets.sockets.values()) {
+      if (s.clerkSessionId === sessionId) { userAgent = s.handshake.headers["user-agent"]; break; }
+    }
+  }
+  if (!userAgent?.includes("chattm-desktop/")) return null;
+  if (userAgent.includes("Windows")) return "chat™ windows";
+  if (userAgent.includes("Mac OS X")) return "chat™ macOS";
+  if (userAgent.includes("Linux")) return "chat™ linux";
+  return "chat™ desktop";
+}
 
 export function attachSettingsHandlers(socket, ackHandler, accountError) {
   socket.on("dismissVerificationNotification", (id, acknowledge) => {
@@ -156,7 +170,7 @@ export function attachSettingsHandlers(socket, ackHandler, accountError) {
         current: s.id === socket.clerkSessionId,
         lastActiveAt: s.lastActiveAt,
         createdAt: s.createdAt,
-        browser: [s.latestActivity?.browserName, s.latestActivity?.browserVersion].filter(Boolean).join(" ") || null,
+        browser: desktopLabel(s.id) || [s.latestActivity?.browserName, s.latestActivity?.browserVersion].filter(Boolean).join(" ") || null,
         device: s.latestActivity?.deviceType || null,
         mobile: !!s.latestActivity?.isMobile,
         location: [s.latestActivity?.city, s.latestActivity?.country].filter(Boolean).join(", ") || null,
