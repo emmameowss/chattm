@@ -1493,7 +1493,7 @@ body.admin-page input {
 
 .admin-page .admin-shell-sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: var(--top-inset) auto 0 0;
     width: 216px;
     display: flex;
     flex-direction: column;
@@ -2124,4 +2124,8 @@ body.admin-page input {
     .admin-page .admin-resources-section .admin-link:last-child {
         padding-bottom: 0;
     }
+}
+
+html.desktop body.admin-page {
+    padding-top: var(--titlebar-height);
 }

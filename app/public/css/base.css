@@ -12,7 +12,7 @@
 #site-announcement {
     --announcement-accent: #f5a9b8;
     position: fixed;
-    inset: 0 0 auto;
+    inset: var(--titlebar-height, 0px) 0 auto;
     z-index: 10000;
     min-height: 38px;
     box-sizing: border-box;
@@ -48,8 +48,7 @@
     color: inherit;
     border-color: color-mix(in srgb, var(--announcement-accent) 55%, black);
 }
-html[style*="--announcement-height"] h1 { top: var(--announcement-height); }
-body.login-page.has-announcement { padding-top: var(--announcement-height); }
+body.login-page { padding-top: var(--top-inset); }
 
 :root {
     --sidebar-width: 230px;
@@ -70,6 +69,37 @@ body.login-page.has-announcement { padding-top: var(--announcement-height); }
     --danger-dim-toast: #2a2020;
     --name-lightness: 65%;
     --row-hover: color-mix(in srgb, var(--text) 7%, transparent);
+    --top-inset: calc(var(--titlebar-height, 0px) + var(--announcement-height, 0px));
+}
+
+html.desktop {
+    --titlebar-height: 38px;
+}
+
+#desktop-titlebar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 10001;
+    height: var(--titlebar-height);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-app-region: drag;
+}
+
+html.has-bg #desktop-titlebar {
+    background: transparent;
+}
+
+html.desktop-inactive #desktop-titlebar {
+    color: color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
 html.light {
@@ -273,7 +303,7 @@ h1 {
     text-transform: lowercase;
     color: var(--pink);
     position: fixed;
-    top: 0;
+    top: var(--top-inset);
     left: 0;
     right: 0;
     padding: 12px 16px 12px 16px;
@@ -436,7 +466,7 @@ button:active {
 
 #app-shell {
     position: absolute;
-    top: var(--announcement-height, 0px);
+    top: var(--top-inset);
     right: 0;
     bottom: 0;
     left: 0;

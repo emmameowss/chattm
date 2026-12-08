@@ -67,7 +67,7 @@ export async function renderPage(file, replacements = {}) {
   for (const [token, value] of Object.entries(replacements)) {
     html = html.split(`<!--${token}-->`).join(value);
   }
-  return html;
+  return html.replace("<head>", '<head>\n<script src="/js/shared/desktop.js"></script>');
 }
 
 export async function readJsonRequest(req, maxBytes = 16 * 1024) {

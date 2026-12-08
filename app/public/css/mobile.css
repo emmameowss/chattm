@@ -12,7 +12,7 @@
     #sidebar,
     #userlist {
         position: fixed;
-        top: var(--announcement-height, 0px);
+        top: var(--top-inset);
         bottom: 0;
         z-index: 900;
         width: 84vw;
