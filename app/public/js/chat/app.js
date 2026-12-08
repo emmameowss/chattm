@@ -1376,6 +1376,12 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   }
   function activeDm() { return dmConversations.find(c => c.id === currentDm); }
   function activePrivate() { return privateChannels.find(c => c.id === currentPrivate); }
+  function updateDesktopTitle() {
+    const conversation = activeDm();
+    const privateChannel = activePrivate();
+    document.documentElement.dataset.desktopTitle = conversation ? `@${conversation.peer.username}`
+      : privateChannel ? privateChannel.name : `#${currentChannel}`;
+  }
   function sortedPrivateChannels() { return [...privateChannels].sort((a, b) => a.name.localeCompare(b.name)); }
   function canPrivate(action) {
     return privateRank === "creator" || privateRank === "manager" || privatePermissions[action] === "everyone";
@@ -1552,6 +1558,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     document.querySelector("#dm-header").hidden = !conversation;
     if (conversation) {
       renderDmPeer(conversation.peer);
+      updateDesktopTitle();
       document.querySelector("#dm-block-status").textContent = conversation.blocked ? "messaging is blocked" : "";
       const peer = conversation.peer;
       mentionCandidates = conversation.blockedByMe || !peer.handle ? [] : [{ handle: peer.handle, name: peer.username,
@@ -5272,6 +5279,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       hash.textContent = "#";
       name.replaceChildren(hash, document.createTextNode(currentChannel));
     }
+    updateDesktopTitle();
     const topic = (privateChannel ? privateChannel.topic : channelTopics[currentChannel]) || "";
     const editable = canEditTopic();
     const key = privateChannel ? `pc:${privateChannel.id}` : currentChannel;

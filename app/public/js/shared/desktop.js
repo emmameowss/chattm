@@ -7,8 +7,10 @@ if (navigator.userAgent.includes("chattm-desktop/")) {
   document.addEventListener("DOMContentLoaded", () => {
     const bar = document.createElement("div");
     bar.id = "desktop-titlebar";
-    bar.textContent = "chat™";
+    const syncTitle = () => { bar.textContent = root.dataset.desktopTitle || "chat™"; };
+    syncTitle();
     document.body.prepend(bar);
     syncFocus();
+    new MutationObserver(syncTitle).observe(root, { attributes: true, attributeFilter: ["data-desktop-title"] });
   });
 }
