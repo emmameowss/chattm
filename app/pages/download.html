@@ -121,6 +121,20 @@
                 content: "• ";
             }
 
+            .notes-more {
+                align-self: flex-start;
+                padding: 0;
+                border: 0;
+                background: none;
+                color: var(--pink);
+                font: inherit;
+                cursor: pointer;
+            }
+
+            .notes-more:hover {
+                text-decoration: underline;
+            }
+
             .notes-all {
                 margin-top: auto;
             }
@@ -256,6 +270,7 @@
                 <ul id="notes-list">
                     <li>loading…</li>
                 </ul>
+                <button type="button" id="notes-more" class="notes-more" aria-controls="notes-list" aria-expanded="false" hidden></button>
                 <a class="notes-all" href="https://github.com/emmameowss/chattm-desktop/releases" target="_blank" rel="noopener">all releases →</a>
             </section>
 
@@ -300,6 +315,7 @@
         <script>
             (function () {
                 const API = "https://api.github.com/repos/emmameowss/chattm-desktop/releases/latest";
+                const NOTES_PREVIEW = 6;
                 const LABELS = {
                     "mac-arm64": ["macOS", "apple silicon"],
                     "mac-x64": ["macOS", "intel"],
@@ -320,6 +336,7 @@
                 const primaryMeta = document.getElementById("primary-meta");
                 const notesList = document.getElementById("notes-list");
                 const notesVersion = document.getElementById("notes-version");
+                const notesMore = document.getElementById("notes-more");
 
                 function platformName() {
                     const data = navigator.userAgentData;
@@ -349,13 +366,27 @@
 
                 function setNotes(lines) {
                     notesList.replaceChildren(
-                        ...lines.map((line) => {
+                        ...lines.map((line, index) => {
                             const li = document.createElement("li");
                             li.textContent = line;
+                            li.hidden = index >= NOTES_PREVIEW;
                             return li;
                         }),
                     );
+                    notesMore.hidden = lines.length <= NOTES_PREVIEW;
+                    setNotesExpanded(false);
                 }
+
+                function setNotesExpanded(expanded) {
+                    const extra = [...notesList.children].slice(NOTES_PREVIEW);
+                    for (const li of extra) li.hidden = !expanded;
+                    notesMore.setAttribute("aria-expanded", String(expanded));
+                    notesMore.textContent = expanded ? "show less" : "show " + extra.length + " more";
+                }
+
+                notesMore.addEventListener("click", () => {
+                    setNotesExpanded(notesMore.getAttribute("aria-expanded") !== "true");
+                });
 
                 function cleanNotes(body) {
                     return String(body || "")
@@ -370,8 +401,7 @@
                                 .replace(/[*_`]/g, "")
                                 .trim(),
                         )
-                        .filter(Boolean)
-                        .slice(0, 6);
+                        .filter(Boolean);
                 }
 
                 function formatDate(iso) {
