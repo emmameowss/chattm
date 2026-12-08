@@ -1364,7 +1364,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   let privateMembers = [];
   let privateChannelInvites = [];
   let pcSettingsChannel = null;
-  let privateTyping = false;
+  let typingSent = false;
 
   function dmRequest(event, payload) {
     return new Promise((resolve, reject) => {
@@ -1684,11 +1684,11 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
   }
   function emitTyping(typing) {
+    if (typingSent === typing) return;
+    typingSent = typing;
     if (currentDm) {
       dmRequest("dmTyping", { conversationId: currentDm, typing }).catch(() => {});
     } else if (currentPrivate) {
-      if (privateTyping === typing) return;
-      privateTyping = typing;
       dmRequest("pcTyping", { channelId: currentPrivate, typing }).catch(() => {});
     } else if (!switchingDm) socket.emit(typing ? "typing" : "stopTyping");
   }
@@ -1738,7 +1738,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     currentDm = null;
     currentPrivate = null;
     privateRank = null;
-    privateTyping = false;
+    typingSent = false;
     switchingDm = false;
     viewRequest++;
     dmConversations = [];
@@ -4599,7 +4599,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
       privateRank = result.rank;
       privatePermissions = {};
       privateMembers = [];
-      privateTyping = false;
+      typingSent = false;
       switchingDm = false;
       if (result.channel) {
         privateChannels = [...privateChannels.filter(c => c.id !== id), result.channel];
