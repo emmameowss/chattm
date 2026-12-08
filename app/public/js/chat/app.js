@@ -3194,7 +3194,22 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     }
   });
 
-  document.querySelector("#settings-app-version").textContent = document.querySelector("#app-version")?.textContent || "";
+  const webVersion = document.querySelector("#app-version")?.textContent || "";
+  if (window.DESKTOP_VERSION) {
+    document.querySelector("#app-version").textContent = `desktop v${window.DESKTOP_VERSION}`;
+    document.querySelector('.settings-nav-item[data-section="about"] span').textContent = "about desktop app";
+    document.querySelector(".settings-about-card strong").textContent = "chat™ for desktop";
+    document.querySelector("#settings-app-version").textContent = `v${window.DESKTOP_VERSION} (web ${webVersion})`;
+    document.querySelector("#version-status").style.display = "none";
+    const releases = document.createElement("a");
+    releases.href = "https://github.com/emmameowss/chattm-desktop/releases";
+    releases.target = "_blank";
+    releases.className = "settings-link";
+    releases.innerHTML = '<i class="ti ti-download" aria-hidden="true"></i> releases';
+    document.querySelector('[data-section="about"] .settings-button-row').prepend(releases);
+  } else {
+    document.querySelector("#settings-app-version").textContent = webVersion;
+  }
 
   settingsPanel.addEventListener("settingssection", (e) => {
     if (e.detail === "profile") {

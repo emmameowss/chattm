@@ -1,4 +1,7 @@
-if (navigator.userAgent.includes("chattm-desktop/")) {
+const desktopVersion = navigator.userAgent.match(/chattm-desktop\/([\w.-]+)/)?.[1];
+
+if (desktopVersion) {
+  window.DESKTOP_VERSION = desktopVersion;
   const root = document.documentElement;
   const syncFocus = () => root.classList.toggle("desktop-inactive", !document.hasFocus());
   root.classList.add("desktop");
