@@ -81,17 +81,26 @@ html.desktop {
     inset: 0 0 auto;
     z-index: 10001;
     height: var(--titlebar-height);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    line-height: var(--titlebar-height);
     background: var(--bg);
     color: var(--muted);
     font-family: var(--font-mono);
     font-size: 12px;
-    line-height: 1;
     user-select: none;
     -webkit-user-select: none;
     -webkit-app-region: drag;
+}
+
+html.desktop-mac #desktop-titlebar {
+    padding: 0 80px;
+}
+
+html.desktop-overlay #desktop-titlebar {
+    padding: 0 140px;
 }
 
 html.has-bg #desktop-titlebar {

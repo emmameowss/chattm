@@ -824,7 +824,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   function notifyBackground(title, body, onClick) {
     if (!notificationPrefs.browserNotifications || !alertsAllowed() || !document.hidden) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    const notification = new Notification(title, { body: plainText(body), icon: "/favicon.ico" });
+    const notification = new Notification(title, { body: plainText(body), ...(window.DESKTOP_VERSION ? {} : { icon: "/favicon.ico" }) });
     notification.onclick = () => {
       window.focus();
       onClick?.();
@@ -838,6 +838,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         privateChannels.reduce((total, c) => total + c.unread, 0)
       : 0;
     document.title = count ? `(${count}) chat™` : "chat™";
+    document.documentElement.dataset.desktopUnread = count;
+    window.chattmDesktop?.setBadge(count);
   }
 
   const themeQuery = window.matchMedia("(prefers-color-scheme: light)");
@@ -3207,6 +3209,26 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     releases.className = "settings-link";
     releases.innerHTML = '<i class="ti ti-download" aria-hidden="true"></i> releases';
     document.querySelector('[data-section="about"] .settings-button-row').prepend(releases);
+    let releaseChecked = false;
+    settingsPanel.addEventListener("settingssection", (e) => {
+      if (e.detail !== "about" || releaseChecked) return;
+      releaseChecked = true;
+      fetch("https://api.github.com/repos/emmameowss/chattm-desktop/releases/latest")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((release) => {
+          const latest = String(release?.tag_name || "").replace(/^v/, "");
+          const parts = (version) => version.split("-")[0].split(".").map(Number);
+          const [next, current] = [parts(latest), parts(window.DESKTOP_VERSION)];
+          const index = next.findIndex((n, i) => n !== current[i]);
+          if (!latest || index === -1 || !(next[index] > current[index])) return;
+          const status = document.querySelector("#version-status");
+          status.textContent = `v${latest} is available`;
+          status.classList.add("outdated");
+          status.style.display = "";
+          releases.innerHTML = `<i class="ti ti-download" aria-hidden="true"></i> download v${latest}`;
+        })
+        .catch(() => {});
+    });
   } else {
     document.querySelector("#settings-app-version").textContent = webVersion;
   }
@@ -4426,6 +4448,36 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   socket.on("channelActivity", markChannelUnread);
 
+  if (window.DESKTOP_VERSION) {
+    const mac = navigator.userAgent.includes("Mac OS X");
+    document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]") ||
+          document.querySelector("#modal-overlay")?.style.display === "flex") return;
+      const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (mod && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const name = channelList[Number(e.key) - 1];
+        if (!name) return;
+        e.preventDefault();
+        closeDrawers();
+        switchChannel(name);
+      } else if (mod && !e.altKey && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        openSettings();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        const items = [...document.querySelectorAll("#channels-list .channel-item, #dm-list .channel-item")];
+        const current = items.findIndex((item) => item.classList.contains("active"));
+        const step = e.key === "ArrowUp" ? -1 : 1;
+        const target = e.shiftKey
+          ? items.map((_, i) => items[(((current + step * (i + 1)) % items.length) + items.length) % items.length])
+            .find((item) => item.classList.contains("unread") || item.querySelector(".dm-unread"))
+          : items[current + step];
+        if (!target) return;
+        e.preventDefault();
+        target.click();
+      }
+    });
+  }
+
   function refreshDrawerUnread() {
     const channelCount = [...channelUnread.values()].reduce((total, count) => total + count, 0);
     const dmCount = dmConversations.reduce((total, c) => total + c.unread, 0);
@@ -5515,6 +5567,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("connect", () => {
     localStorage.removeItem("banned");
     hideStatus();
+    delete document.documentElement.dataset.desktopStatus;
   });
 
   async function promptForHandle(error = "", value = handle || "") {
@@ -5549,6 +5602,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   socket.on("disconnect", () => {
     showStatus("disconnected, reconnecting...", "var(--muted)");
+    document.documentElement.dataset.desktopStatus = "reconnecting…";
   });
 
   document
@@ -8062,7 +8116,7 @@ socket.on("messageDeleted", (messageId) => {
     const shortcut = document.querySelector("#admin-shortcut");
     shortcut.hidden = !staff;
     shortcut.querySelector("i").className = `ti ${isMod ? "ti-flag" : "ti-shield-lock"}`;
-    const label = `open ${isMod ? "reports" : "admin panel"} in a new tab`;
+    const label = `open ${isMod ? "reports" : "admin panel"} in a new ${window.DESKTOP_VERSION ? "window" : "tab"}`;
     shortcut.setAttribute("aria-label", label);
     shortcut.title = label;
   }
