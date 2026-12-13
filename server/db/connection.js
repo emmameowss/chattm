@@ -448,3 +448,5 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS verification_notifications_account_idx
     ON verification_notifications(email, created_at, id);
 `);
+
+db.exec("CREATE INDEX IF NOT EXISTS messages_channel_time ON messages(channel, time)");

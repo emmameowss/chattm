@@ -163,6 +163,8 @@ the server keeps a per-account "last read" time for every public channel (`chann
 * `markChannelRead({ channel })` ack → `{ success }` - also done by `switchChannel`
 * `getOlderMessages({ channel, before })` ack → `{ success, messages }` - up to 50 messages older than `before` (ms epoch), oldest first, shaped like `history`
 * `channelPreview({ channel, message: { id, username, text, image, time } })` - sent alongside `channelActivity` to sockets that aren't in that channel
+* `leaveView(scope)` - `scope` is `"channel"`, `"private"` or `"dm"`. tells the server the client stopped looking at that view, so it gets `channelPreview`s and unread counts for it again. used by the iOS app when backing out of a conversation
+* `switchChannel` to the channel the socket is already in re-sends `history` and `switchedChannel` and marks it read
 
 ---
 

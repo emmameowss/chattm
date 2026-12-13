@@ -4464,7 +4464,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     channelReadTimer = setTimeout(() => {
       channelReadTimer = null;
       if (!currentDm && !currentPrivate && !document.hidden) socket.emit("markChannelRead", { channel: currentChannel }, () => {});
-    }, 2000);
+    }, 5000);
   }
 
   document.addEventListener("visibilitychange", markOpenChannelRead);

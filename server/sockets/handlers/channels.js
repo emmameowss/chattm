@@ -2,7 +2,7 @@ import { io } from "../../context.js";
 import { channelExists, getRole, listChannels, setChannelTopic, createChannel, db, deleteChannel, renameChannel, getChannelPosting, setChannelPosting, getChannelSlowmode, setChannelSlowmode, channelSummariesFor, markChannelRead, getHistoryBefore } from "../../db/index.js";
 import { checkRateLimit } from "../../lib/rate-limit.js";
 import { recordStaffAction } from "../../services/audit.js";
-import { MAX_TOPIC_LENGTH, channelTopics, channelSettings } from "../../services/channels.js";
+import { MAX_TOPIC_LENGTH, channelTopics, channelSettings, leavePublicChannel } from "../../services/channels.js";
 import { directMessages, privateChannels } from "../../services/instances.js";
 import { channelHistoryFor, channelMessageFor, PIN_ROLES, SLOWMODE_VALUES } from "../../services/messages.js";
 import { roomOf, emitUserList, emitToUser } from "../../services/presence.js";
@@ -13,6 +13,15 @@ function markRead(email, channel) {
 }
 
 export function attachChannelHandlers(socket, ackHandler, accountError) {
+  socket.on("leaveView", (scope) => {
+    if (scope === "channel" && !socket.currentDm && !socket.currentPrivate) leavePublicChannel(socket);
+    else if (scope === "private") privateChannels.clearCurrent(socket);
+    else if (scope === "dm") {
+      directMessages.stopTyping(socket);
+      socket.currentDm = null;
+    }
+  });
+
   ackHandler("getChannelSummaries", () => ({ summaries: channelSummariesFor(socket.userEmail) }));
 
   ackHandler("markChannelRead", ({ channel }) => {
@@ -32,7 +41,12 @@ export function attachChannelHandlers(socket, ackHandler, accountError) {
   socket.on("switchChannel", (name) => {
     if (typeof name !== "string" || !channelExists(name)) return;
     const prev = socket.currentChannel;
-    if (prev === name && !socket.currentDm && !socket.currentPrivate) return;
+    if (prev === name && !socket.currentDm && !socket.currentPrivate) {
+      socket.emit("history", channelHistoryFor(name, socket.userEmail));
+      socket.emit("switchedChannel", name);
+      markRead(socket.userEmail, name);
+      return;
+    }
     directMessages.stopTyping(socket);
     privateChannels.clearCurrent(socket);
     socket.currentDm = null;
