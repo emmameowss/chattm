@@ -4448,6 +4448,27 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
 
   socket.on("channelActivity", markChannelUnread);
 
+  socket.on("channelSummaries", (summaries) => {
+    if (!Array.isArray(summaries)) return;
+    channelUnread.clear();
+    for (const { name, unread } of summaries) {
+      if (unread > 0 && (name !== currentChannel || currentDm || currentPrivate)) channelUnread.set(name, unread);
+    }
+    renderChannels();
+  });
+
+  let channelReadTimer = null;
+
+  function markOpenChannelRead() {
+    if (currentDm || currentPrivate || document.hidden || channelReadTimer) return;
+    channelReadTimer = setTimeout(() => {
+      channelReadTimer = null;
+      if (!currentDm && !currentPrivate && !document.hidden) socket.emit("markChannelRead", { channel: currentChannel }, () => {});
+    }, 2000);
+  }
+
+  document.addEventListener("visibilitychange", markOpenChannelRead);
+
   if (window.DESKTOP_VERSION) {
     const mac = navigator.userAgent.includes("Mac OS X");
     document.addEventListener("keydown", (e) => {
@@ -5639,6 +5660,8 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     if (document.hidden) {
       unread++;
       updateTabTitle();
+    } else if (!isMe(data.handle)) {
+      markOpenChannelRead();
     }
   });
   document.addEventListener("visibilitychange", () => {
