@@ -880,6 +880,10 @@
     border-top: 1px solid var(--border);
 }
 
+.admin-users-page .admin-2fa-exempt-btn {
+    margin-top: 12px;
+}
+
 .admin-users-page .admin-sessions-modal {
     z-index: 2050;
 }

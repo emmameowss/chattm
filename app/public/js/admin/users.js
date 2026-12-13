@@ -673,7 +673,7 @@ function renderDetail(user) {
         }
         performAction('/admin/user/2fa-exempt', { email: user.email, exempt }, btn,
           exempt ? 'two-factor requirement waived' : 'two-factor requirement restored', user);
-      }, user.twoFactorExempt ? 'positive' : 'moderate');
+      }, `${user.twoFactorExempt ? 'positive' : 'moderate'} admin-2fa-exempt-btn`);
     toggle.disabled = !exemptPermitted;
     exemption.append(toggle);
     if (!exemptPermitted) exemption.append(element('p', '', 'you cannot change this for your own account.'));
