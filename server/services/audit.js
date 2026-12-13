@@ -107,6 +107,12 @@ const HTTP_ACTIONS = {
   "/admin/user/revoke-session": { action: "user.session_revoke", category: "accounts", target: "account session", targetField: "email" },
   "/admin/user/revoke-all-sessions": { action: "user.sessions_revoke_all", category: "accounts", targetField: "email" },
   "/admin/user/ban-clerk": { action: "user.clerk_ban", category: "accounts", targetField: "email" },
+  "/admin/user/2fa-exempt": {
+    action: payload => typeof payload.exempt === "boolean"
+      ? payload.exempt ? "user.2fa_exempt" : "user.2fa_required"
+      : "user.2fa_exempt_change",
+    category: "accounts", targetField: "email", detailFields: ["exempt"],
+  },
 };
 
 function parseActionResponse(responseBody) {

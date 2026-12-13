@@ -32,6 +32,9 @@ export const stmts = {
   getHiddenUsers: db.prepare(`SELECT DISTINCT lower(email) AS email FROM hidden_users ORDER BY lower(email)`),
   setHidden: db.prepare(`INSERT OR IGNORE INTO hidden_users (email) VALUES (?)`),
   removeHidden: db.prepare(`DELETE FROM hidden_users WHERE lower(email) = lower(?)`),
+  isTwoFactorExempt: db.prepare(`SELECT 1 FROM admin_2fa_exempt WHERE email = ?`),
+  setTwoFactorExempt: db.prepare(`INSERT OR IGNORE INTO admin_2fa_exempt (email) VALUES (?)`),
+  removeTwoFactorExempt: db.prepare(`DELETE FROM admin_2fa_exempt WHERE email = ?`),
 
   // Action audit log
 };
@@ -107,4 +110,14 @@ export function setHidden(email) {
 
 export function removeHidden(email) {
   stmts.removeHidden.run(String(email).trim().toLowerCase())
+}
+
+export function isTwoFactorExempt(email) {
+  return !!stmts.isTwoFactorExempt.get(String(email).trim().toLowerCase())
+}
+
+export function setTwoFactorExempt(email, exempt) {
+  const key = String(email).trim().toLowerCase()
+  if (exempt) stmts.setTwoFactorExempt.run(key)
+  else stmts.removeTwoFactorExempt.run(key)
 }

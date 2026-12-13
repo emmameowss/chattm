@@ -6,6 +6,7 @@ import { resolve } from "path";
 import { S3Client } from "@aws-sdk/client-s3";
 import { parseThemePresetIds } from "./lib/profile.js";
 import { createAdminSecurity } from "./services/admin-security.js";
+import { isTwoFactorExempt } from "./db/index.js";
 
 export const themePresetIds = parseThemePresetIds(await readFile(resolve(process.cwd(), "../app/public/js/shared/name-colors.js"), "utf8"));
 
@@ -41,7 +42,7 @@ export const s3 = new S3Client({
 // verify it here and mint one of our own SQLite sessions.
 export const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
 
-export const adminSecurity = createAdminSecurity({ clerk, requireTwoFactor: process.env.ADMIN_2FA_REQUIRED !== "false" });
+export const adminSecurity = createAdminSecurity({ clerk, requireTwoFactor: process.env.ADMIN_2FA_REQUIRED !== "false", isExempt: isTwoFactorExempt });
 
 // Origins allowed to present Clerk session tokens to /clerk-login. Set
 // CLERK_AUTHORIZED_PARTIES to a comma-separated list of your frontend origins

@@ -332,6 +332,15 @@ writes the role locally and back to clerk `publicMetadata.role`. admins can only
 
 **requires:** admin/owner
 
+### `POST /admin/user/2fa-exempt`
+lets an account into the admin panel without two-factor enabled on Clerk. owners can't change their own
+
+**body:** `{ "email": string, "exempt": boolean }`
+
+**response:** `{ "success": true, "twoFactorExempt": boolean }`
+
+**requires:** owner
+
 ### `POST /admin/user/revoke-session`
 revokes one clerk session by id
 

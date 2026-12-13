@@ -1,5 +1,5 @@
 import { clerk, io } from "../../context.js";
-import { getRole, isVerified, isRedVerified, setRole, setVerified, removeVerified, setRedVerified, getColor, removeRedVerified, setColor, deleteColor, getSession, isBanned, getBanReason, getMute, getStoredUsername, db, getProfileData, getHandle, getHandleHistory, isHidden, getAvatar, getProfileBadges, addBan } from "../../db/index.js";
+import { getRole, isVerified, isRedVerified, setRole, setVerified, removeVerified, setRedVerified, getColor, removeRedVerified, setColor, deleteColor, getSession, isBanned, getBanReason, getMute, getStoredUsername, db, getProfileData, getHandle, getHandleHistory, isHidden, getAvatar, getProfileBadges, addBan, isTwoFactorExempt, setTwoFactorExempt } from "../../db/index.js";
 import { RED_VERIFIED_COLOR, dropRedColorIfIneligible, normalizeNameColor, canUseRedColor, isBlockedColor } from "../../lib/colors.js";
 import { sendJson, readJsonRequest, parseCookies } from "../../lib/http.js";
 import { normalizeEmail } from "../../lib/validation.js";
@@ -154,6 +154,38 @@ export async function handleAdminUserRoutes(req, res, url) {
     emitAllUserLists();
     emitAuthorProfile(targetEmail);
     sendJson(res, 200, { success: true, color });
+    return true;
+  }
+
+  if (url.pathname === "/admin/user/2fa-exempt" && req.method === "POST") {
+    let payload;
+    try {
+      payload = await readJsonRequest(req, 4 * 1024);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "invalid request" });
+      return true;
+    }
+    const sess = getRequestUser(req);
+    if (!sess || getRole(sess.email) !== "owner") {
+      sendJson(res, 403, { error: "forbidden" });
+      return true;
+    }
+    if (typeof payload.email !== "string" || !payload.email.trim()) {
+      sendJson(res, 400, { error: "email required" });
+      return true;
+    }
+    if (typeof payload.exempt !== "boolean") {
+      sendJson(res, 400, { error: "exempt must be a boolean" });
+      return true;
+    }
+    const targetEmail = normalizeEmail(payload.email);
+    if (targetEmail === normalizeEmail(sess.email)) {
+      sendJson(res, 403, { error: "you can't change this for your own account" });
+      return true;
+    }
+    req.actionAuditDetails = { previouslyExempt: isTwoFactorExempt(targetEmail) };
+    setTwoFactorExempt(targetEmail, payload.exempt);
+    sendJson(res, 200, { success: true, twoFactorExempt: payload.exempt });
     return true;
   }
 
@@ -312,6 +344,7 @@ export async function handleAdminUserRoutes(req, res, url) {
         activeSessions,
         clerkBanned,
         twoFactorEnabled,
+        twoFactorExempt: isTwoFactorExempt(targetEmail),
         banned,
         banReason,
         muted,

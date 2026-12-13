@@ -661,6 +661,24 @@ function renderDetail(user) {
   panels.account.append(handles);
 
   if (uRole === 'owner') {
+    const exemptPermitted = user.email !== ownEmail;
+    const exemption = section('admin two-factor', 'exempt accounts can open the admin panel without two-factor authentication enabled on their Clerk account.');
+    field(exemption, 'requirement', user.twoFactorExempt ? 'exempt' : 'required');
+    const toggle = button(user.twoFactorExempt ? 'require two-factor' : 'exempt from two-factor',
+      user.twoFactorExempt ? 'shield-lock' : 'shield-off', async btn => {
+        const exempt = !user.twoFactorExempt;
+        if (exempt) {
+          const confirmed = await showModal({ message: `let ${user.username} open the admin panel without two-factor authentication?`, confirmLabel: 'exempt' });
+          if (!confirmed) return;
+        }
+        performAction('/admin/user/2fa-exempt', { email: user.email, exempt }, btn,
+          exempt ? 'two-factor requirement waived' : 'two-factor requirement restored', user);
+      }, user.twoFactorExempt ? 'positive' : 'moderate');
+    toggle.disabled = !exemptPermitted;
+    exemption.append(toggle);
+    if (!exemptPermitted) exemption.append(element('p', '', 'you cannot change this for your own account.'));
+    panels.account.append(exemption);
+
     const roles = section('role management');
     const controls = element('div', 'admin-role-selector');
     const label = element('label', '', 'role');
@@ -987,7 +1005,7 @@ async function performAction(url, payload, btn, successMessage, user) {
 function applyActionStateToOpenUser(url, payload, data, user) {
   if (!drawer.open || selectedUser?.email !== user.email) return;
   const updates = {};
-  for (const field of ['role', 'verified', 'redVerified', 'hidden', 'color', 'banned', 'muted', 'muteUntil', 'muteReason', 'clerkBanned']) {
+  for (const field of ['role', 'verified', 'redVerified', 'hidden', 'color', 'banned', 'muted', 'muteUntil', 'muteReason', 'clerkBanned', 'twoFactorExempt']) {
     if (Object.hasOwn(data, field)) updates[field] = data[field];
   }
   if (url === '/admin/hide') updates.hidden = true;

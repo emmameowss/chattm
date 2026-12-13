@@ -169,6 +169,10 @@ db.exec(`
     email TEXT PRIMARY KEY
   );
 
+  CREATE TABLE IF NOT EXISTS admin_2fa_exempt (
+    email TEXT PRIMARY KEY
+  );
+
   CREATE TABLE IF NOT EXISTS action_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     occurred_at INTEGER NOT NULL,
