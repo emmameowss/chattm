@@ -8,13 +8,14 @@ import { clerkSessionCache } from "../../services/auth.js";
 import { getActiveClerkSessions } from "../../services/clerk.js";
 import { emitToUser, forEachUserSocket } from "../../services/presence.js";
 
-function desktopLabel(sessionId) {
+function appLabel(sessionId) {
   let userAgent = getUserAgentByClerkSession(sessionId);
   if (!userAgent) {
     for (const s of io.sockets.sockets.values()) {
       if (s.clerkSessionId === sessionId) { userAgent = s.handshake.headers["user-agent"]; break; }
     }
   }
+  if (userAgent?.includes("chattm-ios/")) return "chat™ iOS";
   if (!userAgent?.includes("chattm-desktop/")) return null;
   if (userAgent.includes("Windows")) return "chat™ windows";
   if (userAgent.includes("Mac OS X")) return "chat™ macOS";
@@ -170,7 +171,7 @@ export function attachSettingsHandlers(socket, ackHandler, accountError) {
         current: s.id === socket.clerkSessionId,
         lastActiveAt: s.lastActiveAt,
         createdAt: s.createdAt,
-        browser: desktopLabel(s.id) || [s.latestActivity?.browserName, s.latestActivity?.browserVersion].filter(Boolean).join(" ") || null,
+        browser: appLabel(s.id) || [s.latestActivity?.browserName, s.latestActivity?.browserVersion].filter(Boolean).join(" ") || null,
         device: s.latestActivity?.deviceType || null,
         mobile: !!s.latestActivity?.isMobile,
         location: [s.latestActivity?.city, s.latestActivity?.country].filter(Boolean).join(", ") || null,
