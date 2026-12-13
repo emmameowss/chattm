@@ -1,4 +1,4 @@
-import { setLastSeen, getCustomEmoji, listChannels, getKeywords, getPreferences, isVerified, isRedVerified, getUserSettings, getMute, getColor, deleteColor, getStoredUsername, getHandleRecord, ensureHandle, getAvatar, getProfileData, getVerificationNotifications } from "../db/index.js";
+import { setLastSeen, getCustomEmoji, listChannels, getKeywords, getPreferences, isVerified, isRedVerified, getUserSettings, getMute, getColor, deleteColor, getStoredUsername, getHandleRecord, ensureHandle, getAvatar, getProfileData, getVerificationNotifications, channelSummariesFor } from "../db/index.js";
 import { isBlockedColor } from "../lib/colors.js";
 import { getClientIp } from "../lib/http.js";
 import { checkRateLimit } from "../lib/rate-limit.js";
@@ -27,6 +27,7 @@ export function handleConnection(socket) {
     "channels",
     listChannels().map((c) => c.name),
   );
+  socket.emit("channelSummaries", channelSummariesFor(socket.userEmail));
   socket.emit("channelTopics", channelTopics());
   socket.emit("channelSettings", channelSettings());
   socket.keywords = getKeywords(socket.userEmail);
@@ -95,5 +96,5 @@ export function handleConnection(socket) {
   attachBadgeHandlers(socket, ackHandler);
   attachSettingsHandlers(socket, ackHandler, accountError);
   attachChatHandlers(socket, ackHandler, accountError);
-  attachChannelHandlers(socket);
+  attachChannelHandlers(socket, ackHandler, accountError);
 }

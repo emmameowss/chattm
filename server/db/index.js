@@ -3,6 +3,7 @@ import { migrateFromFiles } from "./legacy-import.js";
 export { db } from "./connection.js";
 export * from "./messages.js";
 export * from "./channels.js";
+export * from "./channel-reads.js";
 export * from "./polls.js";
 export * from "./sessions.js";
 export * from "./moderation.js";

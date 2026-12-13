@@ -229,6 +229,13 @@ db.exec(`
     actor_role TEXT NOT NULL,
     note TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS channel_reads (
+    email TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    last_read INTEGER NOT NULL,
+    PRIMARY KEY (email, channel)
+  );
 `);
 
 // SQLite cannot widen a CHECK constraint with ALTER TABLE. Preserve every

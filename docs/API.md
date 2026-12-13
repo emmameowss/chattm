@@ -154,6 +154,16 @@ returns public channel messages to signed-in users (all channels, not cached by 
 
 **rate limit:** 10/minute per IP
 
+### channel read state (socket events)
+
+the server keeps a per-account "last read" time for every public channel (`channel_reads`). the first time an account sees a channel it starts at zero unread
+
+* `channelSummaries([{ name, unread, lastMessage }])` - sent on connect and to every socket of the account whenever one of its channels is marked read. one entry per channel in `channels` order. `unread` counts messages after the last read time, excluding your own, system messages and authors you blocked. `lastMessage` is `{ id, username, text, image, time }` or `null`
+* `getChannelSummaries()` ack → `{ success, summaries }`
+* `markChannelRead({ channel })` ack → `{ success }` - also done by `switchChannel`
+* `getOlderMessages({ channel, before })` ack → `{ success, messages }` - up to 50 messages older than `before` (ms epoch), oldest first, shaped like `history`
+* `channelPreview({ channel, message: { id, username, text, image, time } })` - sent alongside `channelActivity` to sockets that aren't in that channel
+
 ---
 
 ## Admin (home)

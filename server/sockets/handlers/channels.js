@@ -1,13 +1,34 @@
 import { io } from "../../context.js";
-import { channelExists, getRole, listChannels, setChannelTopic, createChannel, db, deleteChannel, renameChannel, getChannelPosting, setChannelPosting, getChannelSlowmode, setChannelSlowmode } from "../../db/index.js";
+import { channelExists, getRole, listChannels, setChannelTopic, createChannel, db, deleteChannel, renameChannel, getChannelPosting, setChannelPosting, getChannelSlowmode, setChannelSlowmode, channelSummariesFor, markChannelRead, getHistoryBefore } from "../../db/index.js";
 import { checkRateLimit } from "../../lib/rate-limit.js";
 import { recordStaffAction } from "../../services/audit.js";
 import { MAX_TOPIC_LENGTH, channelTopics, channelSettings } from "../../services/channels.js";
 import { directMessages, privateChannels } from "../../services/instances.js";
-import { channelHistoryFor, PIN_ROLES, SLOWMODE_VALUES } from "../../services/messages.js";
-import { roomOf, emitUserList } from "../../services/presence.js";
+import { channelHistoryFor, channelMessageFor, PIN_ROLES, SLOWMODE_VALUES } from "../../services/messages.js";
+import { roomOf, emitUserList, emitToUser } from "../../services/presence.js";
 
-export function attachChannelHandlers(socket) {
+function markRead(email, channel) {
+  markChannelRead(email, channel);
+  emitToUser(email, "channelSummaries", channelSummariesFor(email));
+}
+
+export function attachChannelHandlers(socket, ackHandler, accountError) {
+  ackHandler("getChannelSummaries", () => ({ summaries: channelSummariesFor(socket.userEmail) }));
+
+  ackHandler("markChannelRead", ({ channel }) => {
+    if (typeof channel !== "string" || !channelExists(channel)) throw accountError("channel not found");
+    markRead(socket.userEmail, channel);
+    return {};
+  });
+
+  ackHandler("getOlderMessages", ({ channel, before }) => {
+    if (typeof channel !== "string" || !channelExists(channel)) throw accountError("channel not found");
+    if (!Number.isFinite(before)) throw accountError("invalid request");
+    return {
+      messages: getHistoryBefore(channel, before).map((message) => channelMessageFor(message, socket.userEmail)).filter(Boolean),
+    };
+  });
+
   socket.on("switchChannel", (name) => {
     if (typeof name !== "string" || !channelExists(name)) return;
     const prev = socket.currentChannel;
@@ -26,6 +47,7 @@ export function attachChannelHandlers(socket) {
       channelHistoryFor(name, socket.userEmail),
     );
     socket.emit("switchedChannel", name);
+    markRead(socket.userEmail, name);
     emitUserList();
   });
 

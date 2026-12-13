@@ -2,12 +2,8 @@ import { db } from "./connection.js";
 import { deleteChannelPollRows } from "./polls.js";
 import { stmts as usersStmts, getHandle } from "./users.js";
 
-export const stmts = {
-  insertMessage: db.prepare(`
-    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, color, system, mentions, avatar_url, is_verified, reply_to, channel, via)
-    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel, @via)
-  `),
-  getMessages: db.prepare(`
+function historySql(source) {
+  return `
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
            r.username AS reply_username, r.owner_email AS reply_owner_email, r.system AS reply_system,
            r.text AS reply_text, r.image AS reply_image,
@@ -16,7 +12,7 @@ export const stmts = {
            CASE WHEN rv2.email IS NOT NULL THEN 1 ELSE 0 END AS reply_red_verified,
            us.badge_display AS badge_display, us2.badge_display AS reply_badge_display,
            ro.role AS owner_role, ro2.role AS reply_owner_role
-    FROM (SELECT * FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100) m
+    FROM ${source} m
     LEFT JOIN red_verified_users rv ON rv.email = m.owner_email
     LEFT JOIN user_settings us ON us.email = m.owner_email
     LEFT JOIN roles ro ON ro.email = m.owner_email
@@ -25,7 +21,16 @@ export const stmts = {
     LEFT JOIN user_settings us2 ON us2.email = r.owner_email
     LEFT JOIN roles ro2 ON ro2.email = r.owner_email
     ORDER BY m.time ASC
+  `;
+}
+
+export const stmts = {
+  insertMessage: db.prepare(`
+    INSERT OR REPLACE INTO messages (id, username, text, image, owner_email, time, is_token, color, system, mentions, avatar_url, is_verified, reply_to, channel, via)
+    VALUES (@id, @username, @text, @image, @owner_email, @time, @is_token, @color, @system, @mentions, @avatar_url, @is_verified, @reply_to, @channel, @via)
   `),
+  getMessages: db.prepare(historySql("(SELECT * FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100)")),
+  getMessagesBefore: db.prepare(historySql("(SELECT * FROM messages WHERE channel = ? AND time < ? ORDER BY time DESC LIMIT ?)")),
   getAllMessages: db.prepare(`
     SELECT m.*, CASE WHEN rv.email IS NOT NULL THEN 1 ELSE 0 END AS red_verified,
            r.username AS reply_username, r.owner_email AS reply_owner_email, r.system AS reply_system,
@@ -99,6 +104,12 @@ export const stmts = {
     SELECT r.message_id, r.emoji, r.email, u.username
     FROM message_reactions r LEFT JOIN usernames u ON u.email = r.email
     WHERE r.message_id IN (SELECT id FROM messages WHERE channel = ? ORDER BY time DESC LIMIT 100)
+    ORDER BY r.created_at ASC
+  `),
+  getChannelReactionsBefore: db.prepare(`
+    SELECT r.message_id, r.emoji, r.email, u.username
+    FROM message_reactions r LEFT JOIN usernames u ON u.email = r.email
+    WHERE r.message_id IN (SELECT id FROM messages WHERE channel = ? AND time < ? ORDER BY time DESC LIMIT ?)
     ORDER BY r.created_at ASC
   `),
   deleteMessageReactions: db.prepare(`DELETE FROM message_reactions WHERE message_id = ?`),
@@ -181,6 +192,18 @@ export function getHistory(channel = "main") {
     reactions.get(row.message_id).push(mapReactionRow(row));
   }
   return stmts.getMessages.all(channel).map(row => ({
+    ...mapMessageRow(row),
+    reactions: reactions.get(row.id) ?? [],
+  }));
+}
+
+export function getHistoryBefore(channel, before, limit = 50) {
+  const reactions = new Map();
+  for (const row of stmts.getChannelReactionsBefore.all(channel, before, limit)) {
+    if (!reactions.has(row.message_id)) reactions.set(row.message_id, []);
+    reactions.get(row.message_id).push(mapReactionRow(row));
+  }
+  return stmts.getMessagesBefore.all(channel, before, limit).map(row => ({
     ...mapMessageRow(row),
     reactions: reactions.get(row.id) ?? [],
   }));

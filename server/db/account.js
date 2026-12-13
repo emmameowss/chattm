@@ -95,7 +95,7 @@ export function deleteUserData(email) {
     db.prepare("DELETE FROM pc_reads WHERE email = ?").run(email);
     for (const table of ["message_reactions", "profiles", "usernames", "handles", "handle_history", "avatars", "colors", "verified_users",
       "red_verified_users", "roles", "hidden_users", "strikes", "sessions", "user_settings",
-      "verification_notifications", "dm_reads", "mcp_connections"]) {
+      "verification_notifications", "dm_reads", "channel_reads", "mcp_connections"]) {
       db.prepare(`DELETE FROM ${table} WHERE email = ?`).run(email);
     }
     db.prepare("DELETE FROM dm_blocks WHERE blocker = ? OR blocked = ?").run(email, email);

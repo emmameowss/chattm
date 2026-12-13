@@ -127,6 +127,10 @@ export async function deliverChannelMessage(sender, data, destination, { via = n
     if (recipient.currentChannel !== destination) {
       if (recipient.userEmail && recipient.userEmail !== sender.email && !dmStore.hasBlock(recipient.userEmail, sender.email)) {
         recipient.emit("channelActivity", destination);
+        recipient.emit("channelPreview", {
+          channel: destination,
+          message: { id: stored.id, username: stored.username, text: stored.text, image: stored.image, time: stored.time },
+        });
         if (recipient.currentChannel && recipient.keywords?.some((keyword) => searchable.includes(keyword.toLowerCase()))) {
           recipient.emit("keywordMessage", channelMessageFor(stored, recipient.userEmail));
         }

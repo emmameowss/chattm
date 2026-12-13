@@ -47,6 +47,7 @@ export function renameChannel(from, to) {
   db.transaction(() => {
     db.prepare("UPDATE channels SET name = ? WHERE name = ?").run(to, from);
     db.prepare("UPDATE messages SET channel = ? WHERE channel = ?").run(to, from);
+    db.prepare("UPDATE channel_reads SET channel = ? WHERE channel = ?").run(to, from);
   })();
 }
 
@@ -67,6 +68,7 @@ export function deleteChannel(name) {
     messagesStmts.deleteChannelReactions.run(name);
     deleteChannelPollRows(name);
     stmts.deleteChannelMessages.run(name);
+    db.prepare("DELETE FROM channel_reads WHERE channel = ?").run(name);
     stmts.deleteChannel.run(name);
   });
   t();
