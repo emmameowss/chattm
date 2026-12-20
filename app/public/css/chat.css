@@ -188,6 +188,18 @@
     font-weight: 600;
 }
 
+.channel-item.dragging {
+    opacity: 0.4;
+}
+
+.channel-item.drop-before {
+    box-shadow: inset 0 2px 0 var(--pink);
+}
+
+.channel-item.drop-after {
+    box-shadow: inset 0 -2px 0 var(--pink);
+}
+
 .channel-item .channel-name::before {
     content: "#";
     opacity: 0.5;

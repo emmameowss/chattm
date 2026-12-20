@@ -16,6 +16,7 @@ const STAFF_ACTIONS = {
   pinmessage: { action: "message.pin", category: "content" },
   channeltopic: { action: "channel.topic", category: "content" },
   renamechannel: { action: "channel.rename", category: "content" },
+  reorderchannels: { action: "channel.reorder", category: "content" },
   channelposting: { action: "channel.posting", category: "content" },
   channelslowmode: { action: "channel.slowmode", category: "content" },
   unpinmessage: { action: "message.unpin", category: "content" },

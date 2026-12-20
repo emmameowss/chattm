@@ -1,5 +1,5 @@
 import { io } from "../../context.js";
-import { channelExists, getRole, listChannels, setChannelTopic, createChannel, db, deleteChannel, renameChannel, getChannelPosting, setChannelPosting, getChannelSlowmode, setChannelSlowmode, channelSummariesFor, markChannelRead, getHistoryBefore } from "../../db/index.js";
+import { channelExists, getRole, listChannels, setChannelTopic, createChannel, db, deleteChannel, renameChannel, setChannelOrder, getChannelPosting, setChannelPosting, getChannelSlowmode, setChannelSlowmode, channelSummariesFor, markChannelRead, getHistoryBefore } from "../../db/index.js";
 import { checkRateLimit } from "../../lib/rate-limit.js";
 import { recordStaffAction } from "../../services/audit.js";
 import { MAX_TOPIC_LENGTH, channelTopics, channelSettings, leavePublicChannel } from "../../services/channels.js";
@@ -184,6 +184,32 @@ export function attachChannelHandlers(socket, ackHandler, accountError) {
     io.emit("channels", listChannels().map((c) => c.name));
     io.emit("channelTopics", channelTopics());
     io.emit("channelSettings", channelSettings());
+  });
+
+  socket.on("reorderChannels", (payload) => {
+    if (!["admin", "owner"].includes(getRole(socket.userEmail))) {
+      recordStaffAction(socket, "reorderchannels", { outcome: "denied" });
+      return socket.emit("commandError", "only admins can reorder channels", "error");
+    }
+    const order = Array.isArray(payload?.order) ? payload.order : null;
+    const previous = listChannels().map((c) => c.name);
+    if (
+      !order ||
+      order.length !== previous.length ||
+      new Set(order).size !== order.length ||
+      !order.every((name) => typeof name === "string" && previous.includes(name))
+    ) {
+      socket.emit("channels", previous);
+      return socket.emit("commandError", "the channel list changed, try again", "error");
+    }
+    if (order.every((name, index) => name === previous[index])) return;
+    if (!checkRateLimit(socket.userEmail, "channel-reorder", 30, 60_000)) {
+      socket.emit("channels", previous);
+      return socket.emit("commandError", "you're reordering channels too fast, slow down", "error");
+    }
+    setChannelOrder(order);
+    recordStaffAction(socket, "reorderchannels", { details: { previous, order } });
+    io.emit("channels", order);
   });
 
   socket.on("setChannelPosting", (payload) => {

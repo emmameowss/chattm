@@ -3733,6 +3733,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     updateProfileBtn();
     renderChannelHeader();
     updateComposer();
+    renderChannels();
     renderChannelSettings();
     renderColorSettings();
     renderBadgeSettings();
@@ -4506,9 +4507,80 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     setDrawerUnread(channelCount + dmCount + privateCount > 0);
   }
 
+  let draggedChannel = null;
+  let channelsRenderPending = false;
+
+  function canReorderChannels() {
+    return ["admin", "owner"].includes(role);
+  }
+
+  function reorderChannels(order) {
+    if (order.every((name, index) => name === channelList[index])) return;
+    channelList = order;
+    renderChannels();
+    renderChannelSettings();
+    socket.emit("reorderChannels", { order });
+  }
+
+  function moveChannel(name, target, after) {
+    if (name === target) return;
+    const order = channelList.filter((channel) => channel !== name);
+    const index = order.indexOf(target);
+    if (index < 0) return;
+    order.splice(after ? index + 1 : index, 0, name);
+    reorderChannels(order);
+  }
+
+  function clearChannelDropMarkers() {
+    for (const el of channelsListEl.querySelectorAll(".drop-before, .drop-after")) el.classList.remove("drop-before", "drop-after");
+  }
+
+  function attachChannelDrag(item, name) {
+    item.draggable = true;
+    item.addEventListener("dragstart", (e) => {
+      draggedChannel = name;
+      item.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", name);
+    });
+    item.addEventListener("dragend", () => {
+      draggedChannel = null;
+      item.classList.remove("dragging");
+      clearChannelDropMarkers();
+      if (channelsRenderPending) renderChannels();
+    });
+    item.addEventListener("dragover", (e) => {
+      if (!draggedChannel || draggedChannel === name) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const rect = item.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      clearChannelDropMarkers();
+      item.classList.add(after ? "drop-after" : "drop-before");
+    });
+    item.addEventListener("dragleave", (e) => {
+      if (!item.contains(e.relatedTarget)) item.classList.remove("drop-before", "drop-after");
+    });
+    item.addEventListener("drop", (e) => {
+      if (!draggedChannel) return;
+      e.preventDefault();
+      const after = item.classList.contains("drop-after");
+      const dragged = draggedChannel;
+      draggedChannel = null;
+      clearChannelDropMarkers();
+      moveChannel(dragged, name, after);
+    });
+  }
+
   function renderChannels() {
     refreshDrawerUnread();
+    if (draggedChannel) {
+      channelsRenderPending = true;
+      return;
+    }
+    channelsRenderPending = false;
     channelsListEl.innerHTML = "";
+    const reorderable = canReorderChannels() && channelList.length > 1;
     channelList.forEach((name) => {
       const item = document.createElement("div");
       const count = channelUnread.get(name) || 0;
@@ -4529,6 +4601,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
         closeDrawers();
         switchChannel(name);
       });
+      if (reorderable) attachChannelDrag(item, name);
       if (isOwner && name !== "main") {
         const del = document.createElement("button");
         del.type = "button";
@@ -4802,6 +4875,7 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   socket.on("channels", (names) => {
     channelList = names;
     renderChannels();
+    renderChannelSettings();
   });
 
   const channelTopicEl = document.querySelector("#channel-topic");
@@ -5090,6 +5164,20 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
   });
 
   const chSlowmodeSelect = document.querySelector("#ch-slowmode");
+  const chMoveUpBtn = document.querySelector("#ch-move-up");
+  const chMoveDownBtn = document.querySelector("#ch-move-down");
+
+  function shiftChannel(offset) {
+    const index = channelList.indexOf(chSettingsChannel);
+    const target = index + offset;
+    if (!canReorderChannels() || index < 0 || target < 0 || target >= channelList.length) return;
+    const order = [...channelList];
+    [order[index], order[target]] = [order[target], order[index]];
+    reorderChannels(order);
+  }
+
+  chMoveUpBtn.addEventListener("click", () => shiftChannel(-1));
+  chMoveDownBtn.addEventListener("click", () => shiftChannel(1));
   chSlowmodeSelect.addEventListener("change", () => {
     const seconds = Number(chSlowmodeSelect.value);
     if (!chSettingsChannel || seconds === channelSlowmode(chSettingsChannel)) return;
@@ -5111,6 +5199,9 @@ function showUsernameSetupPanel(initialError = "", options = DISPLAY_NAME_SETUP)
     chSlowmodeSelect.value = String(channelSlowmode(chSettingsChannel));
     chSlowmodeSelect.disabled = !canMod;
     syncChannelPosting();
+    const position = channelList.indexOf(chSettingsChannel);
+    chMoveUpBtn.disabled = !canAdmin || position <= 0;
+    chMoveDownBtn.disabled = !canAdmin || position < 0 || position >= channelList.length - 1;
     chMuteInput.checked = mutedChannels.has(chSettingsChannel);
     document.querySelector("#ch-settings-hint").textContent = isMain && isOwner
       ? "#main can't be renamed or deleted."

@@ -4,14 +4,15 @@ import { stmts as messagesStmts } from "./messages.js";
 
 const stmts = {
   listChannels: db.prepare(
-    `SELECT name, created_at, topic, posting, slowmode FROM channels ORDER BY created_at ASC`,
+    `SELECT name, created_at, topic, posting, slowmode FROM channels ORDER BY position IS NULL, position ASC, created_at ASC`,
   ),
   getChannel: db.prepare(`SELECT name FROM channels WHERE name = ?`),
   insertChannel: db.prepare(
     `INSERT INTO channels (name, created_at, created_by) VALUES (?, ?, ?)`,
   ),
   deleteChannel: db.prepare(`DELETE FROM channels WHERE name = ?`),
-  deleteChannelMessages: db.prepare(`DELETE FROM messages WHERE channel = ?`)
+  deleteChannelMessages: db.prepare(`DELETE FROM messages WHERE channel = ?`),
+  setPosition: db.prepare(`UPDATE channels SET position = ? WHERE name = ?`),
 };
 
 export function listChannels() {
@@ -48,6 +49,12 @@ export function renameChannel(from, to) {
     db.prepare("UPDATE channels SET name = ? WHERE name = ?").run(to, from);
     db.prepare("UPDATE messages SET channel = ? WHERE channel = ?").run(to, from);
     db.prepare("UPDATE channel_reads SET channel = ? WHERE channel = ?").run(to, from);
+  })();
+}
+
+export function setChannelOrder(names) {
+  db.transaction(() => {
+    names.forEach((name, index) => stmts.setPosition.run(index, name));
   })();
 }
 

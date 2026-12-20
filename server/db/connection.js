@@ -331,6 +331,9 @@ try {
   db.exec("ALTER TABLE channels ADD COLUMN slowmode INTEGER NOT NULL DEFAULT 0");
 } catch {}
 try {
+  db.exec("ALTER TABLE channels ADD COLUMN position INTEGER");
+} catch {}
+try {
   db.exec("ALTER TABLE messages ADD COLUMN pinned_at INTEGER");
 } catch {}
 try {
