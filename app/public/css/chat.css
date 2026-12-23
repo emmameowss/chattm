@@ -592,7 +592,6 @@
 }
 
 li.msg-system {
-    max-width: 640px;
     padding: 4px 0 4px 46px;
     font-size: 12px;
     font-style: italic;
@@ -605,13 +604,11 @@ li.msg {
     padding: 6px 0 2px;
     align-items: flex-start;
     position: relative;
-    max-width: 640px;
 }
 
 li.msg-cont {
     padding: 1px 0 1px 46px; /* 36px avatar + 10px gap */
     position: relative;
-    max-width: 640px;
     display: flex;
     align-items: flex-start;
     gap: 6px;
