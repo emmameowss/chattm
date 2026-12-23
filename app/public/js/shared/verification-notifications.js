@@ -32,6 +32,12 @@
       const text = document.createElement('span');
       text.className = 'verification-toast-text';
       text.textContent = notification.message;
+      if (notification.reason) {
+        const reason = document.createElement('span');
+        reason.className = 'verification-toast-reason';
+        reason.textContent = `reason: ${notification.reason}`;
+        text.appendChild(reason);
+      }
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'verification-toast-close';

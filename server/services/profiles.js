@@ -234,7 +234,7 @@ export function deleteBannerObject(key) {
     .catch((error) => console.error("failed to delete banner:", key, error));
 }
 
-export function notifyVerificationChange(email, previous, kind = "regular") {
+export function notifyVerificationChange(email, previous, kind = "regular", reason = "") {
   const state = { role: getRole(email), verified: isVerified(email), redVerified: isRedVerified(email) };
   const changed = previous.role !== state.role || previous.verified !== state.verified || previous.redVerified !== state.redVerified;
   const red = kind === "red";
@@ -259,6 +259,7 @@ export function notifyVerificationChange(email, previous, kind = "regular") {
     id: randomUUID(),
     createdAt: Date.now(),
     message,
+    reason: enabled && reason ? reason : null,
     type: red ? "red-verification" : "success",
     celebrate: enabled && (badgeChanged || (!["mod", "admin", "owner"].includes(previous.role) &&
       ["mod", "admin", "owner"].includes(state.role))),

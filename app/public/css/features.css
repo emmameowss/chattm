@@ -77,6 +77,11 @@
     line-height: 1.5;
 }
 
+.verification-toast-reason {
+    display: block;
+    margin-top: 4px;
+}
+
 .verification-toast .verification-toast-close {
     width: 24px;
     height: 24px;

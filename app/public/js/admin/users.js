@@ -66,7 +66,7 @@ function showToast(message, type = 'info') {
   setTimeout(() => toast.remove(), 4000);
 }
 
-function showModal({ message, withInput = false, defaultValue = '', options = null, confirmLabel = 'confirm' }) {
+function showModal({ message, withInput = false, defaultValue = '', options = null, confirmLabel = 'confirm', maxLength = null }) {
   return new Promise(resolve => {
     const overlay = document.querySelector('#modal-overlay');
     const input = document.querySelector('#modal-input');
@@ -75,6 +75,8 @@ function showModal({ message, withInput = false, defaultValue = '', options = nu
     const cancel = document.querySelector('#modal-cancel');
     document.querySelector('#modal-message').textContent = message;
     input.style.display = withInput ? 'block' : 'none';
+    if (maxLength) input.maxLength = maxLength;
+    else input.removeAttribute('maxlength');
     input.value = defaultValue;
     select.style.display = options ? 'block' : 'none';
     select.replaceChildren();
@@ -399,13 +401,15 @@ async function changeVerification(user, red, btn, options = {}) {
     : grantModerator && user.role === 'user'
       ? 'this also gives the account moderator permissions.'
       : 'account permissions stay unchanged.';
-  const confirmed = await showModal({
-    message: `${remove ? 'remove' : 'add'} ${label} for ${user.username}?\n\n${impact}`,
+  const reason = await showModal({
+    message: `${remove ? 'remove' : 'add'} ${label} for ${user.username}?\n\n${impact}${remove ? '' : '\n\nreason (optional, shown to the user):'}`,
+    withInput: !remove,
+    maxLength: 200,
     confirmLabel: remove ? 'remove badge' : grantModerator ? 'verify and make moderator' : 'give badge'
   });
-  if (!confirmed) return;
+  if (reason === null) return;
   const action = red ? (remove ? 'unredverify' : 'redverify') : (remove ? 'unverify' : 'verify');
-  await performAction(`/admin/${action}`, { email: user.email, ...(action === 'verify' ? { grantModerator } : {}) }, btn,
+  await performAction(`/admin/${action}`, { email: user.email, ...(action === 'verify' ? { grantModerator } : {}), ...(!remove && reason ? { reason } : {}) }, btn,
     grantModerator ? 'badge and moderator permissions granted' : `${label} ${remove ? 'removed' : 'added'}`, user);
 }
 

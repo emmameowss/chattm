@@ -18,15 +18,15 @@ export function setSetting(key, value) {
 }
 
 export function saveVerificationNotification(email, notification) {
-  db.prepare(`INSERT INTO verification_notifications (id,email,message,type,celebrate,created_at)
-    VALUES (?,?,?,?,?,?)`).run(notification.id, email, notification.message, notification.type,
-      notification.celebrate ? 1 : 0, notification.createdAt);
+  db.prepare(`INSERT INTO verification_notifications (id,email,message,type,celebrate,created_at,reason)
+    VALUES (?,?,?,?,?,?,?)`).run(notification.id, email, notification.message, notification.type,
+      notification.celebrate ? 1 : 0, notification.createdAt, notification.reason || null);
 }
 
 export function getVerificationNotifications(email) {
-  return db.prepare(`SELECT id,message,type,celebrate,created_at FROM verification_notifications
+  return db.prepare(`SELECT id,message,type,celebrate,created_at,reason FROM verification_notifications
     WHERE email = ? ORDER BY created_at,id`).all(email).map(row => ({ id: row.id, message: row.message,
-      type: row.type, celebrate: !!row.celebrate, createdAt: row.created_at }));
+      type: row.type, celebrate: !!row.celebrate, createdAt: row.created_at, reason: row.reason }));
 }
 
 export function dismissVerificationNotification(email, id) {

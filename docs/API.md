@@ -204,14 +204,14 @@ wipes the messages in one channel
 ### `POST /admin/verify` / `POST /admin/unverify`
 grants or removes the blue check. verifying also promotes a plain user to mod, unverifying demotes a mod back to user
 
-**body:** `{ "email": string }`
+**body:** `{ "email": string, "reason"?: string }` (up to 200 characters, shown to the user in their notification; ignored when removing)
 
 **requires:** owner
 
 ### `POST /admin/redverify` / `POST /admin/unredverify`
 grants or removes the red check
 
-**body:** `{ "email": string }`
+**body:** `{ "email": string, "reason"?: string }` (up to 200 characters, shown to the user in their notification; ignored when removing)
 
 **requires:** owner
 

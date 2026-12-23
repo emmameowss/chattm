@@ -52,6 +52,15 @@ export async function handleAdminUserRoutes(req, res, url) {
         sendJson(res, 400, { error: 'moderator permissions can only be granted with regular verification' });
         return;
       }
+      if (payload.reason !== undefined && typeof payload.reason !== 'string') {
+        sendJson(res, 400, { error: 'reason must be text' });
+        return;
+      }
+      const reason = (payload.reason || '').trim();
+      if (reason.length > 200) {
+        sendJson(res, 400, { error: 'reason must be 200 characters or fewer' });
+        return;
+      }
       const newRole = url.pathname === '/admin/verify' && payload.grantModerator === true && currentRole === 'user'
         ? 'mod' : url.pathname === '/admin/unverify' && currentRole === 'mod' ? 'user' : currentRole;
       req.actionAuditDetails.newRole = newRole;
@@ -84,7 +93,7 @@ export async function handleAdminUserRoutes(req, res, url) {
         const redVerified = isRedVerified(targetEmail);
         notifyVerificationChange(targetEmail, { role: currentRole,
           verified: req.actionAuditDetails.previouslyVerified,
-          redVerified: req.actionAuditDetails.previouslyRedVerified }, regular ? "regular" : "red");
+          redVerified: req.actionAuditDetails.previouslyRedVerified }, regular ? "regular" : "red", reason);
         for (const socket of io.sockets.sockets.values()) {
           if (['admin', 'owner'].includes(socket.userRole)) socket.emit('userVerificationChanged', targetEmail);
         }
