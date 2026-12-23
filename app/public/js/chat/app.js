@@ -8230,7 +8230,7 @@ socket.on("messageDeleted", (messageId) => {
     const shortcut = document.querySelector("#admin-shortcut");
     shortcut.hidden = !staff;
     shortcut.querySelector("i").className = `ti ${isMod ? "ti-flag" : "ti-shield-lock"}`;
-    const label = `open ${isMod ? "reports" : "admin panel"} in a new ${window.DESKTOP_VERSION ? "window" : "tab"}`;
+    const label = `open ${isMod ? "reports" : "admin panel"}${window.DESKTOP_VERSION ? "" : " in a new tab"}`;
     shortcut.setAttribute("aria-label", label);
     shortcut.title = label;
   }
@@ -8240,5 +8240,6 @@ socket.on("messageDeleted", (messageId) => {
   });
 
   document.querySelector("#admin-shortcut").addEventListener("click", () => {
-    window.open(adminPanelPath(), "_blank", "noopener");
+    if (window.DESKTOP_VERSION) window.location.href = adminPanelPath();
+    else window.open(adminPanelPath(), "_blank", "noopener");
   });
