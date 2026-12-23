@@ -20,10 +20,6 @@ export function createDmStore(database) {
       owner_email TEXT NOT NULL, time INTEGER NOT NULL, payload_json TEXT NOT NULL,
       deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(conversation_id, seq)
     );
-    CREATE TABLE IF NOT EXISTS dm_blocks (
-      blocker TEXT NOT NULL, blocked TEXT NOT NULL, PRIMARY KEY(blocker, blocked),
-      CHECK(blocker <> blocked)
-    );
     CREATE TABLE IF NOT EXISTS dm_attachments (
       id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, uploader TEXT NOT NULL,
       object_key TEXT NOT NULL UNIQUE, filename TEXT NOT NULL, mime TEXT NOT NULL,

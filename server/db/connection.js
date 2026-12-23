@@ -240,6 +240,13 @@ db.exec(`
     last_read INTEGER NOT NULL,
     PRIMARY KEY (email, channel)
   );
+
+  CREATE TABLE IF NOT EXISTS dm_blocks (
+    blocker TEXT NOT NULL,
+    blocked TEXT NOT NULL,
+    PRIMARY KEY (blocker, blocked),
+    CHECK (blocker <> blocked)
+  );
 `);
 
 // SQLite cannot widen a CHECK constraint with ALTER TABLE. Preserve every
