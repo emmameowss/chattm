@@ -374,11 +374,11 @@
 
 .admin-users-page .admin-user-drawer {
     position: fixed;
-    inset: 0 0 0 auto;
+    inset: var(--top-inset) 0 0 auto;
     width: min(560px, 100%);
-    height: 100dvh;
+    height: calc(100dvh - var(--top-inset));
     max-width: 100%;
-    max-height: 100dvh;
+    max-height: calc(100dvh - var(--top-inset));
     margin: 0;
     padding: 0;
     border: 0;
