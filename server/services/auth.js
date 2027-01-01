@@ -42,11 +42,7 @@ export async function isClerkSessionActive(sid) {
     const s = await clerk.sessions.getSession(sid);
     active = s.status === "active";
   } catch (e) {
-    // 404 → session no longer exists (expired/removed). Treat any hard 4xx as
-    // inactive; on transient/unknown errors fail open so we don't lock users
-    // out during a Clerk outage.
     if (e?.status === 404) active = false;
-    else if (e?.status >= 400 && e?.status < 500) active = false;
     else {
       console.error("clerk session check failed:", e);
       active = true;
